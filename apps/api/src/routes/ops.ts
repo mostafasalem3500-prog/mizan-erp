@@ -265,6 +265,7 @@ ops.get("/reports/sales", perm("reports.read"), h(async (req) => {
 }));
 
 // ─── VAT returns & closing ─────────────────────────────────────────────────
+ops.get("/vat/review", perm("vat.read"), h(async (req) => (require("../services/vatreview") as typeof import("../services/vatreview")).vatReview(db, cid(req), { from: String(req.query.from || ""), to: String(req.query.to || "") })));
 ops.get("/vat/returns", perm("vat.read"), h(async (req) => db.rows(`SELECT v.*, e.number AS journal_number FROM vat_returns v LEFT JOIN journal_entries e ON e.id=v.journal_id WHERE v.company_id=$1 ORDER BY v.period_from DESC`, [cid(req)])));
 ops.post("/vat/returns", perm("vat.write"), h(async (req) => { const r = await tx((t) => misc.fileVatReturn(t, cid(req), actor(req), req.body.from, req.body.to)); await audit(req, "FILE_VAT", "vat_return", r.id, { net: r.netVat }); return r; }));
 ops.post("/vat/returns/:id/pay", perm("vat.write"), h(async (req) => tx((t) => misc.payVat(t, cid(req), actor(req), p(req).id, req.body.accountId, req.body.date))));
