@@ -345,10 +345,20 @@ export function VatPage() {
   const [to, setTo] = useState(today());
   const { data: d, reload } = useFetch(`/reports/vat${q({ from, to })}`);
   const returns = useFetch("/vat/returns");
+  const review = useFetch<any>(`/vat/review${q({ from, to })}`, [from, to]);
   const [payId, setPayId] = useState<string | null>(null);
   const [acc, setAcc] = useState<any>(null);
   return (
     <div className="grid">
+      {review.data && <div className="card no-print" data-vat-review>
+        <div className="card-h"><h3>مراجعة ما قبل الإقرار</h3><span className={"badge " + (review.data.blocks ? "red" : review.data.warns ? "amber" : "green")} data-vat-review-state={review.data.blocks ? "block" : review.data.warns ? "warn" : "ready"}>{review.data.blocks ? `${review.data.blocks} مانع` : review.data.warns ? `${review.data.warns} ملاحظة تُراجَع` : "جاهز للتقديم"}</span></div>
+        <div className="table-wrap"><table className="tbl compact"><tbody>{review.data.items.map((x: any) => <tr key={x.key} data-review-item={x.key} data-level={x.level}>
+          <td style={{ width: 28 }}>{x.level === "ok" ? "✓" : x.level === "warn" ? "⚠" : "⛔"}</td>
+          <td><span className={x.level === "ok" ? "muted" : ""}>{x.label}</span>{x.detail && <div className="small muted">{x.detail}</div>}{x.sample?.length > 0 && <div className="small muted num">{x.sample.join("، ")}{x.count > x.sample.length ? " …" : ""}</div>}</td>
+          <td className="n" style={{ width: 60 }}>{x.level !== "ok" && x.count ? <b>{x.count}</b> : ""}</td>
+          <td style={{ width: 110 }}>{x.level !== "ok" && x.to && <Link to={x.to} className="small">فتح الشاشة ←</Link>}</td></tr>)}</tbody></table></div>
+        <div className="small muted">المراجعة لا تغيّر أي رقم: تعرض ما في مستندات الفترة مما يجعل الإقرار ناقصاً أو يصعب الدفاع عنه عند الفحص.</div>
+      </div>}
       <div className="card">
         <div className="card-h"><div><h3>إقرار ضريبة القيمة المضافة</h3><div className="small muted">بصيغة نموذج هيئة الزكاة والضريبة والجمارك</div></div><div className="row no-print"><DateRange from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} /><PrintBtn /></div></div>
         {!d ? <Loading /> : <>
