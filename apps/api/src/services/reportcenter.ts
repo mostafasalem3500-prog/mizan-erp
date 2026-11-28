@@ -973,3 +973,48 @@ IMPL["inventory.classes"] = async (t, C, q) => {
   }
   return { columns: [{ key: "sku", label: "الرمز" }, { key: "name", label: "الصنف" }, { key: "unit", label: "الوحدة" }, { key: "buy", label: "في المشتريات" }, { key: "sale", label: "في البيع" }, { key: "recipe", label: "له خلطة مكتوبة" }, { key: "qty", label: "الرصيد", type: "qty" }, { key: "value", label: "قيمة المخزون", type: "money", sum: true }], rows: shaped };
 };
+
+// ═════════ 3.62.0: control — who holds which role, what each user did, and the sensitive operations ═════════
+MODULES.push({ key: "control", label: "الرقابة والمستخدمون" });
+CATALOG.push(
+  { key: "control.users", module: "control", title: "المستخدمون وأدوارهم", desc: "كل مستخدم بدوره وفرعه وآخر دخول له وحالته", filters: ["q"], perm: "users.read", companyOnly: true },
+  { key: "control.activity", module: "control", title: "نشاط المستخدمين", desc: "ما أدخله وعدّله وحذفه ورحّله وألغاه كل مستخدم في الفترة، حسب المستخدم أو نوع العملية أو اليوم", filters: ["period", "q"], groupBy: [{ key: "user", label: "حسب المستخدم" }, { key: "entity", label: "حسب نوع السجل" }, { key: "day", label: "حسب اليوم" }], perm: "users.read", companyOnly: true, chart: "total" },
+  { key: "control.sensitive", module: "control", title: "العمليات الحساسة", desc: "الحذف والإلغاء والعكس وإعادة الفتح وتجاوز حد الائتمان وتغييرات المستخدمين والأدوار: من قام بها ومتى", filters: ["period", "q"], perm: "users.read", companyOnly: true },
+);
+const AUDIT_TZ = BASE_CURRENCY === "EGP" ? "Africa/Cairo" : "Asia/Riyadh";
+const AUDIT_DAY = `(l.created_at AT TIME ZONE '${AUDIT_TZ}')::date`;
+const ENTITY_AR: Record<string, string> = { invoice: "فاتورة", journal: "قيد", journal_draft: "قيد بانتظار الاعتماد", partner: "عميل أو مورد", product: "صنف", payment: "سند قبض أو صرف", expense: "مصروف", user: "مستخدم", role: "دور", payroll: "مسير رواتب", company: "بيانات المنشأة",
+  settings: "إعدادات", account: "حساب", branch: "فرع", category: "تصنيف", fiscal_year: "سنة مالية", payment_run: "دفعة سداد موردين", mfg_order: "أمر تصنيع", rental_contract: "عقد تأجير", subscription: "اشتراك", lease: "عقد إيجار", amortization: "استنفاد", loan: "سلفة",
+  leave: "إجازة", bank_statement: "كشف بنك", setoff: "مقاصة", price_list: "قائمة أسعار", promotion: "عرض", prep_batch: "طبخة", zakat: "زكاة", zatca: "الفوترة الإلكترونية", pos_settings: "إعدادات نقطة البيع", asset: "أصل ثابت", stock: "حركة مخزون", employee: "موظف" };
+const ACTION_AR: Record<string, string> = { CREATE: "إضافة", UPDATE: "تعديل", DELETE: "حذف", POST: "ترحيل", CANCEL: "إلغاء", APPROVE: "اعتماد", UNAPPROVE: "إلغاء اعتماد", REVERSE: "عكس", REVERSE_RETURN: "عكس مرتجع", REOPEN: "إعادة فتح", REOPEN_YEAR: "إعادة فتح سنة", REOPEN_WEEK: "إعادة فتح أسبوع",
+  CLOSE: "إقفال", CLOSE_YEAR: "إقفال سنة", LOCK_PERIOD: "قفل فترة", PAY: "سداد", IMPORT: "استيراد", WRITE_OFF: "إعدام", CREDIT_LIMIT_OVERRIDE: "تجاوز حد الائتمان", END_SESSION: "إنهاء جلسة", CHANGE_PASSWORD: "تغيير كلمة المرور", DEMO_PURGE: "حذف البيانات التجريبية", BACKUP_EXPORT: "تصدير نسخة احتياطية", TERMINATE: "إنهاء خدمة", SALARY_CHANGE: "تعديل راتب", REVISE: "تصحيح مستند", FILE_VAT: "تقديم إقرار" };
+const SENSITIVE = ["DELETE", "CANCEL", "REVERSE", "REVERSE_RETURN", "REOPEN", "REOPEN_YEAR", "REOPEN_WEEK", "UNAPPROVE", "WRITE_OFF", "CREDIT_LIMIT_OVERRIDE", "END_SESSION", "DEMO_PURGE", "BACKUP_EXPORT", "REVISE", "LOCK_PERIOD", "CLOSE_YEAR", "CHANGE_PASSWORD", "TERMINATE", "SALARY_CHANGE"];
+IMPL["control.users"] = async (t, C, q) => {
+  const w = new W("m.company_id=?", C); w.like(["u.full_name", "u.email", "m.staff_no"], q.q);
+  const rows = await t.rows(`SELECT u.full_name, u.email, m.role, cr.name custom_role, m.staff_no, b.name branch, m.restrict_branch, m.is_active, to_char(u.last_login_at AT TIME ZONE '${AUDIT_TZ}','YYYY-MM-DD HH24:MI') last_login, ${D10("m.created_at")} added,
+       (SELECT COUNT(*)::int FROM audit_logs l WHERE l.company_id=m.company_id AND l.user_id=u.id AND l.created_at > now() - interval '30 days') actions30
+     FROM memberships m JOIN users u ON u.id=m.user_id LEFT JOIN branches b ON b.id=m.branch_id LEFT JOIN company_roles cr ON m.role = 'R:' || cr.id::text WHERE ${w.sql} ORDER BY m.is_active DESC, u.full_name`, w.params);
+  const { ROLES } = await import("../lib/auth");
+  return { columns: [{ key: "fullName", label: "المستخدم" }, { key: "email", label: "البريد" }, { key: "roleName", label: "الدور" }, { key: "staffNo", label: "رقم الموظف" }, { key: "branch", label: "الفرع" }, { key: "scope", label: "النطاق" }, { key: "lastLogin", label: "آخر دخول" }, { key: "actions30", label: "عمليات آخر 30 يوماً", type: "int", sum: true }, { key: "added", label: "أُضيف في", type: "date" }, { key: "state", label: "الحالة" }],
+    rows: rows.map((r: any) => ({ ...r, roleName: r.customRole || ROLES[r.role]?.ar || r.role, scope: r.restrictBranch ? "فرعه فقط" : "المنشأة كلها", lastLogin: r.lastLogin || "لم يدخل بعد", state: r.isActive ? "نشط" : "موقوف" })) };
+};
+IMPL["control.activity"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const w = new W("l.company_id=?", C); w.range(AUDIT_DAY, from, to); w.like(["l.user_name", "l.entity", "l.action"], q.q);
+  const g = q.groupBy || "user";
+  const G = g === "entity" ? "l.entity" : g === "day" ? `to_char(${AUDIT_DAY},'YYYY-MM-DD')` : "COALESCE(l.user_name,'—')";
+  const rows = await t.rows(`SELECT ${G} grp, COUNT(*) FILTER (WHERE l.action='CREATE')::int created, COUNT(*) FILTER (WHERE l.action='UPDATE')::int updated, COUNT(*) FILTER (WHERE l.action='POST')::int posted, COUNT(*) FILTER (WHERE l.action='DELETE')::int deleted,
+       COUNT(*) FILTER (WHERE l.action LIKE 'CANCEL%' OR l.action LIKE 'REVERSE%')::int cancelled, COUNT(*) FILTER (WHERE l.action NOT IN ('CREATE','UPDATE','POST','DELETE') AND l.action NOT LIKE 'CANCEL%' AND l.action NOT LIKE 'REVERSE%')::int other, COUNT(*)::int total,
+       to_char(MAX(l.created_at) AT TIME ZONE '${AUDIT_TZ}','YYYY-MM-DD HH24:MI') last_at FROM audit_logs l WHERE ${w.sql} GROUP BY 1 ORDER BY ${g === "day" ? "1" : "total DESC"}`, w.params);
+  return { columns: [{ key: "grp", label: g === "entity" ? "نوع السجل" : g === "day" ? "اليوم" : "المستخدم", type: g === "day" ? "date" : "text" }, { key: "created", label: "إضافة", type: "int", sum: true }, { key: "updated", label: "تعديل", type: "int", sum: true }, { key: "posted", label: "ترحيل", type: "int", sum: true }, { key: "deleted", label: "حذف", type: "int", sum: true }, { key: "cancelled", label: "إلغاء وعكس", type: "int", sum: true }, { key: "other", label: "أخرى", type: "int", sum: true }, { key: "total", label: "الإجمالي", type: "int", sum: true }, { key: "lastAt", label: "آخر عملية" }],
+    rows: rows.map((r: any) => ({ ...r, grp: g === "entity" ? ENTITY_AR[r.grp] || r.grp : r.grp })) };
+};
+IMPL["control.sensitive"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const w = new W("l.company_id=?", C); w.range(AUDIT_DAY, from, to); w.like(["l.user_name", "l.entity", "l.action"], q.q);
+  w.add(`(l.action = ANY(?::text[]) OR l.entity IN ('user','role'))`, SENSITIVE);
+  const rows = await t.rows(`SELECT to_char(l.created_at AT TIME ZONE '${AUDIT_TZ}','YYYY-MM-DD HH24:MI') at, COALESCE(l.user_name,'—') user_name, l.action, l.entity, COALESCE(l.details->>'number', l.details->>'name', l.details->>'email', '') ref, COALESCE(l.details->>'reason','') reason
+     FROM audit_logs l WHERE ${w.sql} ORDER BY l.created_at DESC LIMIT 2000`, w.params);
+  return { columns: [{ key: "at", label: "الوقت" }, { key: "userName", label: "المستخدم" }, { key: "actionName", label: "العملية" }, { key: "entityName", label: "على" }, { key: "ref", label: "المرجع" }, { key: "reason", label: "السبب" }],
+    rows: rows.map((r: any) => ({ ...r, actionName: ACTION_AR[r.action] || r.action, entityName: ENTITY_AR[r.entity] || r.entity })) };
+};

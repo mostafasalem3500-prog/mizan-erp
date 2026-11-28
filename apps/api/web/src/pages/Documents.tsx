@@ -110,7 +110,7 @@ function calc(l: Line, incl: boolean) {
 }
 
 export function DocEditor({ direction, kind, id, onClose, originId, prefill, revise }: { direction: "SALE" | "PURCHASE"; kind: string; id?: string; onClose: (saved?: boolean) => void; originId?: string; prefill?: any; revise?: { amountPaid: number; revision: number } }) {
-  const { me } = useCompanyContext();
+  const { me, can } = useCompanyContext();
   const toast = useToast();
   const nav = useNavigate(); const base = useBase();
   const { run, busy } = useAction();
@@ -232,7 +232,7 @@ export function DocEditor({ direction, kind, id, onClose, originId, prefill, rev
     if (autosave) forgetDraft();
     if (post) {
       if (!confirmDlg(`ترحيل ${KIND_TITLE[direction][kind]} بإجمالي ${money(totals.total)} ${CUR()}؟ لا يمكن تعديل المستند بعد الترحيل.`)) { onClose(true); return; }
-      await postWithCreditCheck(d.id, me.role === "OWNER" || me.role === "ADMIN" || me.superAdmin);
+      await postWithCreditCheck(d.id, can("override.credit"));
       toast("تم الترحيل وإنشاء القيد المحاسبي", "ok");
       onClose(true);
       nav(`${base}/doc/${d.id}`);
