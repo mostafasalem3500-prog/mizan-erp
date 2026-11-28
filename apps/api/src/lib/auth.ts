@@ -180,7 +180,7 @@ export function subscriptionState(company: any): { active: boolean; readOnly: bo
   return { active: true, readOnly: false, daysLeft: days };
 }
 
-const CANCEL_RE = /\/(cancel|reverse|reverse-return|reopen|unapprove|void|purge|write-off|waste)(\/|$)/;
+const CANCEL_RE = /\/(cancel|reverse|reverse-return|reopen|unapprove|void|purge)(\/|$)/;
 /** What the member's role forbids on saved documents: deleting, cancelling or reversing, changing, and dating entries far back. */
 export function limitRefusal(req: Request): string | null {
   const d = roleDef(req.auth.role); if (!d) return null;

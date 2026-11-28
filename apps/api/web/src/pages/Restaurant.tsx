@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CUR } from "../shared/country";
-import { api, q, useFetch, useAction, useToast, useCompanyContext, Modal, Field, Input, Select, NumInput, Empty, Loading, money, today, fmtDT, confirmDlg, DateRange } from "../lib";
+import { api, q, useFetch, useAction, useToast, useCompanyContext, Modal, Field, Input, Select, NumInput, Empty, Loading, money, today, fmtDT, confirmDlg, DateRange, signOut } from "../lib";
 
 export const TYPE_AR: Record<string, string> = { DINE_IN: "محلي", TAKEAWAY: "سفري", DELIVERY: "توصيل" };
 const TYPE_IC: Record<string, string> = { DINE_IN: "🍽", TAKEAWAY: "🥡", DELIVERY: "🛵" };
@@ -13,7 +13,8 @@ const dur = (m: number) => (m < 60 ? `${m} د` : `${Math.floor(m / 60)}:${String
 export function RestaurantHome({ data, reload, session, online, onOpen, onClose, onReturn, busy }: { data: any; reload: () => void; session: any; online: boolean; onOpen: (o: any) => void; onClose: () => void; onReturn: () => void; busy?: boolean }) {
   const nav = useNavigate();
   const toast = useToast();
-  const { can } = useCompanyContext();
+  const { can, me } = useCompanyContext();
+  const posOnly = !me.superAdmin && !!me.access?.posOnly;
   const { run } = useAction();
   const cafe = data.settings.mode === "CAFE";
   const [tab, setTab] = useState<string>(cafe ? "orders" : data.floors[0]?.id || "orders");
@@ -28,7 +29,7 @@ export function RestaurantHome({ data, reload, session, online, onOpen, onClose,
   return (
     <div className="rest">
       <div className="cat-head">
-        <button className="btn sm" onClick={() => nav("/")}>← النظام</button>
+        <button className="btn sm" data-pos-leave onClick={() => { if (!posOnly) nav("/"); else if (confirmDlg("تسجيل الخروج؟ الوردية تبقى مفتوحة حتى تُقفل.")) signOut(); }}>{posOnly ? "⏻ خروج" : "← النظام"}</button>
         <b style={{ fontSize: 16 }}>{cafe ? "☕ الطلبات" : "🍽 الصالة والطاولات"}</b>
         <span className="badge teal">وردية {session.number} · {session.orders} طلب</span>
         {!online && <span className="badge red">غير متصل — الطاولات تحتاج اتصالاً</span>}

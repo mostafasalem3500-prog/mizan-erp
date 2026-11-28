@@ -220,7 +220,12 @@ auth.post(
   "/companies",
   h(async (req) => {
     const u = await db.one(`SELECT * FROM users WHERE id=$1`, [req.auth.userId]);
-    const name = String(need(req.body, "nameAr", "اسم المنشأة"));
+    // the shared showcase account stays one establishment: a visitor does not add establishments every other visitor would see
+    if (isShowcase(u)) throw new AppError(403, "إنشاء منشأة جديدة غير متاح على حساب العرض التجريبي المشترك — سجّل حساباً لتجربته", "SHOWCASE");
+    const name = String(need(req.body, "nameAr", "اسم المنشأة")).trim().slice(0, 120);
+    if (!name) throw bad("اكتب اسم المنشأة");
+    // 3.61.0: an account owns up to 20 establishments
+    if (!u.isSuperAdmin && (await db.one(`SELECT COUNT(*)::int c FROM memberships WHERE user_id=$1 AND role='OWNER' AND is_active`, [u.id])).c >= 20) throw bad("الحساب الواحد يملك حتى 20 منشأة");
     const c = await tx((t) => bootstrapCompany(t, { nameAr: name, nameEn: req.body.nameEn, vatNumber: req.body.vatNumber, crNumber: req.body.crNumber, city: req.body.city }, u.id));
     return { ...(await tokenFor(u, c.id, "OWNER", req, req.auth.sid)), companies: await companiesOf(u.id) };
   }),

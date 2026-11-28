@@ -48,7 +48,7 @@ function clean(b: any, req: any) {
   const limits = [...new Set((Array.isArray(b.limits) ? b.limits : []).map(String))].filter((x) => LIMITS[x as string]) as string[];
   const bd = b.backdateDays === null || b.backdateDays === undefined || b.backdateDays === "" ? null : Math.round(Number(b.backdateDays));
   if (bd !== null && !(bd >= 0 && bd <= 3650)) throw bad("حد الرجوع بالتاريخ بين 0 و3650 يوماً");
-  const hidden = [...new Set((Array.isArray(b.hidden) ? b.hidden : []).map(String))].filter((x) => /^(\/[\w\-/?=&.]*|g:[\w-]+)$/.test(x as string)).slice(0, 300) as string[];
+  const hidden = [...new Set((Array.isArray(b.hidden) ? b.hidden : []).map(String))].filter((x) => /^(\/[\w\-/?=&.]*|g:[\w-]+)$/.test(x as string) && !["/", "/account", "/companies", "/whats-new"].includes(x as string)).slice(0, 300) as string[];
   const posOnly = !!b.posOnly;
   if (posOnly && !perms.includes("pos.use")) throw bad("«شاشة البيع فقط» تحتاج صلاحية نقطة البيع");
   const landing = posOnly ? "/pos" : b.landing && /^\/[\w\-/?=&.]*$/.test(String(b.landing)) ? String(b.landing).slice(0, 120) : null;
