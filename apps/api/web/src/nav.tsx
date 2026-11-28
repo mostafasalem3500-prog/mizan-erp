@@ -16,6 +16,7 @@ const tabOf = (key?: string) => (key && SECTOR_KEYS.includes(key) ? "sector" : "
 
 export const NAV_TREE: NavGroup[] = [
   { key: "home", ic: "▦", label: "لوحة المؤشرات", to: "/", perm: "dashboard.read" },
+  { key: "ops", ic: "🗂", label: "لوحة العمليات (كل الأقسام)", to: "/operations", perm: "dashboard.read" },
   { key: "quick", ic: "⚡", label: "سجّل عملية", to: "/quick", perm: "dashboard.read" },
   { key: "daily", ic: "🗓", label: "التقرير اليومي", to: "/daily", perm: "reports.read" },
   { key: "insights", ic: "📈", label: "لوحة الإدارة والتحليل", to: "/insights", perm: "reports.read" },
@@ -239,6 +240,7 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/settings/users", label: "المستخدمون والصلاحيات", perm: "settings.read", company: true },
     { to: "/roles", label: "الأدوار وصلاحياتها", perm: "users.read", company: true },
     { to: "/companies", label: "منشآتي (أكثر من شركة)", perm: "dashboard.read" },
+    { to: "/network", label: "الشبكة والأجهزة المتصلة", perm: "users.read", company: true },
     { to: "/settings/currencies", label: "العملات", perm: "settings.read", company: true },
     { to: "/settings/integrations", label: "التكامل والربط (API)", perm: "settings.read", company: true },
     { to: "/settings/salla", label: "متجر سلة", perm: "settings.read", sa: true, company: true },
@@ -285,7 +287,8 @@ export function useNav(can: (p: string) => boolean, lockedBranch: boolean) {
   const hid = navAccess.hidden;
   const tree = NAV_TREE.map((g) => {
     if (hid.includes("g:" + g.key)) return null;
-    if (g.to) return can(g.perm!) && !hid.includes(g.to) ? g : null;
+    // the operations board is the whole establishment's: not for a member limited to one branch
+    if (g.to) return can(g.perm!) && !hid.includes(g.to) && !(lockedBranch && g.key === "ops") ? g : null;
     const items = g.items!.filter((i) => !hid.includes(i.to) && !(i.sa && CFG.country !== "SA") && !(i.eg && CFG.country !== "EG") && can(i.perm) && !(lockedBranch && i.company));
     return items.some((i) => !i.action) ? { ...g, items } : null;
   }).filter(Boolean) as NavGroup[];
