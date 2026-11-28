@@ -6,6 +6,7 @@
  *  • cost allocation between cost centres (SAP assessment / distribution, Dynamics allocation rules)
  *  • cost-volume-profit: contribution margin and break-even
  */
+import { can } from "../lib/auth";
 import { Db } from "../db/pool";
 import { bad, conflict, notFound, forbidden, r2, num, isDate, today, addDays, monthEnd } from "../lib/core";
 import { post, reverse, accountByKey } from "../accounting/engine";
@@ -71,7 +72,7 @@ export async function draftAction(t: Db, C: string, who: Who, draftId: string, a
     if (company.accounting?.journalApproval) {
       if (d.status !== "SUBMITTED") throw conflict("أرسل القيد للاعتماد أولاً");
       if (d.createdBy === who.userId) throw forbidden("الفصل بين المهام مفعّل: يعتمد القيد مستخدم غير الذي أعدّه");
-      if (!who.superAdmin && !["OWNER", "ADMIN", "ACCOUNTANT"].includes(who.role || "")) throw forbidden("اعتماد القيود للمالك أو المدير أو المحاسب");
+      if (!who.superAdmin && !can(who.role || null, "approve.journals") && who.role !== "ACCOUNTANT") throw forbidden("اعتماد القيود لمن له صلاحية الاعتماد");
     }
     const e = await manualJournal(t, C, d.createdName || who.userName, { date: String(d.date instanceof Date ? d.date.toISOString() : d.date).slice(0, 10), memo: d.memo, reference: d.reference, lines: d.lines });
     let rev: any = null;

@@ -25,11 +25,12 @@ const who = (req: any) => ({ userId: req.auth.userId, userName: actor(req), role
 r31.get("/journal-drafts", perm("accounting.read"), h(async (req) => ({ ...(await s.listDrafts(db, cid(req), ["DRAFT", "SUBMITTED", "REJECTED", "POSTED"].includes(String(req.query.status)) ? String(req.query.status) : undefined)), approval: !!req.company.accounting?.journalApproval, me: req.auth.userId })));
 r31.post("/journal-drafts", perm("accounting.write"), h(async (req) => { const d = await tx((t) => s.saveDraft(t, cid(req), who(req), req.body || {})); await audit(req, "CREATE", "journal_draft", d.id, { total: d.total, status: d.status }); return d; }));
 r31.put("/journal-drafts/:id", perm("accounting.write"), h(async (req) => tx((t) => s.saveDraft(t, cid(req), who(req), req.body || {}, p(req).id))));
-r31.post("/journal-drafts/:id/:action", perm("accounting.write"), h(async (req) => { const r = await tx((t) => s.draftAction(t, cid(req), who(req), p(req).id, p(req).action, req.body, req.company)); await audit(req, p(req).action.toUpperCase(), "journal_draft", p(req).id, { number: (r as any)?.number, reason: req.body?.reason }); return r; }));
+// a reviewer (reads everything, holds the approval power, enters nothing) may approve or reject; everything else needs accounting.write
+r31.post("/journal-drafts/:id/:action", (req, res, next) => perm("accounting.write", ["approve", "reject"].includes(String(req.params.action)) ? "approve.journals" : undefined)(req, res, next), h(async (req) => { const r = await tx((t) => s.draftAction(t, cid(req), who(req), p(req).id, p(req).action, req.body, req.company)); await audit(req, p(req).action.toUpperCase(), "journal_draft", p(req).id, { number: (r as any)?.number, reason: req.body?.reason }); return r; }));
 r31.put("/accounting-settings", perm("settings.write"), h(async (req) => { const v = !!req.body?.journalApproval; await db.exec(`UPDATE companies SET accounting = jsonb_set(accounting, '{journalApproval}', to_jsonb($2::boolean)) WHERE id=$1`, [cid(req), v]); await audit(req, "UPDATE", "settings", cid(req), { journalApproval: v }); return { journalApproval: v }; }));
 /** Post a journal now; with `reverseOn` its mirror entry is posted on that date (month-end accrual). With approval switched on, only owners/managers post directly. */
 r31.post("/journals/post", perm("accounting.write"), h(async (req) => {
-  if (req.company.accounting?.journalApproval && !req.auth.superAdmin && !["OWNER", "ADMIN"].includes(req.auth.role || "")) throw new AppError(409, "اعتماد القيود مفعّل: احفظ القيد وأرسله للاعتماد من «قيود بانتظار الاعتماد»", "APPROVAL_REQUIRED");
+  if (req.company.accounting?.journalApproval && !req.auth.superAdmin && !can(req.auth.role, "approve.journals")) throw new AppError(409, "اعتماد القيود مفعّل: احفظ القيد وأرسله للاعتماد من «قيود بانتظار الاعتماد»", "APPROVAL_REQUIRED");
   const b = req.body || {};
   if (b.reverseOn && (!isDate(b.reverseOn) || b.reverseOn <= b.date)) throw bad("تاريخ العكس يجب أن يكون بعد تاريخ القيد");
   const r = await tx(async (t) => { const e = await manualJournal(t, cid(req), actor(req), b); const rev = b.reverseOn ? await reverse(t, cid(req), e!.id, b.reverseOn, `عكس تلقائي لقيد الاستحقاق ${e!.number}`, actor(req)) : null; return { ...e, reversal: rev ? { id: rev.id, number: rev.number, date: b.reverseOn } : null }; });
@@ -77,7 +78,7 @@ r31.get("/closing", perm("accounting.read"), h(async (req) => s.closeCockpit(db,
 r31.put("/closing/:periodId/tasks/:key", perm("accounting.write"), h(async (req) => s.setCloseTask(db, cid(req), p(req).periodId, p(req).key, req.body || {}, actor(req))));
 r31.post("/closing/:periodId/lock", perm("accounting.write"), h(async (req) => {
   const lock = req.body?.lock !== false, force = !!req.body?.force;
-  if ((force || !lock) && !req.auth.superAdmin && !["OWNER", "ADMIN"].includes(req.auth.role || "")) throw new AppError(403, lock ? "تجاوز البنود المانعة للمالك أو المدير فقط" : "إعادة فتح الفترة للمالك أو المدير فقط", "FORBIDDEN");
+  if ((force || !lock) && !req.auth.superAdmin && !can(req.auth.role, "close.force")) throw new AppError(403, lock ? "تجاوز البنود المانعة للمالك أو المدير فقط" : "إعادة فتح الفترة للمالك أو المدير فقط", "FORBIDDEN");
   const r = await tx((t) => s.lockPeriod(t, cid(req), p(req).periodId, lock, force));
   await audit(req, lock ? "LOCK_PERIOD" : "UNLOCK_PERIOD", "period", p(req).periodId, { force, blockers: (r as any).blockers });
   return r;

@@ -6,6 +6,7 @@
  * through the ordinary createPayment, so withholding tax, branches and the subledger work as for any voucher.
  * Foreign-currency invoices are left out (their settlement needs the rate of the day, entered on a voucher).
  */
+import { can } from "../lib/auth";
 import { Db } from "../db/pool";
 import { bad, conflict, num, r2, isDate, today, addDays } from "../lib/core";
 import { nextNumber } from "../accounting/engine";
@@ -130,7 +131,7 @@ export async function updateRun(t: Db, C: string, id: string, b: any) {
 export async function approveRun(t: Db, C: string, user: { id: string; name: string; role: string | null }, id: string) {
   const r = await t.one(`SELECT * FROM payment_runs WHERE id=$1 AND company_id=$2 FOR UPDATE`, [UUID.test(id) ? id : null, C], "الدفعة غير موجودة");
   if (r.status !== "DRAFT") throw conflict("الدفعة ليست مسودة");
-  if (!["OWNER", "ADMIN"].includes(user.role || "")) throw bad("الاعتماد للمالك أو المدير");
+  if (!can(user.role, "approve.payments")) throw bad("الاعتماد لمن له صلاحية اعتماد الدفعات");
   if (r.createdById === user.id) {
     const others = await t.one(`SELECT COUNT(*)::int n FROM memberships WHERE company_id=$1 AND user_id<>$2 AND role IN ('OWNER','ADMIN')`, [C, user.id]);
     if (others.n > 0) throw conflict("من أعدّ الدفعة لا يعتمدها — يعتمدها مالك أو مدير آخر (فصل المهام)");

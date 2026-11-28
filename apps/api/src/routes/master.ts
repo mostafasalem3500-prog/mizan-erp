@@ -460,6 +460,12 @@ master.put(
   }),
 );
 
+/** A ready role, or one the establishment defined («R:<id>»); null when it is neither. */
+async function memberRole(companyId: string, raw: any): Promise<string | null> {
+  const v = String(raw || "");
+  if (/^R:[0-9a-f-]{36}$/i.test(v)) return (await db.maybe(`SELECT 1 FROM company_roles WHERE id=$1 AND company_id=$2`, [v.slice(2), companyId])) ? `R:${v.slice(2).toLowerCase()}` : null;
+  return ROLES[v.toUpperCase()] ? v.toUpperCase() : null;
+}
 master.get("/users", perm("users.read"), h(async (req) => db.rows(`SELECT m.id, m.role, m.is_active, m.created_at, m.branch_id, m.restrict_branch, m.staff_no, (SELECT name FROM branches b WHERE b.id=m.branch_id) branch_name, u.id AS user_id, u.email, u.full_name, u.phone, u.last_login_at FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.company_id=$1 ORDER BY m.created_at`, [cid(req)])));
 
 master.post(
@@ -468,8 +474,8 @@ master.post(
   h(async (req) => {
     const b = req.body || {};
     const email = String(need(b, "email", "البريد")).trim().toLowerCase();
-    const role = String(b.role || "ACCOUNTANT").toUpperCase();
-    if (!ROLES[role] || role === "OWNER") throw bad("الدور غير صحيح");
+    const role = await memberRole(cid(req), b.role || "ACCOUNTANT");
+    if (!role || role === "OWNER") throw bad("الدور غير صحيح");
     const count = await db.one(`SELECT COUNT(*)::int c FROM memberships WHERE company_id=$1 AND is_active`, [cid(req)]);
     if (count.c >= req.company.maxUsers) throw new AppError(402, `وصلت للحد الأقصى للمستخدمين في خطتك (${req.company.maxUsers}) — رقِّ الاشتراك`, "SUBSCRIPTION");
     return tx(async (t) => {
@@ -492,8 +498,8 @@ master.put(
   h(async (req) => {
     const m = await db.one(`SELECT * FROM memberships WHERE id=$1 AND company_id=$2`, [p(req).id, cid(req)]);
     if (m.role === "OWNER" && req.auth.role !== "OWNER") throw bad("لا يمكن تعديل المالك");
-    const role = req.body.role ? String(req.body.role).toUpperCase() : undefined;
-    if (role && (!ROLES[role] || (role === "OWNER" && req.auth.role !== "OWNER"))) throw bad("الدور غير صحيح");
+    const role = req.body.role ? await memberRole(cid(req), req.body.role) : undefined;
+    if (req.body.role && (!role || (role === "OWNER" && req.auth.role !== "OWNER"))) throw bad("الدور غير صحيح");
     // a person's password and name belong to the person: an establishment may set them only for an account that exists
     // in this establishment alone (one it created). Otherwise an owner could invite anyone's e-mail and take over the account.
     if (req.body.password || req.body.fullName) {
