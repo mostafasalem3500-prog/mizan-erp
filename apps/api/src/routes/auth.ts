@@ -251,6 +251,7 @@ auth.post(
 
 // ── sign-in sessions ──
 /** Browser and system from the user-agent text, enough to recognise one's own devices. */
+export function deviceOf(ua: string | null) { return device(ua); }
 function device(ua: string | null) {
   const s = String(ua || "");
   const br = /Edg\//.test(s) ? "Edge" : /OPR\//.test(s) ? "Opera" : /Chrome\//.test(s) ? "Chrome" : /Firefox\//.test(s) ? "Firefox" : /Safari\//.test(s) ? "Safari" : /Electron\//.test(s) ? "Mizan Desktop" : s ? s.split(" ")[0].slice(0, 30) : "—";

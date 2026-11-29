@@ -148,6 +148,8 @@ const LoyaltyPage = lz(() => import("./pages/Round28"), "LoyaltyPage");
 
 const RolesPage = lz(() => import("./pages/Roles"), "RolesPage");
 const CompaniesPage = lz(() => import("./pages/Roles"), "CompaniesPage");
+const OperationsPage = lz(() => import("./pages/OpsBoard"), "OperationsPage");
+const NetworkPage = lz(() => import("./pages/OpsBoard"), "NetworkPage");
 
 const ROLE_PERMS: Record<string, string[]> = {
   OWNER: ["*"], ADMIN: ["*"],
@@ -371,6 +373,8 @@ export function App() {
                 <Route path="/account" element={<AccountPage />} />
                 <Route path="/roles" element={<RolesPage />} />
                 <Route path="/companies" element={<CompaniesPage />} />
+                <Route path="/operations" element={<OperationsPage />} />
+                <Route path="/network" element={<NetworkPage />} />
                 <Route path="/daily" element={<DailyPage />} />
                 <Route path="/projects/:id" element={<ProjectDetailPage />} />
                 <Route path="/pos/kitchen" element={<KitchenPage />} />

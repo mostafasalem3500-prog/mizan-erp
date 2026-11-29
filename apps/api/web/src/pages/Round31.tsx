@@ -16,7 +16,7 @@ export function ClosingPage() {
   const { data: d, loading, reload } = useFetch<any>(`/closing${q({ periodId: pid || undefined })}`, [pid]);
   if (loading && !d) return <Loading />;
   if (!d?.period) return <Empty text="لا توجد فترات مالية بعد — تُنشأ مع أول قيد" />;
-  const p = d.period; const W = can("accounting.write"); const boss = ["OWNER", "ADMIN"].includes(me.role) || me.superAdmin;
+  const p = d.period; const W = can("accounting.write"); const boss = can("close.force");
   const lock = (force = false) => run(async () => {
     if (!confirmDlg(force ? `قفل ${p.name} مع وجود ${d.blockers} بند مانع؟ يُسجَّل التجاوز في سجل التدقيق.` : `قفل ${p.name}؟ لن يُقبل بعدها أي إدخال أو تعديل بتاريخ هذا الشهر.`)) return;
     await api(`/closing/${p.id}/lock`, { body: { force } }); toast(`تم قفل ${p.name}`); reload();
