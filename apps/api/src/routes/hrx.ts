@@ -8,6 +8,7 @@ import * as x from "../services/hrcore";
 import { approveRun } from "../services/payroll";
 import { employeePosition } from "../services/hr";
 import * as ep from "../services/empPortal";
+import * as letters from "../services/hrletters";
 
 export const hrx = Router();
 hrx.use(authenticate);
@@ -34,6 +35,11 @@ hrx.delete("/hr/documents/:id", W, h(async (req) => { await db.exec(`DELETE FROM
 hrx.post("/hr/employees/:id/salary-change", W, h(async (req) => { const r = await tx((t) => x.salaryChange(t, cid(req), actor(req), p(req).id, req.body || {})); await audit(req, "SALARY_CHANGE", "employee", p(req).id, { from: r.oldPay, to: r.newPay, effective: r.effectiveDate }); return r; }));
 hrx.get("/hr/employees/:id/salary-history", R, h(async (req) => x.salaryHistory(db, cid(req), p(req).id)));
 hrx.post("/hr/salary-changes/:id/cancel", W, h(async (req) => tx((t) => x.cancelSalaryChange(t, cid(req), p(req).id))));
+// 3.65.0: letters to employees
+hrx.get("/hr/letters", R, h(async (req) => ({ kinds: Object.entries(letters.LETTER_KINDS).map(([key, name]) => ({ key, name })), rows: await letters.listLetters(db, cid(req), req.query) })));
+hrx.get("/hr/letters/:id", R, h(async (req) => letters.getLetter(db, cid(req), p(req).id)));
+hrx.post("/hr/employees/:id/letters", W, h(async (req) => { const r = await tx((t) => letters.issueLetter(t, cid(req), actor(req), p(req).id, req.body || {})); await audit(req, "CREATE", "hr_letter", r.id, { number: r.number, kind: r.kind, employee: r.employeeName }); return r; }));
+hrx.delete("/hr/letters/:id", W, h(async (req) => { const r = await tx((t) => letters.deleteLetter(t, cid(req), p(req).id)); await audit(req, "DELETE", "hr_letter", p(req).id, {}); return r; }));
 /** Everything about one employee on one page. */
 hrx.get("/hr/employees/:id/profile", R, h(async (req) => {
   const C = cid(req), e = await db.one(`SELECT e.*, m.name manager_name FROM employees e LEFT JOIN employees m ON m.id=e.manager_id WHERE e.id=$1 AND e.company_id=$2`, [p(req).id, C], "الموظف غير موجود");
@@ -44,7 +50,10 @@ hrx.get("/hr/employees/:id/profile", R, h(async (req) => {
     db.rows(`SELECT * FROM employee_loans WHERE company_id=$1 AND employee_id=$2 ORDER BY date DESC`, [C, e.id]),
   ]);
   const ib = x.ibanCheck(e.iban);
-  return { employee: { ...e, gosiSchemeResolved: x.gosiScheme(e) }, position, balances, documents, history, leaves, payslips: runs.map((r: any) => ({ runId: r.id, period: r.period, status: r.status, date: r.date, ...r.line })), loans, checks: { iban: ib.ok ? null : ib.error, idNumber: e.idNumber ? null : "رقم الهوية أو الإقامة غير مسجل" } };
+  const rep = await db.maybe(`SELECT r.id, r.name, r.team, cp.name plan_name FROM sales_reps r LEFT JOIN commission_plans cp ON cp.id=r.plan_id WHERE r.company_id=$1 AND r.employee_id=$2`, [C, e.id]);
+  const commissions = rep ? await db.rows(`SELECT number, to_char(period_from,'YYYY-MM-DD') period_from, to_char(period_to,'YYYY-MM-DD') period_to, amount, status FROM commission_runs WHERE company_id=$1 AND rep_id=$2 AND status<>'CANCELLED' ORDER BY period_to DESC LIMIT 12`, [C, rep.id]) : [];
+  const issued = await letters.listLetters(db, C, { employeeId: e.id });
+  return { salesRep: rep ? { ...rep, commissions: commissions.map((c: any) => ({ ...c, amount: Number(c.amount) })) } : null, letters: issued, employee: { ...e, gosiSchemeResolved: x.gosiScheme(e) }, position, balances, documents, history, leaves, payslips: runs.map((r: any) => ({ runId: r.id, period: r.period, status: r.status, date: r.date, ...r.line })), loans, checks: { iban: ib.ok ? null : ib.error, idNumber: e.idNumber ? null : "رقم الهوية أو الإقامة غير مسجل" } };
 }));
 hrx.post("/payroll/:id/approve", W, h(async (req) => { const r = await tx((t) => approveRun(t, cid(req), actor(req), p(req).id)); await audit(req, "APPROVE", "payroll", r.id); return r; }));
 hrx.post("/payroll/:id/unapprove", W, h(async (req) => { const r = await tx((t) => approveRun(t, cid(req), actor(req), p(req).id, true)); await audit(req, "UNAPPROVE", "payroll", r.id); return r; }));

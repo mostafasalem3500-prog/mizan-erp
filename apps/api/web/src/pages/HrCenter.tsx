@@ -89,7 +89,7 @@ export function EmployeeProfile() {
         <div className="row between" style={{ flexWrap: "wrap", gap: 10 }}>
           <div><div className="row" style={{ gap: 8, alignItems: "center" }}><h2 style={{ margin: 0 }}>{e.name}</h2><span className={"badge " + (e.isActive ? "green" : "gray")}>{e.isActive ? "على رأس العمل" : "منتهية خدمته"}</span></div>
             <div className="small muted">{e.code} · {e.jobTitle || "—"} · {e.department || "—"}{e.managerName ? ` · المدير: ${e.managerName}` : ""}</div></div>
-          <div className="row no-print" style={{ gap: 6 }}>{W && <button className="btn" data-emp-raise onClick={() => setM("raise")}>تعديل الراتب</button>}{W && <button className="btn" onClick={() => setM("leave")}>طلب إجازة</button>}{W && <button className="btn" onClick={() => setM("doc")}>＋ وثيقة</button>}{W && e.isActive && <EmpPortalBtn e={e} onChange={reload} />}<PrintBtn pdfName={e.name} /></div>
+          <div className="row no-print" style={{ gap: 6 }}>{W && <button className="btn" data-emp-raise onClick={() => setM("raise")}>تعديل الراتب</button>}{W && <button className="btn" onClick={() => setM("leave")}>طلب إجازة</button>}{W && <button className="btn" onClick={() => setM("doc")}>＋ وثيقة</button>}{W && <button className="btn" data-emp-letter onClick={() => setM("letter")}>خطاب أو شهادة</button>}{W && e.isActive && <EmpPortalBtn e={e} onChange={reload} />}<PrintBtn pdfName={e.name} /></div>
         </div>
         {(data.checks.iban || data.checks.idNumber) && <div className="alert warn small mt">{[data.checks.iban, data.checks.idNumber].filter(Boolean).join(" · ")} — مطلوب لملف حماية الأجور.</div>}
         <div className="fc-kpis mt">
@@ -100,7 +100,7 @@ export function EmployeeProfile() {
           <div className="fc-kpi"><span>سلف قائمة</span><b className="num">{money(P.loans)}</b></div>
         </div>
       </div>
-      <div className="tabs">{[["info", "الملف"], ["pay", "الراتب وتاريخه"], ["leaves", `الإجازات (${data.leaves.length})`], ["docs", `الوثائق (${data.documents.length})`], ["slips", `قسائم الرواتب (${data.payslips.length})`]].map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}</div>
+      <div className="tabs">{[["info", "الملف"], ["pay", "الراتب وتاريخه"], ["leaves", `الإجازات (${data.leaves.length})`], ["docs", `الوثائق (${data.documents.length})`], ["slips", `قسائم الرواتب (${data.payslips.length})`], ["letters", `الخطابات (${data.letters.length})`], ...(data.salesRep ? [["sales", "عمولات المبيعات"]] : [])].map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === "info" && <div className="grid c2">
         <div className="card"><div className="card-h"><h3>الهوية والتواصل</h3></div><div className="stat-list">{kv("الجنسية", e.country || (e.nationality === "SAUDI" ? "سعودي" : e.nationality))}{kv("الهوية", e.idNumber ? `${({ NATIONAL_ID: "هوية وطنية", IQAMA: "إقامة", PASSPORT: "جواز", BORDER: "رقم حدود" } as any)[e.idType] || ""} ${e.idNumber}` : null)}{kv("الجنس", e.gender === "F" ? "أنثى" : e.gender === "M" ? "ذكر" : null)}{kv("الجوال", e.phone)}{kv("البريد", e.email)}{kv("IBAN", e.iban)}{kv("البنك", e.bankName)}</div></div>
         <div className="card"><div className="card-h"><h3>العقد والتأمينات</h3></div><div className="stat-list">{kv("نوع العقد", ({ INDEFINITE: "غير محدد المدة", FIXED: "محدد المدة", PART_TIME: "دوام جزئي" } as any)[e.contractType])}{kv("نهاية العقد", e.contractEnd && String(e.contractEnd).slice(0, 10))}{kv("نهاية التجربة", e.probationEnd && String(e.probationEnd).slice(0, 10))}{!EG && kv("نظام التأمينات", e.gosi ? (e.gosiSchemeResolved === "NEW" ? "النظام الجديد" : "النظام السابق") : "غير مسجل")}{kv("رقم المشترك", e.gosiNumber)}{kv("أيام الإجازة السنوية", e.leaveDaysPerYear)}</div></div>
@@ -109,9 +109,62 @@ export function EmployeeProfile() {
       {tab === "leaves" && <div className="card"><div className="card-h"><h3>الإجازات</h3></div><div className="row small mb" style={{ gap: 14, flexWrap: "wrap" }}>{B.others.filter((o: any) => o.used || o.left !== null).map((o: any) => <span key={o.code}>{o.name}: استُخدم {o.used}{o.left !== null ? ` · المتبقي ${o.left}` : ""}</span>)}</div><LeaveTable rows={data.leaves} onChanged={reload} /></div>}
       {tab === "docs" && <div className="card"><DocTable rows={data.documents} onChanged={reload} /></div>}
       {tab === "slips" && <div className="card">{!data.payslips.length ? <Empty text="لا مسيرات بعد" /> : <div className="table-wrap"><table className="tbl compact"><thead><tr><th>الشهر</th><th className="n">الإجمالي</th><th className="n">التأمينات</th><th className="n">الخصومات</th><th className="n">الصافي</th></tr></thead><tbody>{data.payslips.map((s: any) => <tr key={s.runId}><td>{s.period}</td><td className="n"><Money v={s.gross} /></td><td className="n"><Money v={s.gosiEmp} /></td><td className="n"><Money v={Number(s.deduction) + Number(s.absence) + Number(s.loan || 0)} /></td><td className="n"><b><Money v={s.net} /></b></td></tr>)}</tbody></table></div>}</div>}
+      {tab === "letters" && <div className="card">{!data.letters.length ? <Empty text="لم يصدر له خطاب بعد — من زر «خطاب أو شهادة»" /> : <div className="table-wrap"><table className="tbl compact" data-emp-letters><thead><tr><th>الرقم</th><th>التاريخ</th><th>النوع</th><th>موجَّه إلى</th><th>أصدره</th><th /></tr></thead><tbody>{data.letters.map((l: any) => <tr key={l.id}><td>{l.number}</td><td>{l.date}</td><td>{l.kindName}</td><td>{l.addressedTo || "من يهمه الأمر"}</td><td className="small">{l.createdBy}</td><td><Link className="btn sm" to={`/hr/letters/${l.id}`}>عرض وطباعة</Link></td></tr>)}</tbody></table></div>}</div>}
+      {tab === "sales" && data.salesRep && <div className="card" data-emp-sales><div className="card-h"><h3>مندوب مبيعات: {data.salesRep.name}</h3>{can("reports.read") && <Link className="btn sm" to={`/sales-reps/${data.salesRep.id}`}>كشف حسابه وعمولته</Link>}</div>
+        <div className="small muted mb">خطة العمولة: {data.salesRep.planName || "نسبة بسيطة"}{data.salesRep.team ? ` · الفريق: ${data.salesRep.team}` : ""}</div>
+        {!data.salesRep.commissions.length ? <Empty text="لا تسويات عمولة بعد" /> : <div className="table-wrap"><table className="tbl compact"><thead><tr><th>التسوية</th><th>الفترة</th><th className="n">العمولة</th><th>طريقة الصرف</th></tr></thead><tbody>{data.salesRep.commissions.map((c: any) => <tr key={c.number}><td>{c.number}</td><td className="small">{c.periodFrom} — {c.periodTo}</td><td className="n"><Money v={c.amount} /></td><td>{c.status === "PAYROLL" ? <span className="badge blue">مع الراتب</span> : c.status === "PAID" ? <span className="badge green">صُرفت نقداً</span> : <span className="badge amber">مستحقة</span>}</td></tr>)}</tbody></table></div>}
+      </div>}
+      {m === "letter" && <LetterModal e={e} onClose={() => setM(null)} onDone={() => { setM(null); reload(); }} />}
       {m === "raise" && <RaiseModal e={e} onClose={() => setM(null)} onDone={() => { setM(null); reload(); }} />}
       {m === "leave" && <LeaveModal emps={[e]} fixed={e} onClose={() => setM(null)} onDone={() => { setM(null); reload(); }} />}
       {m === "doc" && <DocModal emps={[e]} init={{ employeeId: e.id }} onClose={() => setM(null)} onDone={() => { setM(null); reload(); }} />}
+    </div>
+  );
+}
+const LETTERS: [string, string, string][] = [["SALARY", "تعريف بالراتب", "يذكر الوظيفة وتاريخ التعيين وتفصيل الراتب — للبنوك والجهات"], ["EMPLOYMENT", "خطاب تعريف بالعمل", "يثبت أنه على رأس العمل، والراتب اختياري"], ["EXPERIENCE", "شهادة خبرة", "مدة عمله ووظيفته — لمن انتهت خدمته أو ما زال"]];
+function LetterModal({ e, onClose, onDone }: any) {
+  const nav = useNavigate();
+  const { run, busy } = useAction();
+  const [f, setF] = useState<any>({ kind: e.isActive ? "SALARY" : "EXPERIENCE", addressedTo: "", date: today(), showSalary: false, endDate: "" });
+  const kinds = LETTERS.filter(([k]) => e.isActive || k === "EXPERIENCE");
+  return (
+    <Modal narrow title={`خطاب للموظف: ${e.name}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>إلغاء</button><button className="btn primary" data-letter-save disabled={busy} onClick={() => run(async () => { const r = await api(`/hr/employees/${e.id}/letters`, { body: { ...f, endDate: f.endDate || null } }); onDone(); nav(`/hr/letters/${r.id}`); }, "صدر الخطاب")}>إصدار وعرض للطباعة</button></>}>
+      <div data-letter-modal>
+        <Field label="نوع الخطاب" hint={LETTERS.find((x) => x[0] === f.kind)?.[2]}><Select data-letter-kind value={f.kind} onChange={(ev) => setF({ ...f, kind: ev.target.value })}>{kinds.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+        {f.kind !== "EXPERIENCE" && <Field label="موجَّه إلى" hint="اتركه فارغاً ليكون «إلى من يهمه الأمر»"><Input data-letter-to value={f.addressedTo} onChange={(ev) => setF({ ...f, addressedTo: ev.target.value })} placeholder="مثال: بنك الراجحي" /></Field>}
+        <Field label="تاريخ الخطاب"><Input type="date" value={f.date} max={today()} onChange={(ev) => setF({ ...f, date: ev.target.value })} /></Field>
+        {f.kind === "EMPLOYMENT" && <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={f.showSalary} onChange={(ev) => setF({ ...f, showSalary: ev.target.checked })} />يذكر الراتب</label>}
+        {f.kind === "EXPERIENCE" && !e.isActive && <Field label="تاريخ نهاية الخدمة" hint="يؤخذ من التصفية النهائية إن وُجدت"><Input type="date" value={f.endDate} onChange={(ev) => setF({ ...f, endDate: ev.target.value })} /></Field>}
+        <div className="hint">يأخذ الخطاب رقماً ويُحفظ بنصه كما صدر، ويُطبع على ترويسة المنشأة مع مكان للتوقيع والختم.</div>
+      </div>
+    </Modal>
+  );
+}
+/** A letter as issued — printed on the company's head. */
+export function LetterPage() {
+  const { id } = useParams();
+  const { can } = useCompanyContext();
+  const nav = useNavigate();
+  const { run, busy } = useAction();
+  const { data: l, error } = useFetch<any>(`/hr/letters/${id}`, [id]);
+  if (error) return <div className="card"><Empty text={error} /></div>;
+  if (!l) return <Loading />;
+  const d = l.data, c = d.company;
+  return (
+    <div data-letter-page>
+      <div className="row no-print mb" style={{ gap: 8 }}><Link className="btn sm" to={`/hr/employees/${l.employeeId}`}>→ ملف الموظف</Link><PrintBtn pdfName={`${l.kindName} - ${l.employeeName}`} />{can("hr.write") && <button className="btn sm ghost" data-letter-del disabled={busy} onClick={() => confirmDlg(`حذف الخطاب ${l.number} من السجل؟`) && run(async () => { await api(`/hr/letters/${l.id}`, { method: "DELETE" }); nav(`/hr/employees/${l.employeeId}`); })}>حذف</button>}</div>
+      <div className="print-doc" data-letter={l.number} style={{ minHeight: 900, fontSize: 15, lineHeight: 2 }}>
+        <div className="head"><div><h2 style={{ margin: 0 }}>{c.nameAr}</h2>{c.nameEn && <div className="small" dir="ltr">{c.nameEn}</div>}<div className="small">{[c.crNumber && `س.ت ${c.crNumber}`, c.vatNumber && `الرقم الضريبي ${c.vatNumber}`].filter(Boolean).join(" · ")}</div><div className="small">{[c.city, c.phone].filter(Boolean).join(" · ")}</div></div>{c.logo && <img src={c.logo} alt="" style={{ maxHeight: 70, maxWidth: 160 }} />}</div>
+        <div className="row between small"><span>الرقم: <b dir="ltr">{l.number}</b></span><span>التاريخ: <b dir="ltr">{l.date}</b></span></div>
+        <h2 style={{ textAlign: "center", margin: "28px 0 18px" }} data-letter-title>{d.title}</h2>
+        <p><b>إلى: {d.to}</b></p>
+        <p>السلام عليكم ورحمة الله وبركاته،</p>
+        {d.paragraphs.map((x: string, i: number) => <p key={i} style={{ textAlign: "justify" }}>{x}</p>)}
+        {d.salary && <table data-letter-salary style={{ maxWidth: 420, margin: "10px 0" }}><tbody>{d.salary.lines.map((s: any) => <tr key={s.label}><td>{s.label}</td><td className="num">{money(s.amount)}</td></tr>)}<tr style={{ fontWeight: 700 }}><td>الإجمالي الشهري</td><td className="num">{money(d.salary.total)} {d.salary.currency}</td></tr></tbody></table>}
+        <p>وتفضلوا بقبول فائق الاحترام والتقدير،</p>
+        <div className="row between" style={{ marginTop: 60 }}><div style={{ textAlign: "center" }}><div>إدارة الموارد البشرية</div><div style={{ marginTop: 50, borderTop: "1px solid #000", minWidth: 200 }}>التوقيع</div></div><div style={{ textAlign: "center" }}><div style={{ width: 130, height: 130, border: "1px dashed #999", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", color: "#999" }}>الختم</div></div></div>
+        <div className="small" style={{ marginTop: 30, color: "#555" }}>هذا الخطاب صادر من نظام المنشأة برقم {l.number}، ويُعدّ لاغياً إن وُجد به كشط أو تعديل.</div>
+      </div>
     </div>
   );
 }
