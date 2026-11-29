@@ -24,8 +24,10 @@ const SIGNED = "CASE WHEN kind='CREDIT_NOTE' THEN -1 ELSE 1 END";
 
 export function boardPeriod(q: { from?: string; to?: string }) {
   const td = today();
-  let to = isDate(q.to) ? String(q.to) : td;
-  let from = isDate(q.from) ? String(q.from) : to.slice(0, 8) + "01";
+  // a real calendar date, not only the shape of one
+  const real = (v: any) => isDate(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
+  let to = real(q.to) ? String(q.to) : td;
+  let from = real(q.from) ? String(q.from) : to.slice(0, 8) + "01";
   if (from > to) [from, to] = [to, from];
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
   const pTo = addDays(from, -1), pFrom = addDays(pTo, -(days - 1));

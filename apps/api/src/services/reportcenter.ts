@@ -6,6 +6,7 @@
  */
 import { CAT_TREE } from "./round347";
 import { Db } from "../db/pool";
+import { ROLES } from "../lib/auth";
 import { VAT_F, VAT_RATE, BASE_CURRENCY } from "../lib/country";
 import { bad, r2, D, isDate, today, addDays, addMonths, monthEnd } from "../lib/core";
 import { SUBTYPE_AR } from "../accounting/coa";
@@ -994,7 +995,6 @@ IMPL["control.users"] = async (t, C, q) => {
   const rows = await t.rows(`SELECT u.full_name, u.email, m.role, cr.name custom_role, m.staff_no, b.name branch, m.restrict_branch, m.is_active, to_char(u.last_login_at AT TIME ZONE '${AUDIT_TZ}','YYYY-MM-DD HH24:MI') last_login, ${D10("m.created_at")} added,
        (SELECT COUNT(*)::int FROM audit_logs l WHERE l.company_id=m.company_id AND l.user_id=u.id AND l.created_at > now() - interval '30 days') actions30
      FROM memberships m JOIN users u ON u.id=m.user_id LEFT JOIN branches b ON b.id=m.branch_id LEFT JOIN company_roles cr ON m.role = 'R:' || cr.id::text WHERE ${w.sql} ORDER BY m.is_active DESC, u.full_name`, w.params);
-  const { ROLES } = await import("../lib/auth");
   return { columns: [{ key: "fullName", label: "المستخدم" }, { key: "email", label: "البريد" }, { key: "roleName", label: "الدور" }, { key: "staffNo", label: "رقم الموظف" }, { key: "branch", label: "الفرع" }, { key: "scope", label: "النطاق" }, { key: "lastLogin", label: "آخر دخول" }, { key: "actions30", label: "عمليات آخر 30 يوماً", type: "int", sum: true }, { key: "added", label: "أُضيف في", type: "date" }, { key: "state", label: "الحالة" }],
     rows: rows.map((r: any) => ({ ...r, roleName: r.customRole || ROLES[r.role]?.ar || r.role, scope: r.restrictBranch ? "فرعه فقط" : "المنشأة كلها", lastLogin: r.lastLogin || "لم يدخل بعد", state: r.isActive ? "نشط" : "موقوف" })) };
 };

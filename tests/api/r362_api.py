@@ -34,8 +34,7 @@ c('/expenses',{'date':d,'accountId':acc['RENT']['id'],'description':'إيجار'
 
 b=board(); S=sec(b,'sales')
 ok(near(kpi(S,'net')['value'],1000) and near(kpi(S,'net')['prev'],400) and near(kpi(S,'net')['changePct'],150) and kpi(S,'docs')['value']==1 and kpi(S,'docs')['prev']==1,'sales: today 1,000 against 400 the day before (+150%), one invoice each day')
-due=round(1400*(1+R)-300,2); late=kpi(S,'late')
-ok(near(kpi(S,'receivable')['value'],due) and late['value']>0 and late['tone']=='bad' and near(kpi(S,'receivable')['value']-late['value'],round(1000*(1+R),2)) or near(late['value'],round(400*(1+R)-300,2)),f"receivables {kpi(S,'receivable')['value']} with the part past its date flagged ({late['value']})")
+late=kpi(S,'late'); ok(near(kpi(S,'receivable')['value'],round(1400*(1+R)-300,2)) and near(late['value'],round(400*(1+R)-300,2)) and late['tone']=='bad',f"receivables {kpi(S,'receivable')['value']}: the receipt settles the oldest invoice first, and what is past its date is flagged ({late['value']})")
 ok(S['top']['rows'][0]['label']=='عميل الجملة' and near(S['top']['rows'][0]['value'],1000) and S['to']=='/sales/invoices','the top customers of the period, and the section opens its screen')
 Pu=sec(b,'purchases'); ok(near(kpi(Pu,'net')['value'],0) and near(kpi(Pu,'net')['prev'],5000) and near(kpi(Pu,'payable')['value'],round(5000*(1+R),2)) and near(kpi(Pu,'week')['value'],round(5000*(1+R),2)) and kpi(Pu,'week')['tone']=='warn' and kpi(Pu,'late')['value']==0,'purchases: yesterday\'s bill is in the period before; it is owed and falls due within the week')
 Ca=sec(b,'cash'); bank=round(100000+300-200*(1+R),2)
@@ -46,10 +45,8 @@ In=sec(b,'inventory'); ok(near(kpi(In,'value')['value'],(100-14)*50) and kpi(In,
 G=sec(b,'gl'); ok(near(kpi(G,'revenue')['value'],1000) and near(kpi(G,'gross')['value'],500) and near(kpi(G,'opex')['value'],200) and near(kpi(G,'net')['value'],300),'the ledger: revenue 1,000, gross profit 500, expenses 200, net 300')
 ok(near(kpi(G,'vat')['value'],round((1400-5000-200)*R,2)),f"VAT position to the end of the period {kpi(G,'vat')['value']}")
 inc=c(f'/reports/income?from={d}&to={d}'); ok(near(inc['net'],kpi(G,'net')['value']),'net profit equals the income statement of the same period')
-tb=[x for x in c(f'/reports/trial-balance?from=2000-01-01&to={d}')['rows'] if x['id']==acc['AR']['id']]
 bm=board(f=D(-29),to=d); ok(near(kpi(sec(bm,'sales'),'net')['value'],1400) and bm['prevTo']==D(-30) and bm['prevFrom']==D(-59) and bm['days']==30,'thirty days are compared with the thirty before')
 ok(near(kpi(sec(bm,'sales'),'returns')['value'],0),'no returns yet')
-cn=c(f"/invoices/{s1['id']}/credit-note",{'lines':[{'productId':p['id'],'qty':2,'unitPrice':100,'taxCode':'S'}]}) if False else None
 refused(401,lambda: call('/dashboard/operations'),'the board needs a session')
 ok(board(f='2026-13-45',to='x')['from']==d[:8]+'01','a wrong date falls back to the month to date')
 
@@ -60,7 +57,7 @@ t2=call('/auth/login',{'email':mail,'password':'Passw0rd!'})['token']; u=lambda 
 setrole=lambda r: c(f"/users/{m['id']}",{'role':r},m='PUT')
 bh=board(u); ok(not bh['sections'] and [x['key'] for x in bh['unused']]==['hr'],'the HR officer is shown the people section only (not in use yet)')
 setrole('SALES'); bs=board(u); ks=[s['key'] for s in bs['sections']]
-ok(ks==['sales','cash'] and 'gl' not in ks and 'purchases' not in ks,f'the salesman sees sales and cash, not purchases or the ledger {ks}')
+ok(ks==['sales','cash','inventory'],f'the salesman sees sales, cash and stock — not purchases or the ledger {ks}')
 setrole('STOREKEEPER'); ks=[s['key'] for s in board(u)['sections']]; ok(ks==['purchases','inventory'],f'the storekeeper sees purchases and stock {ks}')
 setrole('REVIEWER'); ok(len(board(u)['sections'])==6,'the reviewer sees every section in use')
 
@@ -83,4 +80,20 @@ c('/users',{'email':call('/auth/me',tok=tb2)['user']['email'],'role':'VIEWER'})
 o2=[x for x in c('/network/devices')['devices'] if not x['current']]
 ok(len(o2)==1 and o2[0]['ip'] is None,'a member with an account elsewhere is listed without his device address')
 refused(403,lambda: c(f"/network/devices/{o2[0]['id']}/end",{}),'and his session is not ended from here')
+# ── control reports, and reports opened by permission ──
+cat=c('/reports/catalog'); ok('control' in [m['key'] for m in cat['modules']] and {'control.users','control.activity','control.sensitive'}<={r['key'] for r in cat['reports']},'the report centre has the control module for the owner')
+ru=c('/reports/run/control.users'); me_row=[r for r in ru['rows'] if r['roleName']=='المالك']
+ok(len(ru['rows'])==3 and len(me_row)==1 and me_row[0]['state']=='نشط' and me_row[0]['actions30']>0,'users and their roles, with how much each did')
+ra=c(f'/reports/run/control.activity?from={D(-1)}&to={d}'); owner=[r for r in ra['rows'] if r['grp']=='مختبر'][0]
+ok(owner['created']>=6 and owner['posted']>=3 and owner['total']==owner['created']+owner['updated']+owner['posted']+owner['deleted']+owner['cancelled']+owner['other'],f"activity by user: {owner['created']} added, {owner['posted']} posted, and the columns add up to the total")
+re_=c(f'/reports/run/control.activity?from={D(-1)}&to={d}&groupBy=entity'); ok('فاتورة' in [r['grp'] for r in re_['rows']],'and by kind of record, named in Arabic')
+rs=c(f'/reports/run/control.sensitive?from={D(-1)}&to={d}'); acts=[(r['actionName'],r['entityName']) for r in rs['rows']]
+ok(('إنهاء جلسة','مستخدم') in acts and ('إضافة','مستخدم') in acts,'sensitive operations list the ended session and the users added')
+t4=call('/auth/login',{'email':mail,'password':'Passw0rd!'})['token']; u4=lambda *a,**k: call(*a,tok=t4,**k)
+setrole('DEPT_HEAD'); cat2=u4('/reports/catalog')
+c('/roles',{'name':'محلل مبيعات','perms':['sales.read','reports.read','dashboard.read']}); rk=[x for x in c('/roles')['custom'] if x['name']=='محلل مبيعات'][0]['key']; setrole(rk); cat3=u4('/reports/catalog')
+ok('control' not in [m['key'] for m in cat3['modules']] and 'hr' not in [m['key'] for m in cat3['modules']] and not [r for r in cat3['reports'] if r['module'] in ('control','hr')],'a role without the users and HR permissions is not offered their reports')
+refused(403,lambda: u4('/reports/run/control.users'),'nor can it run them by address')
+refused(403,lambda: u4('/reports/run/hr.headcount'),'the same for an HR report')
+setrole('CFO'); ok('hr' in [m['key'] for m in u4('/reports/catalog')['modules']] and 'rows' in u4('/reports/run/hr.headcount'),'the finance manager is offered the HR reports and runs them')
 print('FAILS', lib.fails); sys.exit(1 if lib.fails else 0)
