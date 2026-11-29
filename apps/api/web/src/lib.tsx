@@ -40,6 +40,12 @@ async function apiCall<T = any>(path: string, opts: { method?: string; body?: an
       session.token = null;
       window.dispatchEvent(new Event("mz-logout"));
     }
+    // 3.63.0: above the member's limit — offer to send the document for approval instead of failing
+    if (data.code === "APPROVAL_LIMIT" && opts.body && typeof opts.body === "object" && !opts.body.requestApproval && window.confirm(`${data.message}\n\n${tr("إرسال المستند للاعتماد الآن؟")}`)) {
+      const r: any = await apiCall(path, { ...opts, body: { ...opts.body, requestApproval: true } });
+      window.dispatchEvent(new Event("mz-approvals"));
+      throw new ApiError(202, r?.pendingApproval ? "أُرسل للاعتماد — تابعه من «طلبات الاعتماد»" : "أُرسل للاعتماد", "PENDING_APPROVAL");
+    }
     throw new ApiError(res.status, data.message || `HTTP ${res.status}`, data.code);
   }
   return data;
@@ -131,7 +137,7 @@ export function useAction() {
       if (okMsg) toast(okMsg, "ok");
       return r;
     } catch (e: any) {
-      toast(e.message || "حدث خطأ", "err");
+      toast(e.message || "حدث خطأ", e?.code === "PENDING_APPROVAL" ? "ok" : "err");
       return undefined;
     } finally {
       setBusy(false);

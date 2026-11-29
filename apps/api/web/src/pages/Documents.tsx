@@ -121,6 +121,9 @@ export function DocEditor({ direction, kind, id, onClose, originId, prefill, rev
   const [supplierRef, setSupplierRef] = useState("");
   const [costCenterId, setCostCenterId] = useState("");
   const centres = useFetch<any[]>("/cost-centers");
+  // 3.63.0: the sales representative; untouched on a new document the server takes the customer's (or the user's own)
+  const reps = useFetch<any[]>(direction === "SALE" ? "/sales-reps" : null);
+  const [repId, setRepId] = useState<string | null | undefined>(undefined);
   const [reason, setReason] = useState("");
   const [revReason, setRevReason] = useState("");
   const [incl, setIncl] = useState(direction === "SALE" && !!me.company.pricesIncludeVat);
@@ -152,7 +155,7 @@ export function DocEditor({ direction, kind, id, onClose, originId, prefill, rev
     if (!id) return;
     api(`/invoices/${id}`).then((d) => {
       setPartner(d.partner || { id: d.partnerId, name: d.partnerName });
-      setDate(d.date); setDueDate(d.dueDate || ""); setNotes(d.notes || ""); setSupplierRef(d.supplierRef || ""); setCostCenterId(d.costCenterId || ""); setReason(d.reason || "");
+      setDate(d.date); setDueDate(d.dueDate || ""); setNotes(d.notes || ""); setSupplierRef(d.supplierRef || ""); setCostCenterId(d.costCenterId || ""); setRepId(d.direction === "SALE" ? d.salesRepId || null : undefined); setReason(d.reason || "");
       setCurrency(d.currency || CFG.currency); setRate(Number(d.exchangeRate) || 1); setWarehouseId(d.warehouseId || "");
       if (d.priceListId) api(`/price-lists/${d.priceListId}`).then(setPriceList).catch(() => undefined);
       setLines(d.lines.map((l: any) => ({ key: Math.random(), promotionId: l.promotionId || null, promoPct: l.promotionId && Number(l.qty) * Number(l.unitPrice) ? Math.round((Number(l.promoDiscount || 0) / (Number(l.qty) * Number(l.unitPrice))) * 1e6) / 1e4 : 0, product: l.productId ? { id: l.productId, name: l.description, sku: l.sku, unit: l.unit, uoms: [], trackLots: l.trackLots } : null, account: l.accountId ? { id: l.accountId } : null, description: l.description, qty: Number(l.qty), unitPrice: Number(l.fcUnitPrice ?? l.unitPrice), discountPct: Number(l.discountPct), taxCode: l.taxCode, lotNo: l.lotNo || "", expiryDate: l.expiryDate ? String(l.expiryDate).slice(0, 10) : "", uom: l.uomId ? { id: l.uomId, name: l.uom, factor: Number(l.factor) } : null })));
@@ -195,7 +198,7 @@ export function DocEditor({ direction, kind, id, onClose, originId, prefill, rev
     if (partner?.id && kind !== "CREDIT_NOTE" && kind !== "DEBIT_NOTE" && !fc) api(`/products/${p.id}/last-price${q({ partnerId: partner.id, direction })}`).then((r) => { if (r?.last) setLines((ls) => ls.map((x) => (x.key === k && x.product?.id === p.id ? { ...x, last: r.last } : x))); }).catch(() => undefined);
   };
   const lastFor = (l: Line) => { const x = (l as any).last; if (!x) return null; const f = Number(l.uom?.factor || 1), tr = incl && l.taxCode === "S" ? 1 + CFG.vatRate / 100 : 1; return Math.round(x.price * f * tr * 10000) / 10000; };
-  const body = () => ({ direction, kind, date, dueDate: dueDate || null, partnerId: partner?.id, notes, supplierRef: supplierRef || null, costCenterId: costCenterId || null, reason: reason || null, originId: originId || null, pricesIncludeVat: incl, currency, exchangeRate: fc ? rate : 1, priceListId: priceList?.id || null, warehouseId: warehouseId || undefined,
+  const body = () => ({ direction, kind, date, dueDate: dueDate || null, partnerId: partner?.id, notes, supplierRef: supplierRef || null, costCenterId: costCenterId || null, ...(direction === "SALE" && repId !== undefined ? { salesRepId: repId } : {}), reason: reason || null, originId: originId || null, pricesIncludeVat: incl, currency, exchangeRate: fc ? rate : 1, priceListId: priceList?.id || null, warehouseId: warehouseId || undefined,
     lines: lines.filter((l) => l.product || l.description).map((l) => ({ productId: l.product?.id || null, accountId: l.account?.id || null, description: l.description, qty: l.qty, unitPrice: l.unitPrice, discountPct: l.discountPct, taxCode: l.taxCode, uomId: l.uom?.id || null, lotNo: l.lotNo || null, expiryDate: l.expiryDate || null, promotionId: l.promotionId || null, promoPct: l.promoPct || 0 })) });
   /** Sales: apply the offers valid on the document date (best offer per line, on top of the manual discount). */
   const applyOffers = () => run(async () => {
@@ -232,7 +235,8 @@ export function DocEditor({ direction, kind, id, onClose, originId, prefill, rev
     if (autosave) forgetDraft();
     if (post) {
       if (!confirmDlg(`ترحيل ${KIND_TITLE[direction][kind]} بإجمالي ${money(totals.total)} ${CUR()}؟ لا يمكن تعديل المستند بعد الترحيل.`)) { onClose(true); return; }
-      await postWithCreditCheck(d.id, can("override.credit"));
+      // above the member's limit the draft is kept and sent for approval: the editor closes on it
+      try { await postWithCreditCheck(d.id, can("override.credit")); } catch (e: any) { if (e?.code === "PENDING_APPROVAL") { toast(e.message, "ok"); onClose(true); return; } throw e; }
       toast("تم الترحيل وإنشاء القيد المحاسبي", "ok");
       onClose(true);
       nav(`${base}/doc/${d.id}`);
@@ -269,6 +273,7 @@ export function DocEditor({ direction, kind, id, onClose, originId, prefill, rev
         {kind !== "QUOTATION" && <Field label="تاريخ الاستحقاق"><Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></Field>}
         {(whs.data?.length || 0) > 1 && !isNote && <Field label={isSale ? "يُصرف من مستودع / فرع" : "يُستلم في مستودع / فرع"}><Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}><option value="">تلقائي{whs.data![0]?.mine ? " (مستودع فرعي)" : " (المستودع الافتراضي)"}</option>{whs.data!.map((w: any) => <option key={w.id} value={w.id}>{w.name}{w.branchName ? ` — ${w.branchName}` : ""}</option>)}</Select></Field>}
         {!isSale && <Field label="رقم فاتورة المورد"><Input value={supplierRef} onChange={(e) => setSupplierRef(e.target.value)} dir="ltr" /></Field>}
+        {direction === "SALE" && (reps.data?.length || 0) > 0 && <Field label="المندوب" hint="تُحسب له عمولته من هذا المستند ويُطبع اسمه عليه"><Select data-doc-rep value={repId === undefined ? "auto" : repId || ""} onChange={(e) => setRepId(e.target.value === "auto" ? undefined : e.target.value || null)}>{repId === undefined && <option value="auto">تلقائي — مندوب العميل{(partner as any)?.salesperson ? `: ${(partner as any).salesperson}` : ""}</option>}<option value="">— بلا مندوب —</option>{reps.data!.filter((r: any) => r.isActive || r.id === repId).map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>}
         {(centres.data?.length || 0) > 0 && <Field label="مركز التكلفة / المشروع" hint="تدخل إيرادات وتكاليف هذا المستند في تقرير المركز"><Select value={costCenterId} onChange={(e) => setCostCenterId(e.target.value)}><option value="">— بلا —</option>{centres.data!.filter((c: any) => c.isActive || c.id === costCenterId).map((c: any) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}</Select></Field>}
         {isNote && <Field label="سبب الإشعار (إلزامي للهيئة)" span2><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: إرجاع بضاعة / خطأ في السعر" /></Field>}
         <Field label="العملة"><div className="row" style={{ gap: 6 }}><Select value={currency} disabled={isNote} onChange={(e) => changeCurrency(e.target.value)} style={{ width: 110 }}>{(currencies || [{ code: CFG.currency }]).filter((c: any) => c.isActive !== false).map((c: any) => <option key={c.code} value={c.code}>{c.code}</option>)}</Select>{fc && <NumInput title={`سعر الصرف: ${CFG.currencySymbol} لكل وحدة`} value={rate} disabled={isNote} onChange={(e) => setRate(Number(e.target.value) || 0)} style={{ width: 100 }} />}</div></Field>
@@ -354,6 +359,7 @@ export function DocumentView() {
         <h2>{title} {d.number}</h2>
         <Badge s={d.status} />{d.kind === "INVOICE" && d.status === "POSTED" && <Badge s={d.paymentStatus} />}{d.reversedBy && <span className="badge red">أُلغي بإشعار مدين</span>}{d.oversold && <span className="badge amber">بيع مع تخطي رصيد المخزون</span>}{Number(d.revision) > 0 && <span className="badge" style={{ background: "#fff4e0", color: "#9a5b00" }} title="عُدّلت بعد الترحيل — راجع سجل التعديلات">معدّلة ×{d.revision}</span>}{d.zatcaStatus && <Badge s={d.zatcaStatus} map={ZATCA_AR} />}
         {d.createdBy && <span className="small muted" data-doc-issuer>👤 {d.createdBy}{d.issuerNo ? ` #${d.issuerNo}` : ""}</span>}
+        {d.direction === "SALE" && d.salesperson && <span className="small muted" data-doc-rep-name>🤝 المندوب: {d.salesRepId ? <Link to={`/sales-reps/${d.salesRepId}`}>{d.salesperson}</Link> : d.salesperson}</span>}
         <div className="grow" />
         {isSale && d.kind === "CREDIT_NOTE" && d.status === "POSTED" && !d.reversedBy && can("accounting.write") && <button className="btn sm danger" data-reverse-return onClick={() => setRevRet(true)}>↩ إلغاء المرتجع</button>}
         {can(isSale ? "sales.write" : "purchases.write") && d.kind !== "CREDIT_NOTE" && d.kind !== "DEBIT_NOTE" && <button className="btn sm" onClick={() => { if (d.status === "DRAFT") return setEdit(true); if (!isSale && d.kind === "INVOICE") api(`/invoices/${d.id}/revision-check`).then(setRev).catch(() => setRev(null)); else setRev(null); setFix(true); }}>✏ تعديل</button>}

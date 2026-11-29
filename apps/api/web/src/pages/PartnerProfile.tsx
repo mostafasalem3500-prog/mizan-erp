@@ -2,7 +2,7 @@ import { CFG } from "../shared/country";
 import { CustomerLoyaltyCard, Attachments } from "./Round28";
 /** Customer / supplier profile: KPIs, tabs (invoices, quotations, payments, statement) and every action from one place. */
 import React, { useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, q, useFetch, Money, money, Loading, Empty, Badge, Modal, Field, Input, Select, NumInput, useAction, useCompanyContext, today, fmtDate, KIND_AR, STATUS_AR, SearchBox, matches, useSorted, Th, exportExcel, PdfBtn, useBase, confirmDlg, METHOD_AR } from "../lib";
 import { DocEditor } from "./Documents";
 import { PartnerEditor } from "./Master";
@@ -136,13 +136,13 @@ function OpeningModal({ p, role, onClose }: { p: any; role: string; onClose: (s?
 
 function SettingsModal({ p, mode, onClose }: { p: any; mode: string; onClose: (s?: boolean) => void }) {
   const { run, busy } = useAction();
-  const users = useFetch<any[]>(mode === "salesperson" ? "/users" : null);
-  const [v, setV] = useState<any>(mode === "salesperson" ? p.salesperson || "" : { paymentTerms: p.paymentTerms || 0, creditLimit: p.creditLimit || 0 });
+  const reps = useFetch<any[]>(mode === "salesperson" ? "/sales-reps" : null);
+  const [v, setV] = useState<any>(mode === "salesperson" ? p.salesRepId || "" : { paymentTerms: p.paymentTerms || 0, creditLimit: p.creditLimit || 0 });
   return (
-    <Modal narrow title={mode === "salesperson" ? "تعيين مندوب المبيعات" : "فترة السداد وحد الائتمان"} onClose={() => onClose()} footer={<><button className="btn primary" disabled={busy} onClick={() => run(async () => { await api(`/partners/${p.id}/settings`, { method: "PUT", body: mode === "salesperson" ? { salesperson: v } : v }); onClose(true); }, "تم الحفظ")}>حفظ</button><button className="btn" onClick={() => onClose()}>إلغاء</button></>}>
+    <Modal narrow title={mode === "salesperson" ? "تعيين مندوب المبيعات" : "فترة السداد وحد الائتمان"} onClose={() => onClose()} footer={<><button className="btn primary" disabled={busy} onClick={() => run(async () => { await api(`/partners/${p.id}/settings`, { method: "PUT", body: mode === "salesperson" ? { salesRepId: v || null } : v }); onClose(true); }, "تم الحفظ")}>حفظ</button><button className="btn" onClick={() => onClose()}>إلغاء</button></>}>
       {mode === "salesperson" ? <>
-        <Field label="المندوب" hint="يُنسب تلقائياً لكل فاتورة جديدة لهذا العميل ويظهر في تقرير المبيعات حسب المندوب"><Input list="sp-users" value={v} onChange={(e) => setV(e.target.value)} placeholder="اختر مستخدماً أو اكتب اسماً" /></Field>
-        <datalist id="sp-users">{(users.data || []).map((u: any) => <option key={u.id} value={u.fullName} />)}</datalist>
+        <Field label="المندوب" hint="يُنسب تلقائياً لكل فاتورة جديدة لهذا العميل وتُحسب له عمولتها"><Select data-partner-rep value={v} onChange={(e) => setV(e.target.value)}><option value="">— بلا مندوب —</option>{(reps.data || []).filter((r: any) => r.isActive || r.id === v).map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
+        {reps.data && reps.data.length === 0 && <div className="hint">لا مندوبين بعد — عرّفهم من <Link to="/sales-reps">المبيعات ← المندوبون</Link>.</div>}
       </> : <>
         <Field label="فترة السداد (أيام، 0 = نقدي)" hint="يُحسب منها تاريخ استحقاق الفواتير تلقائياً"><NumInput value={v.paymentTerms} onChange={(e) => setV({ ...v, paymentTerms: e.target.value })} /></Field>
         {(p.isCustomer) && <Field label="حد الائتمان (0 = بلا حد)" hint="يمنع ترحيل فاتورة آجلة تتجاوزه إلا بموافقة المدير"><NumInput value={v.creditLimit} onChange={(e) => setV({ ...v, creditLimit: e.target.value })} /></Field>}
