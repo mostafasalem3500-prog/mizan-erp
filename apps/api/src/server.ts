@@ -19,6 +19,7 @@ import { r340 } from "./routes/round340";
 import { r343 } from "./routes/round343";
 import { rolesRouter } from "./routes/roles";
 import { r362 } from "./routes/round362";
+import { r363, pub363 } from "./routes/round363";
 import { r347 } from "./routes/round347";
 import { r348 } from "./routes/round348";
 import { mfg } from "./routes/manufacturing";
@@ -153,6 +154,8 @@ app.get("/api/v1/openapi.json", (req, res) => { res.setHeader("Cache-Control", "
 app.get(["/developers", "/api/docs"], (req, res) => { res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"); res.setHeader("Cache-Control", "public, max-age=300"); res.type("html").send(apiDocsHtml(originOf(req))); });
 app.use("/api/v1", v1);
 app.use("/api/hooks", hooks);
+// 3.63.0: the forgotten-password and link pages work without a session, so they come before the routers that require one
+app.use("/api", pub363);
 app.use("/api/auth", auth);
 app.use("/api/admin", admin);
 // the charity interface is a separate product, enabled per server (MIZAN_CHARITY=1)
@@ -187,6 +190,7 @@ app.use("/api", r340);
 app.use("/api", r343);
 app.use("/api", rolesRouter);
 app.use("/api", r362);
+app.use("/api", r363);
 app.use("/api", r347);
 app.use("/api", r348);
 app.use("/api", mfg);

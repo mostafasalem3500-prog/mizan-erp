@@ -1,0 +1,222 @@
+/**
+ * 3.63.0 — sales representatives: a record for each (linked to a user or not), the customers and sales documents that
+ * carry him, his statement for a period (sales, returns, profit, what was collected), the commission on the basis the
+ * establishment chose, settling it by a journal, and paying it.
+ */
+import { Db } from "../db/pool";
+import { bad, conflict, num, r2, isDate, today } from "../lib/core";
+import { post, reverse, nextNumber } from "../accounting/engine";
+import { ensureNear } from "./manufacturing";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const n = (v: any) => Number(v || 0);
+const iso = (d: any) => (d instanceof Date ? d.toISOString() : String(d || "")).slice(0, 10);
+export const BASIS_AR: Record<string, string> = { SALES: "صافي المبيعات", COLLECTED: "المحصَّل من فواتيره", PROFIT: "مجمل الربح" };
+const SIGN = "CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END";
+const DOCS = "i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE')";
+
+export async function commissionAccounts(t: Db, C: string) {
+  // the chart already has «sales commissions» under selling expenses: it becomes the commission account
+  await t.exec(`UPDATE accounts a SET system_key='SALES_COMMISSION' WHERE a.id = (SELECT id FROM accounts WHERE company_id=$1 AND system_key IS NULL AND NOT is_group AND type='EXPENSE' AND name_ar='عمولات المبيعات' ORDER BY code LIMIT 1)
+     AND NOT EXISTS (SELECT 1 FROM accounts WHERE company_id=$1 AND system_key='SALES_COMMISSION')`, [C]);
+  return {
+    expense: await ensureNear(t, C, "SALES_COMMISSION", "ADVERTISING", "عمولات المبيعات", "Sales Commissions", 10),
+    payable: await ensureNear(t, C, "COMMISSION_PAYABLE", "SALARIES_PAYABLE", "عمولات مستحقة للمندوبين", "Commissions Payable", 40),
+  };
+}
+
+export async function repOfUser(t: Db, C: string, userId: string) {
+  return t.maybe(`SELECT * FROM sales_reps WHERE company_id=$1 AND user_id=$2`, [C, userId]);
+}
+
+/** The list. `full` adds what only whoever reads the reports may see: the rate, the target, this month's sales. */
+export async function listReps(t: Db, C: string, full: boolean) {
+  const td = today(), m0 = td.slice(0, 8) + "01";
+  const rows = await t.rows(
+    `SELECT r.*, u.full_name user_name, u.email user_email,
+        (SELECT COUNT(*)::int FROM partners p WHERE p.company_id=r.company_id AND p.sales_rep_id=r.id) customers,
+        (SELECT COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*${SIGN}),0) FROM invoices i WHERE i.company_id=r.company_id AND i.sales_rep_id=r.id AND ${DOCS} AND i.date >= $2) month_sales,
+        (SELECT COUNT(*)::int FROM invoices i WHERE i.company_id=r.company_id AND i.sales_rep_id=r.id) docs
+     FROM sales_reps r LEFT JOIN users u ON u.id=r.user_id WHERE r.company_id=$1 ORDER BY r.is_active DESC, r.name`, [C, m0]);
+  return rows.map((r: any) => full
+    ? { id: r.id, code: r.code, name: r.name, phone: r.phone, userId: r.userId, userName: r.userName, userEmail: r.userEmail, commissionPct: n(r.commissionPct), basis: r.basis, basisName: BASIS_AR[r.basis], targetMonthly: n(r.targetMonthly), isActive: r.isActive, notes: r.notes,
+        customers: r.customers, docs: r.docs, monthSales: r2(n(r.monthSales)), targetPct: n(r.targetMonthly) > 0 ? r2((n(r.monthSales) / n(r.targetMonthly)) * 100) : null }
+    : { id: r.id, code: r.code, name: r.name, isActive: r.isActive, userId: r.userId });
+}
+
+export async function saveRep(t: Db, C: string, b: any, id?: string) {
+  const name = String(b?.name || "").trim().slice(0, 80);
+  if (!name) throw bad("اكتب اسم المندوب");
+  const pct = r2(num(b.commissionPct));
+  if (!(pct >= 0 && pct <= 100)) throw bad("نسبة العمولة بين 0 و100");
+  const basis = ["SALES", "COLLECTED", "PROFIT"].includes(b.basis) ? b.basis : "SALES";
+  const target = Math.max(0, r2(num(b.targetMonthly)));
+  let userId: string | null = null;
+  if (b.userId) {
+    if (!UUID.test(String(b.userId))) throw bad("المستخدم غير صحيح");
+    await t.one(`SELECT 1 FROM memberships WHERE company_id=$1 AND user_id=$2`, [C, b.userId], "المستخدم ليس عضواً في المنشأة");
+    const other = await t.maybe(`SELECT name FROM sales_reps WHERE company_id=$1 AND user_id=$2 AND id IS DISTINCT FROM $3`, [C, b.userId, id || null]);
+    if (other) throw conflict(`هذا المستخدم مربوط بالمندوب «${other.name}»`);
+    userId = String(b.userId);
+  }
+  const row = { name, code: b.code ? String(b.code).trim().slice(0, 20) : null, phone: b.phone ? String(b.phone).trim().slice(0, 30) : null, userId, commissionPct: pct, basis, targetMonthly: target, isActive: b.isActive === undefined ? true : !!b.isActive, notes: b.notes ? String(b.notes).slice(0, 300) : null };
+  const dup = (e: any) => { if (e.code === "23505") throw conflict("يوجد مندوب بهذا الاسم"); throw e; };
+  if (id) {
+    const cur = await t.one(`SELECT * FROM sales_reps WHERE id=$1 AND company_id=$2`, [UUID.test(id) ? id : null, C], "المندوب غير موجود");
+    const r = await t.update("sales_reps", { id: cur.id, companyId: C }, row).catch(dup);
+    // the name is kept on the customers and documents for the older reports
+    if (cur.name !== name) { await t.exec(`UPDATE partners SET salesperson=$3 WHERE company_id=$1 AND sales_rep_id=$2`, [C, cur.id, name]); await t.exec(`UPDATE invoices SET salesperson=$3 WHERE company_id=$1 AND sales_rep_id=$2`, [C, cur.id, name]); }
+    return r;
+  }
+  if ((await t.one(`SELECT COUNT(*)::int c FROM sales_reps WHERE company_id=$1`, [C])).c >= 500) throw bad("حتى 500 مندوب للمنشأة");
+  return t.insert("sales_reps", { companyId: C, ...row, isDemo: !!b.isDemo }).catch(dup);
+}
+
+/** A representative no document carries is deleted; one with history is stopped instead. */
+export async function deleteRep(t: Db, C: string, id: string) {
+  const r = await t.one(`SELECT * FROM sales_reps WHERE id=$1 AND company_id=$2`, [UUID.test(id) ? id : null, C], "المندوب غير موجود");
+  const used = await t.one(`SELECT (SELECT COUNT(*) FROM invoices WHERE company_id=$1 AND sales_rep_id=$2)::int docs, (SELECT COUNT(*) FROM commission_runs WHERE company_id=$1 AND rep_id=$2)::int runs`, [C, r.id]);
+  if (used.docs || used.runs) { await t.exec(`UPDATE sales_reps SET is_active=false WHERE id=$1`, [r.id]); return { stopped: true }; }
+  await t.exec(`UPDATE partners SET sales_rep_id=NULL, salesperson=NULL WHERE company_id=$1 AND sales_rep_id=$2`, [C, r.id]);
+  await t.exec(`DELETE FROM sales_reps WHERE id=$1`, [r.id]);
+  return { deleted: true };
+}
+
+/** Gives several customers to a representative (or takes them from any, with repId null). */
+export async function assignCustomers(t: Db, C: string, repId: string | null, partnerIds: any) {
+  const ids = (Array.isArray(partnerIds) ? partnerIds : []).map(String).filter((x) => UUID.test(x)).slice(0, 2000);
+  if (!ids.length) throw bad("اختر عملاء");
+  const rep = repId ? await t.one(`SELECT id, name FROM sales_reps WHERE id=$1 AND company_id=$2`, [UUID.test(String(repId)) ? repId : null, C], "المندوب غير موجود") : null;
+  const r = await t.rows(`UPDATE partners SET sales_rep_id=$3, salesperson=$4 WHERE company_id=$1 AND id = ANY($2::uuid[]) AND is_customer RETURNING id`, [C, `{${ids.join(",")}}`, rep?.id || null, rep?.name || null]);
+  return { updated: r.length };
+}
+
+export function repPeriod(q: any) {
+  const td = today();
+  let to = isDate(q?.to) && !Number.isNaN(Date.parse(q.to)) ? String(q.to) : td;
+  let from = isDate(q?.from) && !Number.isNaN(Date.parse(q.from)) ? String(q.from) : to.slice(0, 8) + "01";
+  if (from > to) [from, to] = [to, from];
+  return { from, to };
+}
+
+/**
+ * What the representative did in a period. «Collected» is what was received against his documents in the period, before
+ * VAT: receipts allocated to them, and what was paid on the spot for the ones issued in it.
+ */
+export async function repStatement(t: Db, C: string, repId: string, q: any, opts: { pct?: number; basis?: string } = {}) {
+  const rep = await t.one(`SELECT r.*, u.full_name user_name FROM sales_reps r LEFT JOIN users u ON u.id=r.user_id WHERE r.id=$1 AND r.company_id=$2`, [UUID.test(String(repId)) ? repId : null, C], "المندوب غير موجود");
+  const { from, to } = repPeriod(q);
+  const [docs, recs, open, runs] = await Promise.all([
+    t.rows(`SELECT i.id, i.number, i.kind, i.date, i.partner_name, i.channel, i.taxable*COALESCE(i.exchange_rate,1) net, i.cost_total, i.exchange_rate,
+        i.total*COALESCE(i.exchange_rate,1) total, i.amount_paid*COALESCE(i.exchange_rate,1) paid, i.tenders
+       FROM invoices i WHERE i.company_id=$1 AND i.sales_rep_id=$2 AND ${DOCS} AND i.date BETWEEN $3 AND $4 ORDER BY i.date, i.number`, [C, rep.id, from, to]),
+    t.rows(`SELECT p.id, p.number, p.date, a.value alloc, i.id invoice_id, i.number invoice_number, i.partner_name, i.taxable, i.total FROM payments p, jsonb_array_elements(COALESCE(p.allocations,'[]'::jsonb)) a
+       JOIN invoices i ON i.id = (a.value->>'invoiceId')::uuid WHERE p.company_id=$1 AND p.status='POSTED' AND p.direction='IN' AND p.date BETWEEN $3 AND $4 AND i.company_id=$1 AND i.sales_rep_id=$2 ORDER BY p.date, p.number`, [C, rep.id, from, to]),
+    t.rows(`SELECT pt.id, pt.name, COALESCE(SUM(i.total-i.amount_paid),0) due, COALESCE(SUM(i.total-i.amount_paid) FILTER (WHERE i.due_date < $3),0) late, COUNT(i.id)::int docs
+       FROM partners pt JOIN invoices i ON i.partner_id=pt.id AND i.direction='SALE' AND i.kind='INVOICE' AND i.status='POSTED' AND i.total-i.amount_paid > 0.005 AND i.sales_rep_id=$2
+       WHERE pt.company_id=$1 GROUP BY pt.id ORDER BY 3 DESC LIMIT 100`, [C, rep.id, today()]),
+    t.rows(`SELECT * FROM commission_runs WHERE company_id=$1 AND rep_id=$2 AND status<>'CANCELLED' ORDER BY period_from DESC LIMIT 60`, [C, rep.id]),
+  ]);
+  const sign = (k: string) => (k === "CREDIT_NOTE" ? -1 : 1);
+  let net = 0, returns = 0, profit = 0, onSpot = 0, count = 0;
+  const invoices = docs.map((d: any) => {
+    const s = sign(d.kind), dn = n(d.net) * s, cost = n(d.costTotal) * s, rate = n(d.exchangeRate) || 1;
+    // paid on the spot (cash, card): part of «collected» on the day of the document, before VAT
+    const tendered = (Array.isArray(d.tenders) ? d.tenders : []).filter((x: any) => x && x.method !== "CREDIT").reduce((a: number, x: any) => a + n(x.amount), 0) * rate;
+    const spot = n(d.total) > 0 ? r2(Math.min(tendered, n(d.total)) * (n(d.net) / n(d.total)) * s) : 0;
+    net += dn; profit += dn - cost; onSpot += spot; if (d.kind === "INVOICE") count++; if (d.kind === "CREDIT_NOTE") returns += n(d.net);
+    return { id: d.id, number: d.number, kind: d.kind, date: iso(d.date), partner: d.partnerName, channel: d.channel, net: r2(dn), profit: r2(dn - cost), total: r2(n(d.total) * s), remaining: d.kind === "INVOICE" ? r2(n(d.total) - n(d.paid)) : 0, collected: spot };
+  });
+  let later = 0;
+  const receipts = recs.map((x: any) => {
+    const a = x.alloc || {}; const amt = n(a.paidSar ?? a.amount);
+    const before = n(x.total) > 0 ? r2(amt * (n(x.taxable) / n(x.total))) : 0;
+    later += before;
+    return { id: x.id, number: x.number, date: iso(x.date), invoiceId: x.invoiceId, invoiceNumber: x.invoiceNumber, partner: x.partnerName, amount: r2(amt), beforeVat: before };
+  });
+  const collected = r2(onSpot + later);
+  const basis = ["SALES", "COLLECTED", "PROFIT"].includes(String(opts.basis)) ? String(opts.basis) : rep.basis;
+  const pct = opts.pct !== undefined && opts.pct !== null && String(opts.pct) !== "" ? r2(num(opts.pct)) : n(rep.commissionPct);
+  const base = r2(basis === "COLLECTED" ? collected : basis === "PROFIT" ? profit : net);
+  const commission = r2(Math.max(0, base) * pct / 100);
+  const overlap = runs.filter((r: any) => iso(r.periodFrom) <= to && iso(r.periodTo) >= from);
+  // the target is monthly: the period's share of it by its days
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+  const target = n(rep.targetMonthly) > 0 ? r2(n(rep.targetMonthly) * days / 30) : 0;
+  return {
+    rep: { id: rep.id, name: rep.name, code: rep.code, phone: rep.phone, userName: rep.userName, commissionPct: n(rep.commissionPct), basis: rep.basis, basisName: BASIS_AR[rep.basis], targetMonthly: n(rep.targetMonthly), isActive: rep.isActive },
+    from, to, days,
+    totals: { net: r2(net), returns: r2(returns), profit: r2(profit), marginPct: Math.abs(net) > 0.005 ? r2((profit / net) * 100) : 0, invoices: count, collected, collectedOnSpot: r2(onSpot), collectedLater: r2(later), due: r2(open.reduce((a: number, o: any) => a + n(o.due), 0)), late: r2(open.reduce((a: number, o: any) => a + n(o.late), 0)) },
+    commission: { basis, basisName: BASIS_AR[basis], pct, base, amount: commission, settled: overlap.length > 0, settledRuns: overlap.map((r: any) => ({ id: r.id, number: r.number, from: iso(r.periodFrom), to: iso(r.periodTo), amount: n(r.amount), status: r.status })) },
+    target: { amount: target, achievedPct: target > 0 ? r2((net / target) * 100) : null },
+    invoices, receipts, customers: open.map((o: any) => ({ id: o.id, name: o.name, due: r2(n(o.due)), late: r2(n(o.late)), docs: o.docs })),
+    runs: runs.map(runShape),
+  };
+}
+const runShape = (r: any) => ({ id: r.id, number: r.number, repId: r.repId, repName: r.repName, from: iso(r.periodFrom), to: iso(r.periodTo), basis: r.basis, basisName: BASIS_AR[r.basis], pct: n(r.pct), base: n(r.baseAmount), amount: n(r.amount), status: r.status, paidAt: r.paidAt ? iso(r.paidAt) : null, createdBy: r.createdBy, createdAt: r.createdAt });
+
+/** Every representative for a period on one table, and whether the ledger agrees with what is still owed to them. */
+export async function commissionBoard(t: Db, C: string, q: any) {
+  const { from, to } = repPeriod(q);
+  const reps = await t.rows(`SELECT id FROM sales_reps WHERE company_id=$1 ORDER BY name`, [C]);
+  const rows: any[] = [];
+  for (const r of reps) {
+    const s = await repStatement(t, C, r.id, { from, to });
+    if (!s.rep.isActive && !s.invoices.length && !s.receipts.length) continue;
+    rows.push({ id: s.rep.id, name: s.rep.name, isActive: s.rep.isActive, basis: s.commission.basis, basisName: s.commission.basisName, pct: s.commission.pct, net: s.totals.net, profit: s.totals.profit, collected: s.totals.collected, invoices: s.totals.invoices, due: s.totals.due, base: s.commission.base, commission: s.commission.amount, settled: s.commission.settled, targetPct: s.target.achievedPct });
+  }
+  const none = await t.one(`SELECT COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*${SIGN}),0) net, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int c FROM invoices i WHERE i.company_id=$1 AND i.sales_rep_id IS NULL AND ${DOCS} AND i.date BETWEEN $2 AND $3`, [C, from, to]);
+  const runs = await t.rows(`SELECT cr.*, r.name rep_name FROM commission_runs cr JOIN sales_reps r ON r.id=cr.rep_id WHERE cr.company_id=$1 ORDER BY cr.created_at DESC LIMIT 100`, [C]);
+  const owed = r2(runs.filter((r: any) => r.status === "POSTED").reduce((a: number, r: any) => a + n(r.amount), 0));
+  const led = await t.maybe(`SELECT COALESCE(SUM(l.credit-l.debit),0) b FROM journal_lines l JOIN accounts a ON a.id=l.account_id JOIN journal_entries e ON e.id=l.entry_id WHERE a.company_id=$1 AND a.system_key='COMMISSION_PAYABLE' AND e.status='POSTED'`, [C]);
+  const openOwed = r2(n((await t.one(`SELECT COALESCE(SUM(amount),0) v FROM commission_runs WHERE company_id=$1 AND status='POSTED'`, [C])).v));
+  return { from, to, rows, totals: { net: r2(rows.reduce((a, r) => a + r.net, 0)), collected: r2(rows.reduce((a, r) => a + r.collected, 0)), commission: r2(rows.reduce((a, r) => a + r.commission, 0)) },
+    unassigned: { net: r2(n(none.net)), invoices: none.c }, runs: runs.map(runShape), payable: { owed: openOwed, ledger: r2(n(led?.b)), match: Math.abs(openOwed - n(led?.b)) < 0.01 }, listed: owed };
+}
+
+/** Settles the commission of a period: Dr sales commissions / Cr commissions payable. One settlement per period for a representative. */
+export async function settleCommission(t: Db, C: string, user: string, repId: string, b: any) {
+  const s = await repStatement(t, C, repId, b, { pct: b?.pct, basis: b?.basis });
+  if (s.commission.settled) throw conflict(`سبق تسوية عمولة هذا المندوب لفترة متداخلة (${s.commission.settledRuns[0].number})`);
+  if (!(s.commission.amount > 0)) throw bad("لا عمولة مستحقة في هذه الفترة");
+  const date = isDate(b?.date) ? String(b.date) : s.to > today() ? today() : s.to;
+  const A = await commissionAccounts(t, C);
+  const number = await nextNumber(t, C, "COM", date);
+  const run = await t.insert("commission_runs", { companyId: C, number, repId: s.rep.id, periodFrom: s.from, periodTo: s.to, basis: s.commission.basis, pct: s.commission.pct, baseAmount: s.commission.base, amount: s.commission.amount,
+    detail: JSON.stringify({ net: s.totals.net, profit: s.totals.profit, collected: s.totals.collected, invoices: s.totals.invoices }), createdBy: user, isDemo: !!b?.isDemo });
+  const e = await post(t, C, { date, type: "MANUAL", sourceType: "COMMISSION", sourceId: run.id, reference: number, memo: `عمولة المندوب ${s.rep.name} عن ${s.from} — ${s.to} (${s.commission.pct}% من ${s.commission.basisName})`, createdBy: user, isDemo: !!b?.isDemo,
+    lines: [{ account: A.expense, debit: s.commission.amount }, { account: A.payable, credit: s.commission.amount }] });
+  await t.exec(`UPDATE commission_runs SET entry_id=$2 WHERE id=$1`, [run.id, e!.id]);
+  return { ...runShape({ ...run, repName: s.rep.name }), entryId: e!.id };
+}
+
+export async function payCommission(t: Db, C: string, user: string, id: string, b: any) {
+  const run = await t.one(`SELECT cr.*, r.name rep_name FROM commission_runs cr JOIN sales_reps r ON r.id=cr.rep_id WHERE cr.id=$1 AND cr.company_id=$2 FOR UPDATE OF cr`, [UUID.test(id) ? id : null, C], "التسوية غير موجودة");
+  if (run.status !== "POSTED") throw conflict(run.status === "PAID" ? "صُرفت هذه العمولة" : "التسوية ملغاة");
+  const cash = await t.one(`SELECT * FROM accounts WHERE id=$1 AND company_id=$2 AND is_cash_bank AND NOT is_group`, [UUID.test(String(b?.accountId)) ? b.accountId : null, C], "اختر صندوقاً أو بنكاً");
+  const date = isDate(b?.date) ? String(b.date) : today();
+  const A = await commissionAccounts(t, C);
+  const e = await post(t, C, { date, type: "PAYMENT", sourceType: "COMMISSION", sourceId: run.id, reference: run.number, memo: `صرف عمولة المندوب ${run.repName} — ${run.number}`, createdBy: user, isDemo: !!run.isDemo,
+    lines: [{ account: A.payable, debit: n(run.amount) }, { account: cash.id, credit: n(run.amount) }] });
+  await t.exec(`UPDATE commission_runs SET status='PAID', pay_entry_id=$2, paid_at=$3 WHERE id=$1`, [run.id, e!.id, date]);
+  return { ...runShape({ ...run, status: "PAID", paidAt: date }), payEntryId: e!.id };
+}
+
+/** Cancels a settlement: its journal is reversed, and the payment too when it was paid. */
+export async function cancelCommission(t: Db, C: string, user: string, id: string) {
+  const run = await t.one(`SELECT * FROM commission_runs WHERE id=$1 AND company_id=$2 FOR UPDATE`, [UUID.test(id) ? id : null, C], "التسوية غير موجودة");
+  if (run.status === "CANCELLED") throw conflict("التسوية ملغاة");
+  await t.exec(`UPDATE commission_runs SET status='CANCELLED' WHERE id=$1`, [run.id]);
+  const td = today();
+  if (run.payEntryId) await reverse(t, C, run.payEntryId, td, `إلغاء صرف عمولة ${run.number}`, user);
+  if (run.entryId) await reverse(t, C, run.entryId, td, `إلغاء تسوية عمولة ${run.number}`, user);
+  return { ok: true };
+}
+
+/** A commission journal is undone from the commissions screen, so the settlement and the ledger stay together. */
+export async function commissionGuardOnReverse(t: Db, C: string, entryId: string) {
+  const e = await t.maybe(`SELECT source_type, source_id FROM journal_entries WHERE id=$1 AND company_id=$2`, [entryId, C]);
+  if (e?.sourceType !== "COMMISSION") return;
+  const run = await t.maybe(`SELECT number, status FROM commission_runs WHERE id=$1`, [e.sourceId]);
+  if (run && run.status !== "CANCELLED") throw conflict(`هذا قيد تسوية العمولة ${run.number} — ألغِ التسوية من شاشة عمولات المندوبين`);
+}

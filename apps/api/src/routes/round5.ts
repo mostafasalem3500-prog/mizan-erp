@@ -1,4 +1,5 @@
 /** Round 5 routes: HR (leaves, loans, provisions, settlements), budgets, comparative & cost-center reports. */
+import { listRequests } from "../services/round363";
 import { Router } from "express";
 import { db, tx } from "../db/pool";
 import { h, req as need, isDate, today, monthEnd } from "../lib/core";
@@ -62,8 +63,11 @@ const alertPerm = (to?: string) => !to ? "accounting.read" : /^\/(hr|payroll)\b/
 r5.get("/alerts", perm("dashboard.read"), h(async (req) => {
   if (req.auth.lockedBranchId) return { items: [], vat: { filed: true } };
   const r: any = await accountantAlerts(db, cid(req), today());
-  if (req.auth.superAdmin) return r;
-  return { ...r, items: (r.items || []).filter((a: any) => can(req.auth.role, alertPerm(a.to))) };
+  // 3.63.0: documents above their sender's limit that this member may decide
+  const waiting = (await listRequests(db, req.auth, "PENDING")).toDecide;
+  const mine = waiting ? [{ level: "warn", text: `${waiting} مستند بانتظار اعتمادك (تجاوز حد مُدخله)`, to: "/approvals", count: waiting }] : [];
+  if (req.auth.superAdmin) return { ...r, items: [...mine, ...(r.items || [])] };
+  return { ...r, items: [...mine, ...(r.items || []).filter((a: any) => can(req.auth.role, alertPerm(a.to)))] };
 }));
 r5.get("/hr/employees/:id/statement", perm("hr.read"), h(async (req) => {
   const e = await db.one(`SELECT * FROM employees WHERE id=$1 AND company_id=$2`, [p(req).id, cid(req)], "الموظف غير موجود");

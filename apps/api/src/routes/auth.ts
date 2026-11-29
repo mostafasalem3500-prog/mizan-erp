@@ -201,7 +201,7 @@ auth.get(
     const company = req.company ? { ...req.company, memberRole: undefined, memberBranchId: undefined, memberRestrict: undefined } : null;
     const branch = req.auth.branchId ? await db.maybe(`SELECT id, code, name FROM branches WHERE id=$1`, [req.auth.branchId]) : null;
     return { user: publicUser(u), companies, company, role: req.auth.role, branch, lockedBranch: req.auth.lockedBranchId ? branch : null, subscription: subscriptionState(req.company), roles: { ...Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, v.ar])), ...(req.company ? Object.fromEntries((await db.rows(`SELECT id, name FROM company_roles WHERE company_id=$1 ORDER BY name`, [req.company.id])).map((r: any) => [`R:${r.id}`, r.name])) : {}) },
-      access: accessOf(req.auth.role), superAdmin: !!u.isSuperAdmin, desktop: desktopInfo() };
+      access: { ...accessOf(req.auth.role), amountLimits: req.auth.amountLimits || null }, salesRep: req.company ? await db.maybe(`SELECT id, name FROM sales_reps WHERE company_id=$1 AND user_id=$2`, [req.company.id, u.id]) : null, superAdmin: !!u.isSuperAdmin, desktop: desktopInfo() };
   }),
 );
 
