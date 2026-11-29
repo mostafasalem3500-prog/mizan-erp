@@ -7,6 +7,8 @@ first = datetime.date.today().replace(day=1)
 y, m = first.year, first.month - 3
 if m <= 0: m += 12; y -= 1
 start = f'{y}-{m:02d}-01'
+# on the last day of a month that month has ended too, so four are due instead of three
+N = 3 + ((datetime.date.today() + datetime.timedelta(days=1)).day == 1)
 with sync_playwright() as pw:
     b = pw.chromium.launch()
     pg, errs = signed_in(b, t)
@@ -28,11 +30,11 @@ with sync_playwright() as pw:
     rows = pg.locator('[data-schedule] tbody tr').count()
     ok(rows == 6, f'saved: the schedule opens with its six months ({rows})')
     due = pg.locator('.modal button:has-text("ترحيل المستحق")')
-    ok(due.count() == 1 and '(3)' in due.inner_text(), 'three months have ended and are due')
+    ok(due.count() == 1 and f'({N})' in due.inner_text(), f'the months that have ended are due ({N})')
     due.click(); pg.wait_for_timeout(1500)
     posted = pg.locator('[data-schedule] tbody a').count()
-    ok(posted == 3, f'posting the due months links each month to its journal entry ({posted})')
-    ok('3,000.00' in pg.inner_text('.modal'), 'remaining 3,000.00 after three months')
+    ok(posted == N, f'posting the due months links each month to its journal entry ({posted})')
+    ok(f'{6 - N},000.00' in pg.inner_text('.modal'), f'remaining {6 - N},000.00 after {N} months')
     pg.locator('.modal [data-schedule] tbody a').first.click(); pg.wait_for_timeout(1500)
     ok('إطفاء' in pg.inner_text('body') and '1,000.00' in pg.inner_text('body'), 'the month entry opens in the journal')
     # ── month-end checklist and the English screen ──

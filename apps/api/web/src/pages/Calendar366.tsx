@@ -12,7 +12,7 @@ import { isEn } from "../i18n";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const iso = (y: number, m: number, d: number) => { const x = new Date(Date.UTC(y, m, d)); return `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())}`; };
-const WEEK_START = CFG.country === "EG" ? 6 : 0;
+const weekStart = () => (CFG.country === "EG" ? 6 : 0);
 const loc = () => (isEn() ? "en-GB" : "ar-EG-u-nu-latn");
 const monthTitle = (y: number, m: number) => new Intl.DateTimeFormat(loc(), { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m, 1)));
 const dayTitle = (s: string) => new Intl.DateTimeFormat(loc(), { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(s + "T00:00:00Z"));
@@ -30,7 +30,7 @@ export function CalendarPage() {
   const [task, setTask] = useState<any>(null);
   const y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) - 1;
   const first = iso(y, m, 1);
-  const lead = (new Date(first + "T00:00:00Z").getUTCDay() - WEEK_START + 7) % 7;
+  const lead = (new Date(first + "T00:00:00Z").getUTCDay() - weekStart() + 7) % 7;
   const days = useMemo(() => Array.from({ length: 42 }, (_, i) => iso(y, m, 1 - lead + i)), [ym]);
   const { data: d, reload } = useFetch<any>("/calendar" + q({ from: days[0], to: days[41] }), [ym]);
   const members = useFetch<any>(task ? "/tasks?status=OPEN&mine=1" : null);
@@ -62,7 +62,7 @@ export function CalendarPage() {
       {d && <div className="card-b row" style={{ gap: 6, flexWrap: "wrap", paddingBottom: 0 }} data-cal-types>{d.types.map((t: any) => <button key={t.key} data-cal-type={t.key} className={"chip cal-chip tone-" + t.tone + (hide.includes(t.key) ? " off" : " on")} aria-pressed={!hide.includes(t.key)} onClick={() => toggle(t.key)}>{t.icon} {t.name} <b className="num">{t.n}</b></button>)}</div>}
       <div className="card-b">
         {!d ? <Loading /> : <div className="cal" data-cal-grid>
-          {Array.from({ length: 7 }, (_, i) => <div key={i} className="cal-wd">{weekday((WEEK_START + i) % 7)}</div>)}
+          {Array.from({ length: 7 }, (_, i) => <div key={i} className="cal-wd">{weekday((weekStart() + i) % 7)}</div>)}
           {days.map((day) => { const ev = by[day] || []; const dd = Number(day.slice(8)); const w = new Date(day + "T00:00:00Z").getUTCDay();
             return <button key={day} type="button" data-cal-day={day} className={"cal-day" + (day.slice(0, 7) !== ym ? " out" : "") + (day === td ? " today" : "") + (day === sel ? " sel" : "") + (w === 5 || w === 6 ? " we" : "")} onClick={() => setSel(day)} onDoubleClick={() => setTask({ title: "", dueDate: day, assignedTo: "", priority: "NORMAL" })}>
               <span className="cal-num"><b>{dd}</b>{hDay(day) && <small>{Number(hDay(day))}</small>}</span>

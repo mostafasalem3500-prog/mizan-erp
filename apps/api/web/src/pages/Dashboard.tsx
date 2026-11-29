@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { useFetch, Money, money, Loading, BarChart, Badge, KIND_AR, fmtDate, ZATCA_AR, useCompanyContext, useLocalState } from "../lib";
 
 import { isEn, tr } from "../i18n";
-import { Pulse, AskBox, Insights, PeakHours, CustomizeHome, useHomeSections } from "./Home347";
+import { Pulse, AskBox, Insights, PeakHours, CustomizeHome, useHomeSections, Agenda } from "./Home347";
 import { useNav } from "../nav";
 const HrDashboard = React.lazy(() => import("./HrCenter").then((m) => ({ default: m.HrDashboard })));
 const M_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
@@ -86,6 +86,7 @@ function FullDashboard() {
       {sec.on("ask") && <AskBox />}
       {sec.on("pulse") && <Pulse />}
       {sec.on("insights") && <Insights />}
+      {sec.on("agenda") && <Agenda />}
       {sec.on("kpis") && <div className="grid c4">
         <div className="card kpi"><div className="icon">🧾</div><div className="label">مبيعات الشهر</div><div className="value"><Money v={d.salesMonth} /></div><div className="sub">اليوم: {money(d.salesToday)} {CUR()}</div></div>
         <div className="card kpi info"><div className="icon">📦</div><div className="label">مشتريات الشهر</div><div className="value"><Money v={d.purchMonth} /></div><div className="sub">مصروفات الشهر: {money(d.expMonth)}</div></div>

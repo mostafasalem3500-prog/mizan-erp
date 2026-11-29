@@ -53,8 +53,8 @@ export async function calendarEvents(t: Db, C: string, q: any, may: (perm: strin
   ]);
   const ev: Ev[] = [];
   for (const x of tasks) ev.push({ id: x.id, date: x.d, type: "task", title: x.title, sub: [x.assignedName, x.recordLabel].filter(Boolean).join(" · ") || null, to: x.link || "/tasks", done: x.status === "DONE", late: x.status === "OPEN" && x.d < td });
-  for (const x of ar) ev.push({ date: x.d, type: "receivable", title: `${x.number} — ${x.partnerName || ""}`, amount: r2(Number(x.due)), to: `/doc/${x.id}`, late: x.d < td });
-  for (const x of ap) ev.push({ date: x.d, type: "payable", title: `${x.number} — ${x.partnerName || ""}`, amount: r2(Number(x.due)), to: `/doc/${x.id}`, late: x.d < td });
+  for (const x of ar) ev.push({ date: x.d, type: "receivable", title: x.partnerName || x.number, sub: x.number, amount: r2(Number(x.due)), to: `/doc/${x.id}`, late: x.d < td });
+  for (const x of ap) ev.push({ date: x.d, type: "payable", title: x.partnerName || x.number, sub: x.number, amount: r2(Number(x.due)), to: `/doc/${x.id}`, late: x.d < td });
   for (const x of chq) ev.push({ date: x.d, type: "cheque", title: `${x.direction === "IN" ? "شيك مستلم" : "شيك صادر"} ${x.chequeNo || ""}`, sub: x.partner || null, amount: r2(Number(x.amount)), to: "/cheques", late: x.d < td });
   for (const x of rec) ev.push({ date: x.d, type: "recurring", title: x.name, sub: x.kind === "EXPENSE" ? "مصروف دوري" : x.kind === "JOURNAL" ? "قيد دوري" : "فاتورة دورية", to: "/recurring" });
   for (const x of docs) ev.push({ date: x.d, type: "hr", title: `انتهاء ${DOC_AR[x.kind] || "وثيقة"} — ${x.name}`, to: `/hr/employees/${x.employeeId}`, late: x.d < td });

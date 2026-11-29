@@ -52,18 +52,19 @@ type F = { id: string; name: string; mime: string; size?: number };
 /** One stored file shown in a window: a picture, a PDF, or text; anything else offers the download. */
 export function FilePreview({ files, start, onClose }: { files: F[]; start: number; onClose: () => void }) {
   const [i, setI] = useState(Math.min(Math.max(0, start), files.length - 1));
-  const [st, setSt] = useState<{ url?: string; text?: string; err?: string } | null>(null);
+  const [got, setSt] = useState<{ id: string; url?: string; text?: string; err?: string } | null>(null);
   const f = files[i];
   const kind = !f ? "" : f.mime.startsWith("image/") ? "image" : f.mime === "application/pdf" ? "pdf" : /^text\//.test(f.mime) ? "text" : "";
   useEffect(() => {
     if (!f) return;
-    let on = true, url = ""; setSt(null);
-    if (!kind) { setSt({}); return; }
-    fileBlob(f.id).then(async (b) => { if (!on) return; if (kind === "text") setSt({ text: (await b.text()).slice(0, 200000) }); else { url = URL.createObjectURL(b); setSt({ url }); } }).catch((e) => on && setSt({ err: String(e?.message || e) }));
+    let on = true, url = ""; const id = f.id; setSt(null);
+    if (!kind) { setSt({ id }); return; }
+    fileBlob(id).then(async (b) => { if (!on) return; if (kind === "text") setSt({ id, text: (await b.text()).slice(0, 200000) }); else { url = URL.createObjectURL(b); setSt({ id, url }); } }).catch((e) => on && setSt({ id, err: String(e?.message || e) }));
     return () => { on = false; if (url) URL.revokeObjectURL(url); };
   }, [f?.id]);
   useEffect(() => { const k = (e: KeyboardEvent) => { const rtl = document.documentElement.dir === "rtl"; if (e.key === "ArrowLeft") setI((x) => Math.min(files.length - 1, Math.max(0, x + (rtl ? 1 : -1)))); if (e.key === "ArrowRight") setI((x) => Math.min(files.length - 1, Math.max(0, x + (rtl ? -1 : 1)))); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [files.length]);
   if (!f) return null;
+  const st = got && got.id === f.id ? got : null; // what was fetched for another file is not shown for this one
   return (
     <Modal wide title={<span data-preview-name>{fileIcon(f.mime)} {f.name}</span>} onClose={onClose} footer={<>
       {files.length > 1 && <><button className="btn" data-preview-prev disabled={i === 0} onClick={() => setI(i - 1)}>السابق</button><span className="small muted num">{i + 1} / {files.length}</span><button className="btn" data-preview-next disabled={i === files.length - 1} onClick={() => setI(i + 1)}>التالي</button></>}

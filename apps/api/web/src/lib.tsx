@@ -228,15 +228,17 @@ function useRangeEvents(onChange: (f: string, t: string) => void) {
   useEffect(() => { const el = ref.current; if (!el) return; const h = (e: any) => cb.current(e.detail.from, e.detail.to); el.addEventListener("mz-range", h); return () => el.removeEventListener("mz-range", h); }, []);
   return ref;
 }
-export function DateRange({ from, to, onChange }: { from: string; to: string; onChange: (f: string, t: string) => void }) {
+export function DateRange({ from, to, onChange, optional }: { from: string; to: string; onChange: (f: string, t: string) => void; optional?: boolean }) {
   const set = (f: string, t: string) => onChange(f, t);
   const td = today();
   const ref = useRangeEvents(onChange);
+  // a report's period always has both dates; a list's filter (optional) may be left open
+  const need = optional ? {} : { "data-date-required": "" };
   return (
-    <div className="row" ref={ref} data-date-range="event">
-      <Input type="date" required data-range-from value={from} onChange={(e) => set(e.target.value, to)} style={{ width: 150 }} />
+    <div className="row" ref={ref} data-date-range="event" {...(optional ? { "data-range-optional": "" } : {})}>
+      <Input type="date" {...need} data-range-from value={from} onChange={(e) => set(e.target.value, to)} style={{ width: 150 }} />
       <span className="muted">إلى</span>
-      <Input type="date" required data-range-to value={to} onChange={(e) => set(from, e.target.value)} style={{ width: 150 }} />
+      <Input type="date" {...need} data-range-to value={to} onChange={(e) => set(from, e.target.value)} style={{ width: 150 }} />
       <button className="btn sm ghost" onClick={() => set(monthStart(), td)}>هذا الشهر</button>
       <button className="btn sm ghost" onClick={() => set(addMonths(monthStart(), -1), addMonths(monthStart(), 0).slice(0, 8) + "01" > td ? td : addMonths(monthStart(), 0))}>الشهر السابق</button>
       <button className="btn sm ghost" onClick={() => set(yearStart(), td)}>هذه السنة</button>

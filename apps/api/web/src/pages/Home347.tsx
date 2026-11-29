@@ -1,7 +1,8 @@
 /** 3.47.0 home-screen sections: business pulse, smart observations, ask the assistant, peak hours, and the choice of sections. */
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useFetch, money, Loading, useCompanyContext, fmtDate } from "../lib";
+import { useFetch, money, Loading, useCompanyContext, fmtDate, today, q } from "../lib";
+import { locale } from "../i18n";
 import { CUR } from "../shared/country";
 
 const PERIODS: [string, string][] = [["today", "اليوم"], ["week", "7 أيام"], ["month", "الشهر"], ["quarter", "الربع"], ["year", "السنة"]];
@@ -106,7 +107,29 @@ export function PeakHours() {
 }
 
 /** Which sections of the home screen this user sees (kept in the browser). */
-export const SECTIONS: [string, string][] = [["ask", "اسأل المساعد"], ["pulse", "نبض الأعمال"], ["insights", "ملاحظات ذكية"], ["kpis", "الأرصدة والمؤشرات"], ["charts", "الرسوم الشهرية"], ["peak", "أوقات الذروة"], ["branches", "أداء الفروع"], ["tops", "الأكثر مبيعاً والعملاء والمتأخرات"], ["recent", "آخر المستندات والمخزون"], ["alerts", "تنبيهات المحاسب"]];
+/** 3.66.0: what the business calendar holds for the coming seven days, and what is already late. */
+export function Agenda() {
+  const td = today();
+  const end = new Date(Date.parse(td) + 7 * 864e5).toISOString().slice(0, 10), start = new Date(Date.parse(td) - 14 * 864e5).toISOString().slice(0, 10);
+  const { data } = useFetch<any>("/calendar" + q({ from: start, to: end }));
+  if (!data) return null;
+  const ev = data.events.filter((e: any) => !e.done && (e.date >= td || e.late));
+  if (!ev.length) return null;
+  const late = ev.filter((e: any) => e.date < td), next = ev.filter((e: any) => e.date >= td);
+  const tone = (t: string) => data.types.find((x: any) => x.key === t)?.tone || "gray", icon = (t: string) => data.types.find((x: any) => x.key === t)?.icon || "•";
+  const day = (s: string) => (s === td ? "اليوم" : new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(s + "T00:00:00Z")));
+  return (
+    <section className="card" data-home-agenda>
+      <div className="card-h"><h3>📅 مواعيد الأسبوع</h3><div className="row" style={{ gap: 8 }}>{late.length > 0 && <span className="badge red" data-agenda-late>{late.length} متأخر</span>}<Link className="btn sm" to="/calendar">التقويم ←</Link></div></div>
+      <div className="card-b agenda">{[...late.slice(0, 3), ...next.slice(0, 7)].map((e: any, i: number) => <Link key={i} to={e.to || "/calendar"} className={"agenda-row tone-" + tone(e.type) + (e.late ? " late" : "")} data-agenda-row={e.type}>
+        <span className="agenda-day">{day(e.date)}</span><span className="grow agenda-title">{icon(e.type)} {e.title}{e.sub && <span className="small muted"> · {e.sub}</span>}</span>{e.amount ? <b className="num">{money(e.amount)}</b> : null}
+      </Link>)}
+        {ev.length > 10 && <Link className="small" to="/calendar">و{ev.length - 10} موعداً آخر في التقويم</Link>}
+      </div>
+    </section>
+  );
+}
+export const SECTIONS: [string, string][] = [["ask", "اسأل المساعد"], ["pulse", "نبض الأعمال"], ["insights", "ملاحظات ذكية"], ["agenda", "مواعيد الأسبوع"], ["kpis", "الأرصدة والمؤشرات"], ["charts", "الرسوم الشهرية"], ["peak", "أوقات الذروة"], ["branches", "أداء الفروع"], ["tops", "الأكثر مبيعاً والعملاء والمتأخرات"], ["recent", "آخر المستندات والمخزون"], ["alerts", "تنبيهات المحاسب"]];
 export function useHomeSections() {
   const { me } = useCompanyContext();
   const key = `mz_home_${me?.user?.id || me?.user?.email || ""}`;

@@ -22,9 +22,10 @@ const iso = (y: number, m: number, d: number) => { const x = new Date(Date.UTC(y
 const parts = (s: string) => ({ y: Number(s.slice(0, 4)), m: Number(s.slice(5, 7)) - 1, d: Number(s.slice(8, 10)) });
 const shift = (s: string, days: number) => { const p = parts(s); return iso(p.y, p.m, p.d + days); };
 const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
-const WEEK_START = CFG.country === "EG" ? 6 : 0; // Saturday in Egypt, Sunday in Saudi Arabia
+// read when used, not when this file loads: the edition is known only after the configuration arrives
+const weekStart = () => (CFG.country === "EG" ? 6 : 0); // Saturday in Egypt, Sunday in Saudi Arabia
 const dow = (s: string) => new Date(s + "T00:00:00Z").getUTCDay();
-const weekStartOf = (s: string) => shift(s, -((dow(s) - WEEK_START + 7) % 7));
+const weekStartOf = (s: string) => shift(s, -((dow(s) - weekStart() + 7) % 7));
 
 // ── names from the browser's own calendar data (no dictionary needed, both languages) ──
 const F = new Map<string, Intl.DateTimeFormat | null>();
@@ -33,9 +34,8 @@ const loc = () => (isEn() ? "en-GB" : "ar-EG-u-nu-latn");
 const monthName = (m: number) => fmt("m" + loc(), () => new Intl.DateTimeFormat(loc(), { month: "long", timeZone: "UTC" }))?.format(new Date(Date.UTC(2024, m, 1))) || String(m + 1);
 const weekdayName = (d: number) => fmt("w" + loc(), () => new Intl.DateTimeFormat(loc(), { weekday: isEn() ? "short" : "narrow", timeZone: "UTC" }))?.format(new Date(Date.UTC(2024, 8, 1 + d))) || ""; // 1 Sep 2024 is a Sunday
 const fullName = (s: string) => fmt("f" + loc(), () => new Intl.DateTimeFormat(loc(), { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }))?.format(new Date(s + "T00:00:00Z")) || s;
-const HIJRI = CFG.country === "SA";
 function hijriOf(s: string): { d: string; m: string; y: string } | null {
-  if (!HIJRI) return null;
+  if (CFG.country !== "SA") return null;
   const f = fmt("h" + (isEn() ? "en" : "ar"), () => { const x = new Intl.DateTimeFormat(isEn() ? "en-GB-u-ca-islamic-umalqura" : "ar-SA-u-ca-islamic-umalqura-nu-latn", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }); if (x.resolvedOptions().calendar !== "islamic-umalqura") throw new Error("no calendar"); return x; });
   if (!f) return null;
   const p = f.formatToParts(new Date(s + "T12:00:00Z")); const g = (t: string) => p.find((x) => x.type === t)?.value || "";
@@ -188,7 +188,7 @@ export function DatePickerHost() {
   const hTitle = hFirst && hLast ? (hFirst.m === hLast.m ? `${hFirst.m} ${hFirst.y}` : `${hFirst.m} – ${hLast.m} ${hLast.y}`) : "";
   const y0 = Math.floor(st.y / 12) * 12;
   const chosen = st.side ? (st.side === "from" ? from : to) : value;
-  const optional = !st.el.required;
+  const optional = !st.el.required && st.el.dataset.dateRequired === undefined;
 
   return createPortal(
     <div ref={box} className={"dp" + (st.side ? " dp-range" : "")} role="dialog" aria-label="اختيار التاريخ" data-datepicker={st.side || (st.month ? "month" : "day")} style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, visibility: pos ? "visible" : "hidden" }} onKeyDown={keys} onMouseDown={(e) => { if ((e.target as HTMLElement).tagName !== "BUTTON") e.preventDefault(); }}>
@@ -207,7 +207,7 @@ export function DatePickerHost() {
         </div>
         {st.mode === "days" && <>
           {hTitle && <div className="dp-hijri" data-dp-hijri>{hTitle}</div>}
-          <div className="dp-grid dp-week" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => <span key={i}>{weekdayName((WEEK_START + i) % 7)}</span>)}</div>
+          <div className="dp-grid dp-week" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => <span key={i}>{weekdayName((weekStart() + i) % 7)}</span>)}</div>
           <div className="dp-grid" data-dp-days>
             {days.map((d) => { const p = parts(d); const h = hijriOf(d); const w = dow(d);
               const inR = st.side && from && to && d > from && d < to;

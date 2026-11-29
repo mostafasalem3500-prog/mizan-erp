@@ -1140,7 +1140,7 @@ html[data-theme="dark"] .rp-note.pinned { background: rgba(180,83,9,.14); }
 .cal-dots { display: none; gap: 3px; justify-content: center; }
 .cal-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--tc, #64748b); }
 .tone-teal { --tc: #0f766e; } .tone-green { --tc: #15803d; } .tone-red { --tc: #dc2626; } .tone-amber { --tc: #d97706; } .tone-blue { --tc: #2563eb; } .tone-purple { --tc: #7c3aed; } .tone-gray { --tc: #64748b; }
-.cal-chip { border-inline-start: 4px solid var(--tc, #64748b); } .cal-chip.off { opacity: .45; text-decoration: line-through; }
+.chip.cal-chip, .chip.cal-chip.on { border: 1px solid var(--border); border-inline-start: 4px solid var(--tc, #64748b); background: var(--surface); color: var(--text); font-weight: 500; } .chip.cal-chip.off { opacity: .45; text-decoration: line-through; }
 .cal-row { display: flex; gap: 10px; align-items: center; border: 1px solid var(--border); border-inline-start: 4px solid var(--tc, #64748b); border-radius: 10px; padding: 8px 12px; }
 @media (max-width: 760px) { .cal-day { min-height: 54px; align-items: center; } .cal-ev, .cal-more, .cal-num small { display: none; } .cal-dots { display: flex; } .cal-num { justify-content: center; } }
 @media print { .cal-day { min-height: 80px; } }
@@ -1167,3 +1167,11 @@ div.arch-f { padding-block: 0; padding-inline-end: 2px; cursor: default; }
 .arch-tname { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip-toggle button.on { background: var(--primary); color: #fff; }
 @media (max-width: 860px) { .arch-layout { grid-template-columns: minmax(0, 1fr); } .arch-folders { border-inline-end: 0; border-bottom: 1px solid var(--border); } }
+
+/* 3.66.0: the week's dates on the home screen */
+.agenda { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.agenda-row { min-width: 0; display: flex; gap: 10px; align-items: center; padding: 7px 10px; border: 1px solid var(--border); border-inline-start: 4px solid var(--tc, #64748b); border-radius: 9px; color: inherit; text-decoration: none; }
+.agenda-row:hover { background: var(--primary-soft); }
+.agenda-row.late .agenda-day { color: var(--danger-ink); font-weight: 700; }
+.agenda-day { flex: none; min-width: 74px; font-size: 12.5px; color: var(--muted); }
+.agenda-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

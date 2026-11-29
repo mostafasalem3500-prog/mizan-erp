@@ -151,7 +151,7 @@ export function ArchivePage() {
         <div className="card-b toolbar"><div className="search grow" style={{ minWidth: 220 }}><span className="ic">🔍</span><input className="input" placeholder="بحث باسم الملف، العنوان، الوسوم، رقم المستند، اسم العميل أو المورد…" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
           {tab === "all" && <Select value={entity} onChange={(e) => setEntity(e.target.value)} style={{ width: "auto" }}><option value="">كل المصادر</option>{Object.entries(ENT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>}
           <Select value={category} onChange={(e) => setCategory(e.target.value)} style={{ width: "auto" }}><option value="">كل التصنيفات</option>{(data?.categories || []).map((c: string) => <option key={c} value={c}>{c}</option>)}</Select>
-          <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} /></div>
+          <DateRange optional from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} /></div>
         {loading && !data ? <Loading /> : !data?.rows.length ? <Empty text={tab === "expiring" ? "لا توجد مستندات تنتهي قريباً ✓" : "لا توجد مستندات — المرفقات على الفواتير والمصروفات والسندات تظهر هنا تلقائياً"} /> : (
           grid ? <div className="arch-grid card-b" data-arch-grid>{data.rows.map((a: any, i: number) => <div key={a.id} className={"arch-tile" + (picked.includes(a.id) ? " on" : "")} data-arch-tile={a.id}>
             {W && <input type="checkbox" aria-label="تحديد" checked={picked.includes(a.id)} onChange={() => setPicked(picked.includes(a.id) ? picked.filter((x) => x !== a.id) : [...picked, a.id])} />}

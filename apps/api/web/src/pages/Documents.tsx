@@ -379,7 +379,7 @@ export function DocumentView() {
         {etaOpen && <EtaDocModal id={d.id} onClose={(ch) => { setEtaOpen(false); if (ch) reload(); }} />}
         {d.partnerId && can("reports.read") && <button className="btn sm" onClick={() => setPstmt(true)}>📄 كشف حساب {isSale ? "العميل" : "المورد"}</button>}
         {isSale && d.xml && <DownloadBtn path={`/zatca/xml/${d.id}`} name={`${d.number || d.id}.xml`}>XML</DownloadBtn>}
-        <Select value={layout} onChange={(e) => setLayout(e.target.value)} style={{ width: 190 }} title="قالب الطباعة" aria-label="قالب الطباعة"><option value="">القالب الافتراضي</option>{(["A4", "A5", "T80", "T58"] as const).map((sz) => <optgroup key={sz} label={SIZE_AR[sz]}>{allTemplates(d.company?.invoiceTemplate).filter((t) => t.opts.size === sz).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>)}</Select>
+        <Select value={layout} onChange={(e) => setLayout(e.target.value)} style={{ width: 190 }} title="قالب الطباعة" aria-label="قالب الطباعة"><option value="">القالب الافتراضي</option>{(Object.keys(SIZE_AR) as (keyof typeof SIZE_AR)[]).filter((sz) => allTemplates(d.company?.invoiceTemplate).some((t) => t.opts.size === sz)).map((sz) => <optgroup key={sz} label={SIZE_AR[sz]}>{allTemplates(d.company?.invoiceTemplate).filter((t) => t.opts.size === sz).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>)}</Select>
         {can("settings.write") && <Link className="btn sm ghost" to="/settings/templates" title="تصميم قوالب الطباعة">🎨</Link>}
         <PrintBtn />
         {isSale && (d.status === "POSTED" || d.kind === "QUOTATION" || d.kind === "ORDER") && <ShareBtn d={d} />}
