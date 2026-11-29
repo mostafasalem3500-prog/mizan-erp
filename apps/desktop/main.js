@@ -410,6 +410,49 @@ ipcMain.handle("choose-mode", async (_e, { mode, cloudUrl, remember }) => {
 });
 ipcMain.handle("retry", () => launch());
 
+// ── 3.63.0: printers ───────────────────────────────────────────────────────
+// The program's own pages may list this PC's printers and print a small HTML ticket to one of them without a dialog.
+function fromApp(e) {
+  try {
+    const u = new URL(e.senderFrame.url);
+    const c = readCfg();
+    const base = new URL(c.mode === "local" ? localUrl : (c.cloudUrl || DEFAULT_CLOUD));
+    return u.origin === base.origin;
+  } catch { return false; }
+}
+ipcMain.handle("printers", async (e) => {
+  if (!fromApp(e) || !win) return [];
+  const list = await win.webContents.getPrintersAsync();
+  return list.map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!p.isDefault }));
+});
+ipcMain.handle("print-html", async (e, { html, opts }) => {
+  if (!fromApp(e)) return { ok: false, error: "غير مسموح" };
+  const o = opts || {};
+  const widthMm = Math.max(40, Math.min(210, Number(o.widthMm) || 80));
+  const copies = Math.max(1, Math.min(5, Math.round(Number(o.copies) || 1)));
+  const text = String(html || "").slice(0, 400000);
+  if (!text) return { ok: false, error: "لا محتوى للطباعة" };
+  // a hidden window with no access to anything: it only lays the ticket out
+  const w = new BrowserWindow({ show: false, width: Math.round(widthMm * 3.78), height: 800, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: "print-only" } });
+  try {
+    w.webContents.session.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !d.url.startsWith("data:") }));
+    await w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(text));
+    const px = await w.webContents.executeJavaScript("Math.ceil(document.documentElement.scrollHeight)").catch(() => 800);
+    // roll paper: the page is as long as the ticket (microns), so the printer cuts where it ends
+    const heightMicrons = Math.max(30000, Math.min(2000000, Math.round((Number(px) || 800) * 264.6) + 8000));
+    const result = await new Promise((resolve) => {
+      w.webContents.print({ silent: true, deviceName: o.deviceName ? String(o.deviceName) : undefined, copies, printBackground: true, margins: { marginType: "none" }, pageSize: { width: widthMm * 1000, height: heightMicrons } },
+        (success, reason) => resolve(success ? { ok: true } : { ok: false, error: reason || "تعذّرت الطباعة" }));
+    });
+    return result;
+  } catch (err) {
+    log("print-html", err && err.message);
+    return { ok: false, error: (err && err.message) || "تعذّرت الطباعة" };
+  } finally {
+    if (!w.isDestroyed()) w.destroy();
+  }
+});
+
 // ── lifecycle ──────────────────────────────────────────────────────────────
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(() => { createWindow(); launch(); setupAutoUpdate(); });

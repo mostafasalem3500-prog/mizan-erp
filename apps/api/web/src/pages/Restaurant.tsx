@@ -1,4 +1,5 @@
 /** Restaurant / café side of the point of sale: the hall with its tables, open orders, kitchen tickets, the kitchen screen and the setup page. */
+import { printBridge, loadPrinterMap, savePrinterMap, printKitchenTicket, PrinterMap } from "../shared/desktopPrint";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CUR } from "../shared/country";
@@ -197,6 +198,43 @@ function StationsCard({ canWrite }: { canWrite: boolean }) {
     </div></div>;
 }
 
+/**
+ * 3.63.0: this device's printers — which one serves each kitchen station. Shown in the desktop program, which can print
+ * without a dialog; in a browser the card explains that and the tickets keep opening for printing by hand.
+ */
+function PrintersCard() {
+  const st = useFetch<any[]>("/pos/stations");
+  const toast = useToast();
+  const b = printBridge();
+  const [list, setList] = useState<any[] | null>(null);
+  const [m, setM] = useState<PrinterMap>(loadPrinterMap());
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (b) b.printers().then(setList).catch(() => setList([])); }, []);
+  const save = (next: PrinterMap) => { setM(next); savePrinterMap(next); };
+  if (!st.data) return null;
+  if (!b) return <div className="card" data-printers="none"><div className="card-h"><h3>🖨 طابعات المطبخ</h3></div><div className="card-b"><div className="alert info small">الطباعة المباشرة على طابعة كل محطة دون نافذة تعمل من <b>برنامج ميزان على ويندوز</b> (على جهاز الكاشير الموصَّلة به الطابعات أو المعرَّفة عليه طابعات الشبكة). من المتصفح تُفتح التذكرة للطباعة يدوياً، مقسّمة بصفحة لكل محطة.</div></div></div>;
+  const opts = <>{<option value="">— لا تطبع —</option>}{(list || []).map((p) => <option key={p.name} value={p.name}>{p.displayName}{p.isDefault ? " (الافتراضية)" : ""}</option>)}</>;
+  const test = async () => {
+    setBusy(true);
+    const sample = { number: 0, type: "DINE_IN", tableName: "تجربة", at: new Date().toISOString(), waiter: "", stations: [...st.data!.map((s: any) => ({ station: s.name, stationId: s.id, icon: s.icon, items: [{ qty: 1, name: "تذكرة تجريبية" }] })), ...(st.data!.length ? [] : [{ station: "المطبخ", stationId: null, items: [{ qty: 1, name: "تذكرة تجريبية" }] }])] };
+    const r = await printKitchenTicket(sample, true); setBusy(false);
+    if (r.printed.length) toast(`طُبعت تجربة على: ${r.printed.map((x) => `${x.station} ← ${x.printer}`).join("، ")}`, "ok");
+    if (r.failed.length) toast(`لم تُطبع: ${r.failed.map((x) => `${x.station} (${x.error})`).join("، ")}`, "err");
+  };
+  return <div className="card" data-printers="desktop"><div className="card-h"><div><h3>🖨 طابعات المطبخ على هذا الجهاز</h3><div className="small muted">الإعداد يخص هذا الجهاز وحده (الطابعات المعرَّفة عليه). عند «إرسال للمطبخ» تُطبع تذكرة كل محطة على طابعتها مباشرة.</div></div></div>
+    <div className="card-b">
+      {list === null ? <Loading /> : !list.length ? <div className="alert warn small">لا طابعات معرَّفة على هذا الجهاز. عرّف الطابعة في ويندوز أولاً (USB أو شبكة) ثم أعد فتح الشاشة.</div> : <>
+        <label className="row" style={{ gap: 8, marginBottom: 10 }}><input type="checkbox" data-printers-auto checked={m.auto} onChange={(e) => save({ ...m, auto: e.target.checked })} /> اطبع تذاكر المطبخ تلقائياً دون نافذة الطباعة</label>
+        <div className="grid">
+          {st.data.map((s: any) => <div key={s.id}><Field label={`${s.icon || "🍳"} ${s.name}`}><Select data-printer-station={s.id} value={m.stations[s.id] || ""} onChange={(e) => save({ ...m, stations: { ...m.stations, [s.id]: e.target.value } })}>{opts}</Select></Field></div>)}
+          <Field label={st.data.length ? "ما ليس له محطة (عام)" : "طابعة المطبخ"} hint="تُستخدم أيضاً للمحطة التي لم تُحدَّد لها طابعة"><Select data-printer-fallback value={m.fallback} onChange={(e) => save({ ...m, fallback: e.target.value })}>{opts}</Select></Field>
+          <Field label="عرض الورق"><Select value={String(m.widthMm)} onChange={(e) => save({ ...m, widthMm: Number(e.target.value) })}><option value="80">80 مم</option><option value="58">58 مم</option></Select></Field>
+        </div>
+        <button className="btn sm mt" data-printers-test disabled={busy} onClick={test}>طباعة تذكرة تجريبية على كل طابعة</button>
+      </>}
+    </div></div>;
+}
+
 /** Point-of-sale setup: the kind of activity, halls and tables, quick kitchen notes, and the restaurant report. */
 export function PosSetupPage() {
   const { can } = useCompanyContext();
@@ -216,6 +254,7 @@ export function PosSetupPage() {
   return <div className="grid">
     <PosLook canWrite={W} />
     <StationsCard canWrite={W} />
+      <PrintersCard />
     <div className="card"><div className="card-h"><div><h3>نوع النشاط في نقطة البيع</h3><div className="small muted">يحدد شكل شاشة البيع. يمكن تغييره في أي وقت؛ المبيعات والقيود والمخزون واحدة في كل الأنواع.</div></div><Link className="btn sm" to="/pos">← نقطة البيع</Link></div>
       <div className="card-b mode-grid">{MODES.map(([k, ic, t, d]) => <button key={k} className={"mode-card" + (s.mode === k ? " on" : "")} disabled={!W || busy} onClick={() => run(async () => { await api("/pos/restaurant/settings", { method: "PUT", body: { mode: k } }); reload(); }, `نوع النشاط: ${t}`)}><div className="mi">{ic}</div><b>{t}</b><div className="small muted">{d}</div>{s.mode === k && <span className="badge green">المستخدم الآن</span>}</button>)}</div></div>
     {s.mode === "RESTAURANT" && <div className="card"><div className="card-h"><h3>الصالات والطاولات</h3>{W && <div className="row"><Input placeholder="اسم صالة جديدة (مثل: العائلات، الخارجية)" value={floorName} onChange={(e) => setFloorName(e.target.value)} style={{ width: 260 }} /><button className="btn primary sm" disabled={busy || !floorName.trim()} onClick={() => run(async () => { await api("/pos/floors", { body: { name: floorName } }); setFloorName(""); reload(); })}>＋ صالة</button></div>}</div>

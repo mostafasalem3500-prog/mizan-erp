@@ -53,8 +53,8 @@ export async function stationMap(t: Db, C: string, productIds: string[]) {
 export async function splitTicket(t: Db, C: string, items: { productId?: string; name: string; qty: number; note?: string; cancel?: boolean }[]) {
   const m = await stationMap(t, C, items.map((i) => i.productId || "").filter(Boolean));
   if (!m.stations.length) return null;
-  const groups = new Map<string, { station: string; icon: string | null; items: any[] }>();
-  for (const i of items) { const s = i.productId ? m.of(i.productId) : null; const k = s?.id || "_"; if (!groups.has(k)) groups.set(k, { station: s?.name || "عام", icon: s?.icon || null, items: [] }); groups.get(k)!.items.push(i); }
+  const groups = new Map<string, { station: string; stationId: string | null; icon: string | null; items: any[] }>();
+  for (const i of items) { const s = i.productId ? m.of(i.productId) : null; const k = s?.id || "_"; if (!groups.has(k)) groups.set(k, { station: s?.name || "عام", stationId: s?.id || null, icon: s?.icon || null, items: [] }); groups.get(k)!.items.push(i); }
   return [...groups.values()];
 }
 
