@@ -7,6 +7,7 @@
 import { CAT_TREE } from "./round347";
 import { Db } from "../db/pool";
 import { ROLES } from "../lib/auth";
+import { repStatement } from "./salesreps";
 import { VAT_F, VAT_RATE, BASE_CURRENCY } from "../lib/country";
 import { bad, r2, D, isDate, today, addDays, addMonths, monthEnd } from "../lib/core";
 import { SUBTYPE_AR } from "../accounting/coa";
@@ -1050,4 +1051,73 @@ IMPL["pos.terminals"] = async (t, C, q) => {
   const rows = await t.rows(`SELECT ${G} grp, COUNT(*)::int requests, COUNT(*) FILTER (WHERE p.status='APPROVED')::int approved, COALESCE(SUM(p.amount) FILTER (WHERE p.status='APPROVED'),0) amount, COUNT(*) FILTER (WHERE p.status='DECLINED')::int declined, COUNT(*) FILTER (WHERE p.status IN ('ERROR','CANCELLED'))::int failed, COUNT(*) FILTER (WHERE p.status='APPROVED' AND p.invoice_id IS NULL)::int unlinked FROM terminal_payments p WHERE ${w.sql} GROUP BY 1 ORDER BY 1`, w.params);
   return { columns: [{ key: "grp", label: g === "terminal" ? "الجهاز" : g === "day" ? "اليوم" : "النتيجة", type: g === "day" ? "date" : "text" }, { key: "requests", label: "الطلبات", type: "int", sum: true }, { key: "approved", label: "موافَق عليها", type: "int", sum: true }, { key: "amount", label: "مبلغها", type: "money", sum: true }, { key: "declined", label: "مرفوضة", type: "int", sum: true }, { key: "failed", label: "لم تتم", type: "int", sum: true }, { key: "unlinked", label: "موافقة بلا فاتورة", type: "int", sum: true }],
     rows: rows.map((r: any) => ({ ...r, amount: r2(Number(r.amount)), grp: g === "status" ? TP_ST[r.grp] || r.grp : r.grp })) };
+};
+
+// ═════════ 3.65.0: commissions — what each representative earned and how it was computed ═════════
+MODULES.push({ key: "commission", label: "عمولات المندوبين" });
+CATALOG.push(
+  { key: "commission.summary", module: "commission", title: "كشف عمولات الفترة", desc: "لكل مندوب: خطته، وحداته ومبيعاته ومرتجعاته والمحصَّل، نسبة تحقيق الهدف، والعمولة المحتسبة وهل سُوّيت", filters: ["period", "q"], chart: "commission", companyOnly: true },
+  { key: "commission.detail", module: "commission", title: "تفصيل احتساب العمولة", desc: "كل قاعدة في خطة كل مندوب: ما قيس، الشريحة التي بلغها، خطوات الحساب، والمبلغ", filters: ["period", "q"], companyOnly: true },
+  { key: "commission.returns", module: "commission", title: "المرتجعات المخصومة من العمولة", desc: "الإشعارات الدائنة على مبيعات كل مندوب في الفترة، وما كان منها عن فواتير فترة سابقة", filters: ["period", "q"], companyOnly: true },
+  { key: "commission.runs", module: "commission", title: "سجل تسويات العمولات", desc: "كل تسوية بفترتها وخطتها ومبلغها وحالتها: مستحقة، صُرفت، مع الراتب، أو ملغاة", filters: ["period", "q", "groupBy"], groupBy: [{ key: "none", label: "تفصيلي" }, { key: "rep", label: "حسب المندوب" }, { key: "status", label: "حسب الحالة" }], companyOnly: true },
+  { key: "commission.targets", module: "commission", title: "الهدف والمتحقق بالشهر", desc: "صافي مبيعات كل مندوب لكل شهر في الفترة مقابل هدفه الشهري ونسبة التحقيق", filters: ["period", "q"], companyOnly: true },
+  { key: "commission.products", module: "commission", title: "مبيعات المندوبين حسب الصنف", desc: "وحدات وصافي كل صنف باعه كل مندوب بعد المرتجعات — أساس عمولات الوحدات والأصناف", filters: ["period", "q"], companyOnly: true },
+);
+const COM_ST: Record<string, string> = { POSTED: "مستحقة", PAID: "صُرفت", PAYROLL: "مع الراتب", CANCELLED: "ملغاة" };
+const comFrom = (q: any) => { const { from, to } = period(q); return { from: from === "1900-01-01" ? to.slice(0, 8) + "01" : from, to }; };
+async function repsFor(t: Db, C: string, q: any) { const w = new W("r.company_id=?", C); w.like(["r.name", "r.code", "r.team"], q.q); return t.rows(`SELECT r.id FROM sales_reps r WHERE ${w.sql} ORDER BY r.name`, w.params); }
+IMPL["commission.summary"] = async (t, C, q) => {
+  const { from, to } = comFrom(q); const rows: any[] = [];
+  for (const r of await repsFor(t, C, q)) { const s: any = await repStatement(t, C, r.id, { from, to }); if (!s.rep.isActive && !s.invoices.length) continue;
+    rows.push({ rep: s.rep.name, team: s.rep.team || "—", plan: s.commission.planName, invoices: s.totals.invoices, units: s.units, net: s.totals.net, returns: s.returnsDetail.net, collected: s.totals.collected, profit: s.totals.profit, targetPct: s.calc.achievedPct, commission: s.commission.amount, state: s.commission.settled ? "سُوّيت" : s.commission.amount > 0 ? "لم تُسوَّ" : "—" }); }
+  return { columns: [{ key: "rep", label: "المندوب" }, { key: "team", label: "الفريق" }, { key: "plan", label: "الخطة" }, { key: "invoices", label: "الفواتير", type: "int", sum: true }, { key: "units", label: "الوحدات", type: "qty", sum: true }, { key: "net", label: "صافي المبيعات", type: "money", sum: true }, { key: "returns", label: "منها مرتجعات", type: "money", sum: true }, { key: "collected", label: "المحصَّل", type: "money", sum: true }, { key: "profit", label: "مجمل الربح", type: "money", sum: true }, { key: "targetPct", label: "من الهدف %", type: "pct" }, { key: "commission", label: "العمولة", type: "money", sum: true }, { key: "state", label: "التسوية" }], rows };
+};
+IMPL["commission.detail"] = async (t, C, q) => {
+  const { from, to } = comFrom(q); const rows: any[] = [];
+  for (const r of await repsFor(t, C, q)) { const s: any = await repStatement(t, C, r.id, { from, to });
+    for (const l of s.calc.lines) rows.push({ rep: s.rep.name, plan: s.commission.planName, rule: l.label, measure: l.measureName, measured: l.measured, returns: l.returns, method: l.methodName, how: l.steps.map((x: any) => `${x.text} = ${x.amount}`).join(" ؛ "), amount: l.amount });
+    for (const note of s.calc.notes) rows.push({ rep: s.rep.name, plan: s.commission.planName, rule: "تعديل على مستوى الخطة", measure: "", measured: null, returns: null, method: "", how: note, amount: r2(s.calc.amount - s.calc.gross) }); }
+  return { columns: [{ key: "rep", label: "المندوب" }, { key: "plan", label: "الخطة" }, { key: "rule", label: "القاعدة" }, { key: "measure", label: "ما يُقاس" }, { key: "measured", label: "القيمة بعد المرتجعات", type: "qty" }, { key: "returns", label: "مرتجعات خُصمت", type: "qty" }, { key: "method", label: "الطريقة" }, { key: "how", label: "خطوات الحساب" }, { key: "amount", label: "المبلغ", type: "money", sum: true }], rows };
+};
+IMPL["commission.returns"] = async (t, C, q) => {
+  const { from, to } = comFrom(q);
+  const w = new W("i.company_id=?", C); w.range("i.date", from, to); w.like(["r.name", "i.number", "i.partner_name"], q.q);
+  const rows = await t.rows(`SELECT r.name rep, i.number, ${D10("i.date")} date, i.partner_name, o.number origin, ${D10("o.date")} origin_date, i.taxable*COALESCE(i.exchange_rate,1) net,
+       (SELECT COALESCE(SUM(l.qty*COALESCE(l.factor,1)),0) FROM invoice_lines l WHERE l.invoice_id=i.id) units, CASE WHEN o.date < $${w.params.length + 1} THEN 'فترة سابقة' ELSE 'الفترة نفسها' END origin_period
+     FROM invoices i JOIN sales_reps r ON r.id=i.sales_rep_id LEFT JOIN invoices o ON o.id=i.origin_id WHERE ${w.sql} AND i.direction='SALE' AND i.kind='CREDIT_NOTE' AND i.status='POSTED' ORDER BY r.name, i.date`, [...w.params, from]);
+  return { columns: [{ key: "rep", label: "المندوب" }, { key: "number", label: "الإشعار" }, { key: "date", label: "تاريخه", type: "date" }, { key: "partnerName", label: "العميل" }, { key: "origin", label: "الفاتورة الأصلية" }, { key: "originDate", label: "تاريخها", type: "date" }, { key: "originPeriod", label: "الفاتورة من" }, { key: "units", label: "الوحدات المرتجعة", type: "qty", sum: true }, { key: "net", label: "الصافي المخصوم", type: "money", sum: true }],
+    rows: rows.map((r: any) => ({ ...r, units: Number(r.units), net: r2(Number(r.net)) })) };
+};
+IMPL["commission.runs"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const w = new W("cr.company_id=?", C); w.range("cr.period_to", from, to); w.like(["r.name", "cr.number", "cr.plan_name"], q.q);
+  const g = q.groupBy || "none";
+  if (g === "none") {
+    const rows = await t.rows(`SELECT cr.number, r.name rep, ${D10("cr.period_from")} period_from, ${D10("cr.period_to")} period_to, COALESCE(cr.plan_name, cr.basis) plan, cr.base_amount, cr.amount, cr.status, ${D10("cr.paid_at")} paid_at, cr.created_by FROM commission_runs cr JOIN sales_reps r ON r.id=cr.rep_id WHERE ${w.sql} ORDER BY cr.period_to DESC, cr.number DESC`, w.params);
+    return { columns: [{ key: "number", label: "الرقم" }, { key: "rep", label: "المندوب" }, { key: "periodFrom", label: "من", type: "date" }, { key: "periodTo", label: "إلى", type: "date" }, { key: "plan", label: "الخطة" }, { key: "baseAmount", label: "صافي المبيعات", type: "money" }, { key: "amount", label: "العمولة", type: "money", sum: true }, { key: "statusName", label: "الحالة" }, { key: "paidAt", label: "صُرفت في", type: "date" }, { key: "createdBy", label: "سوّاها" }],
+      rows: rows.map((r: any) => ({ ...r, baseAmount: Number(r.baseAmount), amount: Number(r.amount), statusName: COM_ST[r.status] || r.status })) };
+  }
+  const G = g === "rep" ? "r.name" : "cr.status";
+  const rows = await t.rows(`SELECT ${G} grp, COUNT(*)::int runs, COALESCE(SUM(cr.amount) FILTER (WHERE cr.status<>'CANCELLED'),0) amount, COALESCE(SUM(cr.amount) FILTER (WHERE cr.status='PAID'),0) paid, COALESCE(SUM(cr.amount) FILTER (WHERE cr.status='POSTED'),0) due, COALESCE(SUM(cr.amount) FILTER (WHERE cr.status='PAYROLL'),0) payroll FROM commission_runs cr JOIN sales_reps r ON r.id=cr.rep_id WHERE ${w.sql} GROUP BY 1 ORDER BY 3 DESC`, w.params);
+  return { columns: [{ key: "grp", label: g === "rep" ? "المندوب" : "الحالة" }, { key: "runs", label: "التسويات", type: "int", sum: true }, { key: "amount", label: "العمولة", type: "money", sum: true }, { key: "paid", label: "صُرف", type: "money", sum: true }, { key: "due", label: "مستحق الصرف", type: "money", sum: true }, { key: "payroll", label: "مع الراتب", type: "money", sum: true }],
+    rows: rows.map((r: any) => ({ ...r, amount: Number(r.amount), paid: Number(r.paid), due: Number(r.due), payroll: Number(r.payroll), grp: g === "status" ? COM_ST[r.grp] || r.grp : r.grp })) };
+};
+IMPL["commission.targets"] = async (t, C, q) => {
+  const { from, to } = period(q); const f = from === "1900-01-01" ? addMonths(to.slice(0, 8) + "01", -5) : from;
+  const w = new W("r.company_id=?", C); w.like(["r.name", "r.team"], q.q);
+  const rows = await t.rows(`SELECT r.name rep, COALESCE(r.team,'—') team, to_char(i.date,'YYYY-MM') month, r.target_monthly target, COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END),0) net, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int invoices
+     FROM sales_reps r JOIN invoices i ON i.sales_rep_id=r.id AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND i.date BETWEEN $${w.params.length + 1} AND $${w.params.length + 2} WHERE ${w.sql} GROUP BY r.id, 3 ORDER BY 3, r.name`, [...w.params, f, to]);
+  return { columns: [{ key: "month", label: "الشهر", type: "month" }, { key: "rep", label: "المندوب" }, { key: "team", label: "الفريق" }, { key: "invoices", label: "الفواتير", type: "int", sum: true }, { key: "net", label: "صافي المبيعات", type: "money", sum: true }, { key: "target", label: "الهدف الشهري", type: "money" }, { key: "pct", label: "نسبة التحقيق %", type: "pct" }, { key: "gap", label: "الفرق عن الهدف", type: "money" }],
+    rows: rows.map((r: any) => { const net = r2(Number(r.net)), tg = Number(r.target); return { ...r, net, target: tg, pct: tg > 0 ? r2((net / tg) * 100) : null, gap: tg > 0 ? r2(net - tg) : null }; }) };
+};
+IMPL["commission.products"] = async (t, C, q) => {
+  const { from, to } = comFrom(q);
+  const w = new W("i.company_id=?", C); w.range("i.date", from, to); w.like(["r.name", "p.name", "l.description"], q.q);
+  const S = "CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END";
+  const rows = await t.rows(`SELECT r.name rep, COALESCE(p.name, l.description) product, COALESCE(pc.name,'—') category, SUM(l.qty*COALESCE(l.factor,1)*${S}) units, COALESCE(SUM(l.qty*COALESCE(l.factor,1)) FILTER (WHERE i.kind='CREDIT_NOTE'),0) returned,
+       SUM(l.net_amount*COALESCE(i.exchange_rate,1)*${S}) net, SUM((l.net_amount*COALESCE(i.exchange_rate,1) - l.unit_cost*l.qty*COALESCE(l.factor,1))*${S}) profit
+     FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN sales_reps r ON r.id=i.sales_rep_id LEFT JOIN products p ON p.id=l.product_id LEFT JOIN product_categories pc ON pc.id=p.category_id
+     WHERE ${w.sql} AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') GROUP BY r.id, p.id, COALESCE(p.name, l.description), pc.name ORDER BY r.name, 6 DESC LIMIT 5000`, w.params);
+  return { columns: [{ key: "rep", label: "المندوب" }, { key: "product", label: "الصنف" }, { key: "category", label: "التصنيف" }, { key: "units", label: "الوحدات بعد المرتجع", type: "qty", sum: true }, { key: "returned", label: "وحدات مرتجعة", type: "qty", sum: true }, { key: "net", label: "صافي المبيعات", type: "money", sum: true }, { key: "profit", label: "مجمل الربح", type: "money", sum: true }],
+    rows: rows.map((r: any) => ({ ...r, units: Number(r.units), returned: Number(r.returned), net: r2(Number(r.net)), profit: r2(Number(r.profit)) })) };
 };

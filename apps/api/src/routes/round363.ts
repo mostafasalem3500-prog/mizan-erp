@@ -6,6 +6,7 @@ import { authenticate, perm, cid, actor, p, can, subscriptionState } from "../li
 import { audit } from "./master";
 import * as s from "../services/round363";
 import * as reps from "../services/salesreps";
+import * as plans from "../services/commplans";
 import { runInvoicePost, runExpense, runPayment } from "./ops";
 
 const origin = (req: any) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
@@ -69,8 +70,22 @@ r363.post("/sales-reps", perm("accounting.write"), h(async (req) => { const r = 
 r363.post("/sales-reps/assign", perm("partners.write"), h(async (req) => tx((t) => reps.assignCustomers(t, cid(req), req.body?.repId || null, req.body?.partnerIds))));
 r363.put("/sales-reps/:id", perm("accounting.write"), h(async (req) => { const r = await tx((t) => reps.saveRep(t, cid(req), req.body || {}, p(req).id)); await audit(req, "UPDATE", "sales_rep", r.id, { name: r.name, commissionPct: r.commissionPct, basis: r.basis }); return r; }));
 r363.delete("/sales-reps/:id", perm("accounting.write"), h(async (req) => { const r = await tx((t) => reps.deleteRep(t, cid(req), p(req).id)); await audit(req, "DELETE", "sales_rep", p(req).id, r); return r; }));
-r363.get("/sales-reps/:id/statement", perm("sales.read"), h(async (req) => { await repAccess(req, p(req).id); return reps.repStatement(db, cid(req), p(req).id, req.query); }));
+r363.get("/sales-reps/:id/statement", perm("sales.read"), h(async (req) => { await repAccess(req, p(req).id); return reps.repStatement(db, cid(req), p(req).id, req.query, seesAll(req) && req.query.planId ? { planId: String(req.query.planId) } : {}); }));
 r363.post("/sales-reps/:id/settle", perm("accounting.write"), h(async (req) => { const r = await tx((t) => reps.settleCommission(t, cid(req), actor(req), p(req).id, req.body || {})); await audit(req, "POST", "commission", r.id, { number: r.number, amount: r.amount }); return r; }));
+// ── 3.65.0: commission plans ──
+r363.get("/commission-plans", perm("reports.read"), h(async (req) => ({ plans: await plans.listPlans(db, cid(req)), measures: Object.entries(plans.MEASURES).map(([key, m]) => ({ key, name: m.ar, money: m.money, scoped: m.lines })), methods: Object.entries(plans.METHODS).map(([key, name]) => ({ key, name })) })));
+r363.post("/commission-plans", perm("accounting.write"), h(async (req) => { const r = await tx((t) => plans.savePlan(t, cid(req), req.body || {})); await audit(req, "CREATE", "commission_plan", r.id, { name: r.name }); return r; }));
+// what a plan would pay for given figures — nothing is saved; used while a plan is being written
+r363.post("/commission-plans/simulate", perm("reports.read"), h(async (req) => {
+  const c = plans.cleanPlan({ name: "x", ...(req.body?.plan || {}) }); const v = req.body?.values || {};
+  const val = (k: string) => Number(v[k]) || 0;
+  return plans.calcPlan({ name: req.body?.plan?.name || "خطة", rules: c.rules, gatePct: c.gatePct, cap: c.cap }, (r) => ({ value: val(r.measure === "UNITS" ? "units" : r.measure === "SALES" ? "sales" : r.measure === "PROFIT" ? "profit" : r.measure === "COLLECTED" ? "collected" : r.measure === "INVOICES" ? "invoices" : "newCustomers") }), val("target"), val("sales"));
+}));
+r363.put("/commission-plans/:id", perm("accounting.write"), h(async (req) => { const r = await tx((t) => plans.savePlan(t, cid(req), req.body || {}, p(req).id)); await audit(req, "UPDATE", "commission_plan", r.id, { name: r.name }); return r; }));
+r363.delete("/commission-plans/:id", perm("accounting.write"), h(async (req) => { const r = await tx((t) => plans.deletePlan(t, cid(req), p(req).id)); await audit(req, "DELETE", "commission_plan", p(req).id, {}); return r; }));
+r363.get("/commissions/compare", perm("reports.read"), h(async (req) => reps.comparePlans(db, cid(req), req.query)));
+r363.post("/commissions/settle-all", perm("accounting.write"), h(async (req) => { const r = await tx((t) => reps.settleAll(t, cid(req), actor(req), req.body || {})); await audit(req, "POST", "commission", null, { settled: r.settled.length, total: r.total }); return r; }));
+r363.post("/sales-reps/from-employees", perm("accounting.write"), h(async (req) => tx((t) => reps.repsFromEmployees(t, cid(req), req.body || {}))));
 r363.get("/commissions", perm("reports.read"), h(async (req) => reps.commissionBoard(db, cid(req), req.query)));
 r363.post("/commissions/:id/pay", perm("payments.write"), h(async (req) => { const r = await tx((t) => reps.payCommission(t, cid(req), actor(req), p(req).id, req.body || {})); await audit(req, "PAY", "commission", r.id, { number: r.number, amount: r.amount }); return r; }));
 r363.post("/commissions/:id/cancel", perm("accounting.write"), h(async (req) => { const r = await tx((t) => reps.cancelCommission(t, cid(req), actor(req), p(req).id)); await audit(req, "CANCEL", "commission", p(req).id, {}); return r; }));
