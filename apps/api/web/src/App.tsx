@@ -67,6 +67,7 @@ const RecurringPage = lz(() => import("./pages/Round3"), "RecurringPage");
 const PayrollPage = lz(() => import("./pages/Payroll"), "PayrollPage");
 const HrDashboard = lz(() => import("./pages/HrCenter"), "HrDashboard");
 const EmployeeProfile = lz(() => import("./pages/HrCenter"), "EmployeeProfile");
+const LetterPage = lz(() => import("./pages/HrCenter"), "LetterPage");
 const LeavesCenter = lz(() => import("./pages/HrCenter"), "LeavesCenter");
 const DocumentsCenter = lz(() => import("./pages/HrCenter"), "DocumentsCenter");
 const GosiPage = lz(() => import("./pages/HrCenter"), "GosiPage");
@@ -156,6 +157,7 @@ const SalesRepsPage = lz(() => import("./pages/Round363"), "SalesRepsPage");
 const RepStatementPage = lz(() => import("./pages/Round363"), "RepStatementPage");
 const MyCommissionPage = lz(() => import("./pages/Round363"), "MyCommissionPage");
 const CommissionsPage = lz(() => import("./pages/Round363"), "CommissionsPage");
+const CommissionPlansPage = lz(() => import("./pages/Commission365"), "CommissionPlansPage");
 const OperationsPage = lz(() => import("./pages/OpsBoard"), "OperationsPage");
 const NetworkPage = lz(() => import("./pages/OpsBoard"), "NetworkPage");
 
@@ -324,6 +326,7 @@ export function App() {
                 <Route path="/payroll" element={<PayrollPage />} />
                 <Route path="/hr" element={<HrDashboard />} />
                 <Route path="/hr/employees/:id" element={<EmployeeProfile />} />
+                <Route path="/hr/letters/:id" element={<LetterPage />} />
                 <Route path="/hr/leaves" element={<LeavesCenter />} />
                 <Route path="/hr/documents" element={<DocumentsCenter />} />
                 <Route path="/hr/gosi" element={<GosiPage />} />
@@ -391,6 +394,7 @@ export function App() {
                 <Route path="/sales-reps/:id" element={<RepStatementPage />} />
                 <Route path="/my-commission" element={<MyCommissionPage />} />
                 <Route path="/commissions" element={<CommissionsPage />} />
+                <Route path="/commission-plans" element={<CommissionPlansPage />} />
                 <Route path="/network" element={<NetworkPage />} />
                 <Route path="/daily" element={<DailyPage />} />
                 <Route path="/projects/:id" element={<ProjectDetailPage />} />

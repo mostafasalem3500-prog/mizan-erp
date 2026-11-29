@@ -1121,3 +1121,26 @@ IMPL["commission.products"] = async (t, C, q) => {
   return { columns: [{ key: "rep", label: "المندوب" }, { key: "product", label: "الصنف" }, { key: "category", label: "التصنيف" }, { key: "units", label: "الوحدات بعد المرتجع", type: "qty", sum: true }, { key: "returned", label: "وحدات مرتجعة", type: "qty", sum: true }, { key: "net", label: "صافي المبيعات", type: "money", sum: true }, { key: "profit", label: "مجمل الربح", type: "money", sum: true }],
     rows: rows.map((r: any) => ({ ...r, units: Number(r.units), returned: Number(r.returned), net: r2(Number(r.net)), profit: r2(Number(r.profit)) })) };
 };
+
+// ═════════ 3.65.0: HR — letters issued and commissions paid with salaries ═════════
+CATALOG.push(
+  { key: "hr.letters", module: "hr", title: "سجل خطابات الموظفين", desc: "خطابات التعريف بالراتب والعمل وشهادات الخبرة: رقمها وتاريخها ولمن وُجّهت ومن أصدرها", filters: ["period", "q"], companyOnly: true },
+  { key: "hr.commissions", module: "hr", title: "عمولات الموظفين", desc: "عمولات المبيعات لكل موظف مربوط بمندوب: ما دخل منها مسير الرواتب وما صُرف نقداً وما زال مستحقاً", filters: ["period", "q"], companyOnly: true },
+);
+const LETTER_AR: Record<string, string> = { SALARY: "تعريف بالراتب", EMPLOYMENT: "خطاب تعريف بالعمل", EXPERIENCE: "شهادة خبرة" };
+IMPL["hr.letters"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const w = new W("l.company_id=?", C); w.range("l.date", from, to); w.like(["e.name", "e.code", "l.number", "l.addressed_to"], q.q);
+  const rows = await t.rows(`SELECT l.number, ${D10("l.date")} date, l.kind, e.code, e.name, COALESCE(e.department,'—') department, COALESCE(l.addressed_to,'من يهمه الأمر') addressed_to, l.created_by FROM hr_letters l JOIN employees e ON e.id=l.employee_id WHERE ${w.sql} ORDER BY l.date DESC, l.number DESC`, w.params);
+  return { columns: [{ key: "number", label: "الرقم" }, { key: "date", label: "التاريخ", type: "date" }, { key: "kindName", label: "النوع" }, { key: "code", label: "رمز الموظف" }, { key: "name", label: "الموظف" }, { key: "department", label: "القسم" }, { key: "addressedTo", label: "موجَّه إلى" }, { key: "createdBy", label: "أصدره" }],
+    rows: rows.map((r: any) => ({ ...r, kindName: LETTER_AR[r.kind] || r.kind })) };
+};
+IMPL["hr.commissions"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const w = new W("cr.company_id=?", C); w.range("cr.period_to", from, to); w.like(["e.name", "e.code", "r.name"], q.q);
+  const rows = await t.rows(`SELECT e.code, e.name, COALESCE(e.department,'—') department, COALESCE(MAX(cp.name),'نسبة بسيطة') plan, COUNT(*)::int runs,
+       COALESCE(SUM(cr.amount) FILTER (WHERE cr.status='PAYROLL'),0) payroll, COALESCE(SUM(cr.amount) FILTER (WHERE cr.status='PAID'),0) paid, COALESCE(SUM(cr.amount) FILTER (WHERE cr.status='POSTED'),0) due, COALESCE(SUM(cr.amount),0) total
+     FROM commission_runs cr JOIN sales_reps r ON r.id=cr.rep_id JOIN employees e ON e.id=r.employee_id LEFT JOIN commission_plans cp ON cp.id=r.plan_id WHERE ${w.sql} AND cr.status<>'CANCELLED' GROUP BY e.id ORDER BY total DESC`, w.params);
+  return { columns: [{ key: "code", label: "الرمز" }, { key: "name", label: "الموظف" }, { key: "department", label: "القسم" }, { key: "plan", label: "خطة العمولة" }, { key: "runs", label: "التسويات", type: "int", sum: true }, { key: "payroll", label: "مع الراتب", type: "money", sum: true }, { key: "paid", label: "صُرف نقداً", type: "money", sum: true }, { key: "due", label: "مستحق لم يُصرف", type: "money", sum: true }, { key: "total", label: "إجمالي العمولات", type: "money", sum: true }],
+    rows: rows.map((r: any) => ({ ...r, payroll: Number(r.payroll), paid: Number(r.paid), due: Number(r.due), total: Number(r.total) })) };
+};

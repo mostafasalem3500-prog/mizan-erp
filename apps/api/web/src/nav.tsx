@@ -85,6 +85,7 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/my-commission", label: "حسابي كمندوب وعمولتي", perm: "sales.read", rep: true },
     { to: "/sales-reps", label: "المندوبون", perm: "sales.read", company: true },
     { to: "/commissions", label: "عمولات المندوبين وتسويتها", perm: "reports.read", company: true },
+    { to: "/commission-plans", label: "خطط العمولات والشرائح", perm: "reports.read", company: true },
     { to: "/price-lists", label: "قوائم الأسعار", perm: "products.read" },
     { to: "/promotions", label: "العروض والخصومات", perm: "sales.read" },
     { to: "/loyalty", label: "نقاط الولاء", perm: "sales.read" },
