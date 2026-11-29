@@ -111,6 +111,10 @@ lg=c(f'/pos/terminal-payments?from={d}&to={d}'); T=lg['totals']
 ok(T['unlinked']>=3 and T['declined']>=4 and T['errors']>=2 and near(T['approved'],sum(x['amount'] for x in lg['rows'] if x['status']=='APPROVED' and not x['isTest'])) and [x for x in lg['rows'] if x['id']==pa['id']][0]['invoiceNumber']==inv['number'],f"the log totals the day and counts payments approved with no invoice ({T['unlinked']})")
 bal=lambda key: (lambda r: round(float(r[0]['closingDr'])-float(r[0]['closingCr']),2) if r else 0.0)([x for x in c(f'/reports/trial-balance?from=2000-01-01&to={d}')['rows'] if x['id']==acc[key]['id']])
 ok(near(bal('CARD_CLEARING'),tot+half+tot) and c('/reports/integrity')['ok'],'the card clearing account holds the three card parts, and the books tie')
+# ── reports ──
+rt=c(f'/reports/run/pos.terminals?from={d}&to={d}&groupBy=terminal'); row=[x for x in rt['rows'] if x['grp']=='محاكي الكاشير 1'][0]
+ok(row['approved']>=3 and near(row['amount'],sum(x['amount'] for x in lg['rows'] if x['terminalName']=='محاكي الكاشير 1' and x['status']=='APPROVED' and not x['isTest'])) and row['declined']>=1,'the report centre: terminal payments by terminal, tests left out')
+ok(len(c(f'/reports/run/pos.terminals?from={d}&to={d}')['rows'])==len([x for x in lg['rows'] if not x['isTest']]),'and in detail, one line per request')
 # ── who may do what ──
 st=str(time.time_ns()); c('/users',{'email':f'cash{st}@t.sa','fullName':'الكاشير','password':'Passw0rd!','role':'POS_ONLY'})
 tc=call('/auth/login',{'email':f'cash{st}@t.sa','password':'Passw0rd!'})['token']; k=lambda *a,**kw: call(*a,tok=tc,**kw)

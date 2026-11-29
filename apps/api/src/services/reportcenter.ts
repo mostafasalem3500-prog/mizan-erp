@@ -1018,3 +1018,36 @@ IMPL["control.sensitive"] = async (t, C, q) => {
   return { columns: [{ key: "at", label: "الوقت" }, { key: "userName", label: "المستخدم" }, { key: "actionName", label: "العملية" }, { key: "entityName", label: "على" }, { key: "ref", label: "المرجع" }, { key: "reason", label: "السبب" }],
     rows: rows.map((r: any) => ({ ...r, actionName: ACTION_AR[r.action] || r.action, entityName: ENTITY_AR[r.entity] || r.entity })) };
 };
+
+// ═════════ 3.64.0: sales by representative with the commission, and card terminal payments ═════════
+CATALOG.push(
+  { key: "sales.reps", module: "sales", title: "المبيعات والعمولات حسب المندوب", desc: "صافي مبيعات كل مندوب وربحها وعدد فواتيره وعملائه، والعمولة بنسبته الحالية على صافي المبيعات", filters: ["period", "q"], chart: "net", companyOnly: true },
+  { key: "pos.terminals", module: "pos", title: "عمليات أجهزة الشبكة", desc: "كل عملية أُرسلت إلى جهاز مربوط: المبلغ والنتيجة والمرجع والفاتورة، مجمّعة حسب الجهاز أو اليوم أو النتيجة", filters: ["period", "q"], groupBy: [{ key: "none", label: "تفصيلي" }, { key: "terminal", label: "حسب الجهاز" }, { key: "day", label: "حسب اليوم" }, { key: "status", label: "حسب النتيجة" }], companyOnly: true },
+);
+IMPL["sales.reps"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const w = new W("i.company_id=?", C); w.range("i.date", from, to); w.like(["r.name", "r.code"], q.q);
+  const S = "CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END";
+  const rows = await t.rows(`SELECT COALESCE(r.name,'بلا مندوب') rep, COALESCE(MAX(r.commission_pct),0) pct, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int invoices, COUNT(DISTINCT i.partner_id)::int customers,
+       COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*${S}),0) net, COALESCE(SUM((i.taxable*COALESCE(i.exchange_rate,1) - COALESCE(i.cost_total,0))*${S}),0) profit,
+       COALESCE(SUM((i.total-i.amount_paid)*COALESCE(i.exchange_rate,1)) FILTER (WHERE i.kind='INVOICE'),0) due
+     FROM invoices i LEFT JOIN sales_reps r ON r.id=i.sales_rep_id WHERE ${w.sql} AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') GROUP BY r.id ORDER BY net DESC`, w.params);
+  return { columns: [{ key: "rep", label: "المندوب" }, { key: "invoices", label: "الفواتير", type: "int", sum: true }, { key: "customers", label: "العملاء", type: "int" }, { key: "net", label: "صافي المبيعات", type: "money", sum: true }, { key: "profit", label: "مجمل الربح", type: "money", sum: true }, { key: "marginPct", label: "الهامش %", type: "pct" }, { key: "due", label: "لم يُحصَّل", type: "money", sum: true }, { key: "pct", label: "نسبة العمولة %", type: "pct" }, { key: "commission", label: "العمولة على الصافي", type: "money", sum: true }],
+    rows: rows.map((r: any) => ({ ...r, net: r2(Number(r.net)), profit: r2(Number(r.profit)), due: r2(Number(r.due)), pct: Number(r.pct), marginPct: Math.abs(Number(r.net)) > 0.005 ? r2((Number(r.profit) / Number(r.net)) * 100) : 0, commission: r2(Math.max(0, Number(r.net)) * Number(r.pct) / 100) })) };
+};
+const TP_ST: Record<string, string> = { PENDING: "بانتظار الجهاز", APPROVED: "موافقة", DECLINED: "مرفوضة", CANCELLED: "ملغاة", ERROR: "لم تتم" };
+IMPL["pos.terminals"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const DAY = `(p.created_at AT TIME ZONE '${AUDIT_TZ}')::date`;
+  const w = new W("p.company_id=?", C); w.range(DAY, from, to); w.like(["p.terminal_name", "p.rrn", "p.reference", "p.user_name"], q.q); w.raw("NOT p.is_test");
+  const g = q.groupBy || "none";
+  if (g === "none") {
+    const rows = await t.rows(`SELECT to_char(p.created_at AT TIME ZONE '${AUDIT_TZ}','YYYY-MM-DD HH24:MI') at, p.terminal_name, p.amount, p.status, COALESCE(p.rrn, p.auth_code, p.reference) ref, p.card_scheme, p.masked_pan, i.number invoice, p.user_name, p.message FROM terminal_payments p LEFT JOIN invoices i ON i.id=p.invoice_id WHERE ${w.sql} ORDER BY p.created_at DESC LIMIT 5000`, w.params);
+    return { columns: [{ key: "at", label: "الوقت" }, { key: "terminalName", label: "الجهاز" }, { key: "amount", label: "المبلغ", type: "money", sum: true }, { key: "statusName", label: "النتيجة" }, { key: "ref", label: "المرجع" }, { key: "cardScheme", label: "البطاقة" }, { key: "maskedPan", label: "رقمها" }, { key: "invoice", label: "الفاتورة" }, { key: "userName", label: "الكاشير" }, { key: "message", label: "رسالة الجهاز" }],
+      rows: rows.map((r: any) => ({ ...r, amount: Number(r.amount), statusName: TP_ST[r.status] || r.status })) };
+  }
+  const G = g === "terminal" ? "COALESCE(p.terminal_name,'—')" : g === "day" ? `to_char(${DAY},'YYYY-MM-DD')` : "p.status";
+  const rows = await t.rows(`SELECT ${G} grp, COUNT(*)::int requests, COUNT(*) FILTER (WHERE p.status='APPROVED')::int approved, COALESCE(SUM(p.amount) FILTER (WHERE p.status='APPROVED'),0) amount, COUNT(*) FILTER (WHERE p.status='DECLINED')::int declined, COUNT(*) FILTER (WHERE p.status IN ('ERROR','CANCELLED'))::int failed, COUNT(*) FILTER (WHERE p.status='APPROVED' AND p.invoice_id IS NULL)::int unlinked FROM terminal_payments p WHERE ${w.sql} GROUP BY 1 ORDER BY 1`, w.params);
+  return { columns: [{ key: "grp", label: g === "terminal" ? "الجهاز" : g === "day" ? "اليوم" : "النتيجة", type: g === "day" ? "date" : "text" }, { key: "requests", label: "الطلبات", type: "int", sum: true }, { key: "approved", label: "موافَق عليها", type: "int", sum: true }, { key: "amount", label: "مبلغها", type: "money", sum: true }, { key: "declined", label: "مرفوضة", type: "int", sum: true }, { key: "failed", label: "لم تتم", type: "int", sum: true }, { key: "unlinked", label: "موافقة بلا فاتورة", type: "int", sum: true }],
+    rows: rows.map((r: any) => ({ ...r, amount: r2(Number(r.amount)), grp: g === "status" ? TP_ST[r.grp] || r.grp : r.grp })) };
+};

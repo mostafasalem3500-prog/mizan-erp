@@ -9,6 +9,8 @@ import { CUR } from "../shared/country";
 import { chargeOnTerminal, deviceTerminal, setDeviceTerminal, terminalBridge } from "../shared/terminal";
 
 const ST: Record<string, [string, string]> = { PENDING: ["بانتظار الجهاز", "amber"], APPROVED: ["موافقة", "green"], DECLINED: ["مرفوضة", "red"], CANCELLED: ["ملغاة", ""], ERROR: ["لم تتم", "red"] };
+/** The variables a request may carry (shown as they are typed, in any language). */
+const VARS = "{{amount}} = 12.50 · {{amountMinor}} = 1250 · {{currency}} · {{reference}} · {{uuid}} · {{terminalId}} · {{secret}}";
 const headersText = (h: any) => Object.entries(h || {}).map(([k, v]) => `${k}: ${v}`).join("\n");
 const headersObj = (t: string) => Object.fromEntries(String(t || "").split("\n").map((l) => l.split(/:(.*)/s).slice(0, 2).map((x) => (x || "").trim())).filter(([k, v]) => k && v));
 
@@ -43,9 +45,9 @@ function TerminalEditor({ term, meta, onClose }: { term: any; meta: any; onClose
             <Field label="الطريقة"><Select value={c.method || "POST"} onChange={setC("method")}><option>POST</option><option>PUT</option><option>GET</option></Select></Field>
             <Field label="مهلة انتظار الجهاز (ثانية)"><NumInput value={c.timeoutSec ?? 120} onChange={setC("timeoutSec")} /></Field>
             <Field label="الترويسات (سطر لكل ترويسة)" span2><textarea className="input" dir="ltr" rows={3} data-term-headers value={f.headers} onChange={(e) => setF({ ...f, headers: e.target.value })} placeholder={"Content-Type: application/json\nAuthorization: Bearer {{secret}}"} /></Field>
-            <Field label="جسم الطلب" span2 hint="المتغيرات: {{amount}} المبلغ 12.50 · {{amountMinor}} بالهللات 1250 · {{currency}} · {{reference}} مرجع ميزان · {{uuid}} · {{terminalId}} · {{secret}}"><textarea className="input" dir="ltr" rows={5} data-term-body value={c.body || ""} onChange={setC("body")} /></Field>
-            <Field label="المفتاح السري / الرمز" hint={term.hasSecret ? "محفوظ — اتركه فارغاً لإبقائه" : "يُحفظ ولا يُعرض بعد ذلك؛ يدخل مكان {{secret}}"}><Input type="password" dir="ltr" autoComplete="new-password" data-term-secret value={f.secret} onChange={(e) => setF({ ...f, secret: e.target.value })} /></Field>
-            <Field label="رقم الجهاز عند المزوّد (TID)" hint="اختياري — يدخل مكان {{terminalId}}"><Input dir="ltr" value={c.tid || ""} onChange={setC("tid")} /></Field>
+            <Field label="جسم الطلب" span2 hint={VARS}><textarea className="input" dir="ltr" rows={5} data-term-body value={c.body || ""} onChange={setC("body")} /></Field>
+            <Field label="المفتاح السري / الرمز" hint={term.hasSecret ? "محفوظ — اتركه فارغاً لإبقائه" : "يُحفظ ولا يُعرض بعد ذلك؛ يدخل مكان المتغيّر secret"}><Input type="password" dir="ltr" autoComplete="new-password" data-term-secret value={f.secret} onChange={(e) => setF({ ...f, secret: e.target.value })} /></Field>
+            <Field label="رقم الجهاز عند المزوّد (TID)" hint="اختياري — يدخل مكان المتغيّر terminalId"><Input dir="ltr" value={c.tid || ""} onChange={setC("tid")} /></Field>
           </div>
           <h4>قراءة الرد</h4>
           <div className="hint">مسار كل معلومة في رد المزوّد (JSON) بالنقاط، مثل <span dir="ltr">result.approved</span> أو <span dir="ltr">receipts.0.rrn</span>.</div>

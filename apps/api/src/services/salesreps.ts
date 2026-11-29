@@ -144,7 +144,7 @@ export async function repStatement(t: Db, C: string, repId: string, q: any, opts
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
   const target = n(rep.targetMonthly) > 0 ? r2(n(rep.targetMonthly) * days / 30) : 0;
   return {
-    rep: { id: rep.id, name: rep.name, code: rep.code, phone: rep.phone, userName: rep.userName, commissionPct: n(rep.commissionPct), basis: rep.basis, basisName: BASIS_AR[rep.basis], targetMonthly: n(rep.targetMonthly), isActive: rep.isActive },
+    rep: { id: rep.id, name: rep.name, code: rep.code, phone: rep.phone, userName: rep.userName, commissionPct: n(rep.commissionPct), basis: rep.basis, basisName: BASIS_AR[rep.basis], targetMonthly: n(rep.targetMonthly), isActive: rep.isActive, isDemo: !!rep.isDemo },
     from, to, days,
     totals: { net: r2(net), returns: r2(returns), profit: r2(profit), marginPct: Math.abs(net) > 0.005 ? r2((profit / net) * 100) : 0, invoices: count, collected, collectedOnSpot: r2(onSpot), collectedLater: r2(later), due: r2(open.reduce((a: number, o: any) => a + n(o.due), 0)), late: r2(open.reduce((a: number, o: any) => a + n(o.late), 0)) },
     commission: { basis, basisName: BASIS_AR[basis], pct, base, amount: commission, settled: overlap.length > 0, settledRuns: overlap.map((r: any) => ({ id: r.id, number: r.number, from: iso(r.periodFrom), to: iso(r.periodTo), amount: n(r.amount), status: r.status })) },
@@ -183,8 +183,8 @@ export async function settleCommission(t: Db, C: string, user: string, repId: st
   const A = await commissionAccounts(t, C);
   const number = await nextNumber(t, C, "COM", date);
   const run = await t.insert("commission_runs", { companyId: C, number, repId: s.rep.id, periodFrom: s.from, periodTo: s.to, basis: s.commission.basis, pct: s.commission.pct, baseAmount: s.commission.base, amount: s.commission.amount,
-    detail: JSON.stringify({ net: s.totals.net, profit: s.totals.profit, collected: s.totals.collected, invoices: s.totals.invoices }), createdBy: user, isDemo: !!b?.isDemo });
-  const e = await post(t, C, { date, type: "MANUAL", sourceType: "COMMISSION", sourceId: run.id, reference: number, memo: `عمولة المندوب ${s.rep.name} عن ${s.from} — ${s.to} (${s.commission.pct}% من ${s.commission.basisName})`, createdBy: user, isDemo: !!b?.isDemo,
+    detail: JSON.stringify({ net: s.totals.net, profit: s.totals.profit, collected: s.totals.collected, invoices: s.totals.invoices }), createdBy: user, isDemo: s.rep.isDemo });
+  const e = await post(t, C, { date, type: "MANUAL", sourceType: "COMMISSION", sourceId: run.id, reference: number, memo: `عمولة المندوب ${s.rep.name} عن ${s.from} — ${s.to} (${s.commission.pct}% من ${s.commission.basisName})`, createdBy: user, isDemo: s.rep.isDemo,
     lines: [{ account: A.expense, debit: s.commission.amount }, { account: A.payable, credit: s.commission.amount }] });
   await t.exec(`UPDATE commission_runs SET entry_id=$2 WHERE id=$1`, [run.id, e!.id]);
   return { ...runShape({ ...run, repName: s.rep.name }), entryId: e!.id };
@@ -219,4 +219,23 @@ export async function commissionGuardOnReverse(t: Db, C: string, entryId: string
   if (e?.sourceType !== "COMMISSION") return;
   const run = await t.maybe(`SELECT number, status FROM commission_runs WHERE id=$1`, [e.sourceId]);
   if (run && run.status !== "CANCELLED") throw conflict(`هذا قيد تسوية العمولة ${run.number} — ألغِ التسوية من شاشة عمولات المندوبين`);
+}
+
+/** Sample representatives for the demo data: two of them, the sample customers and their sales shared between them, and last month's commission of the first settled and paid. */
+export async function seedRepsExample(t: Db, C: string, user: string) {
+  if (await t.maybe(`SELECT 1 FROM sales_reps WHERE company_id=$1 AND is_demo`, [C])) return;
+  const a = await t.insert("sales_reps", { companyId: C, code: "R1", name: "فهد العتيبي", commissionPct: 2, basis: "SALES", targetMonthly: 120000, isDemo: true });
+  const b = await t.insert("sales_reps", { companyId: C, code: "R2", name: "سارة القحطاني", commissionPct: 3, basis: "COLLECTED", targetMonthly: 80000, isDemo: true });
+  await t.exec(`UPDATE partners p SET sales_rep_id = CASE WHEN x.rn % 2 = 1 THEN $2::uuid ELSE $3::uuid END, salesperson = CASE WHEN x.rn % 2 = 1 THEN $4 ELSE $5 END
+     FROM (SELECT id, row_number() OVER (ORDER BY name) rn FROM partners WHERE company_id=$1 AND is_demo AND is_customer AND COALESCE(code,'') <> 'WALKIN') x WHERE p.id = x.id`, [C, a.id, b.id, a.name, b.name]);
+  await t.exec(`UPDATE invoices i SET sales_rep_id = p.sales_rep_id, salesperson = p.salesperson FROM partners p WHERE i.company_id=$1 AND i.is_demo AND i.direction='SALE' AND i.partner_id=p.id AND p.sales_rep_id IS NOT NULL AND COALESCE(i.channel,'') <> 'POS'`, [C]);
+  const td = today(), m0 = td.slice(0, 8) + "01";
+  const prevEnd = new Date(Date.parse(m0) - 864e5).toISOString().slice(0, 10), prevStart = prevEnd.slice(0, 8) + "01";
+  try {
+    await t.savepoint(async () => {
+      const run = await settleCommission(t, C, user, a.id, { from: prevStart, to: prevEnd });
+      const bank = await t.maybe(`SELECT id FROM accounts WHERE company_id=$1 AND system_key='BANK'`, [C]);
+      if (bank) await payCommission(t, C, user, run.id, { accountId: bank.id, date: td < m0 ? td : m0 });
+    });
+  } catch (e) { console.error("[demo] commission example", (e as any)?.message); }
 }
