@@ -148,6 +148,13 @@ const LoyaltyPage = lz(() => import("./pages/Round28"), "LoyaltyPage");
 
 const RolesPage = lz(() => import("./pages/Roles"), "RolesPage");
 const CompaniesPage = lz(() => import("./pages/Roles"), "CompaniesPage");
+const ForgotPage = lz(() => import("./pages/Round363"), "ForgotPage");
+const ResetPage = lz(() => import("./pages/Round363"), "ResetPage");
+const ApprovalsPage = lz(() => import("./pages/Round363"), "ApprovalsPage");
+const SalesRepsPage = lz(() => import("./pages/Round363"), "SalesRepsPage");
+const RepStatementPage = lz(() => import("./pages/Round363"), "RepStatementPage");
+const MyCommissionPage = lz(() => import("./pages/Round363"), "MyCommissionPage");
+const CommissionsPage = lz(() => import("./pages/Round363"), "CommissionsPage");
 const OperationsPage = lz(() => import("./pages/OpsBoard"), "OperationsPage");
 const NetworkPage = lz(() => import("./pages/OpsBoard"), "NetworkPage");
 
@@ -223,12 +230,15 @@ export function App() {
   if (loc.pathname.startsWith("/v/")) return <React.Suspense fallback={Wait}><Routes><Route path="/v/:token" element={<DonationVerify />} /></Routes></React.Suspense>;
   if (loc.pathname.startsWith("/c/")) return <React.Suspense fallback={Wait}><Routes><Route path="/c/:token" element={<CustomerPortal />} /></Routes></React.Suspense>;
   if (loc.pathname.startsWith("/e/")) return <React.Suspense fallback={Wait}><Routes><Route path="/e/:token" element={<EmployeePortal />} /></Routes></React.Suspense>;
+  // 3.63.0: a password link opens its own page, signed in or not
+  if (loc.pathname.startsWith("/reset/")) return <React.Suspense fallback={Wait}><Routes><Route path="/reset/:token" element={<ResetPage />} /></Routes></React.Suspense>;
   if (loading) return <div className="empty" style={{ paddingTop: 120 }}><span className="spinner" /></div>;
   if (!me && down && session.token) return <div className="empty" style={{ paddingTop: 120 }} data-server-wait><span className="spinner" /><div style={{ marginTop: 14 }}>تعذّر الوصول إلى الخادم الآن — نعيد المحاولة تلقائياً، وجلستك محفوظة.</div><button className="btn mt" onClick={() => { tries.current = 0; reload(); }}>إعادة المحاولة الآن</button></div>;
-  if (!me) return <React.Suspense fallback={null}><Routes><Route path="/privacy" element={<LegalPage kind="privacy" />} /><Route path="/terms" element={<LegalPage kind="terms" />} /><Route path="/register" element={<AuthPage mode="register" onDone={reload} />} /><Route path="*" element={<AuthPage mode="login" onDone={reload} />} /></Routes></React.Suspense>;
+  if (!me) return <React.Suspense fallback={null}><Routes><Route path="/privacy" element={<LegalPage kind="privacy" />} /><Route path="/terms" element={<LegalPage kind="terms" />} /><Route path="/register" element={<AuthPage mode="register" onDone={reload} />} /><Route path="/forgot" element={<ForgotPage />} /><Route path="*" element={<AuthPage mode="login" onDone={reload} />} /></Routes></React.Suspense>;
   const can = (p: string) => canRole(me.role, p, me.superAdmin, me.access?.perms);
   const access = me.superAdmin ? null : me.access;
   navAccess.hidden = access?.hidden || [];
+  navAccess.rep = !!me.salesRep;
   setSheetMeta(me.company ? { company: me.company.nameAr, taxId: me.company.vatNumber, taxLabel: CFG.taxIdLabel } : {});
   if (!me.company) return <AppCtx.Provider value={{ me, reload, can }}><NoCompany /></AppCtx.Provider>;
   const logout = () => { if (session.token) api("/auth/logout", { body: {} }).catch(() => undefined); session.token = null; setMe(null); nav(loc.pathname.startsWith("/charity") || CFG.assoc ? "/charity" : "/login"); };
@@ -374,6 +384,11 @@ export function App() {
                 <Route path="/roles" element={<RolesPage />} />
                 <Route path="/companies" element={<CompaniesPage />} />
                 <Route path="/operations" element={<OperationsPage />} />
+                <Route path="/approvals" element={<ApprovalsPage />} />
+                <Route path="/sales-reps" element={<SalesRepsPage />} />
+                <Route path="/sales-reps/:id" element={<RepStatementPage />} />
+                <Route path="/my-commission" element={<MyCommissionPage />} />
+                <Route path="/commissions" element={<CommissionsPage />} />
                 <Route path="/network" element={<NetworkPage />} />
                 <Route path="/daily" element={<DailyPage />} />
                 <Route path="/projects/:id" element={<ProjectDetailPage />} />
@@ -501,6 +516,7 @@ function AuthPage({ mode, onDone }: { mode: "login" | "register"; onDone: () => 
               <Field label="كلمة المرور"><Input required type="password" value={f.password} onChange={set("password")} dir="ltr" /></Field>
               {needOtp && mode === "login" && <Field label="رمز التحقق من تطبيق المصادقة" hint="6 أرقام — أو أحد رموز الاسترداد"><Input required autoFocus dir="ltr" inputMode="numeric" autoComplete="one-time-code" value={f.otp || ""} onChange={set("otp")} placeholder="000000" /></Field>}
               <button className="btn primary lg" disabled={busy}>{mode === "login" ? "دخول" : "إنشاء الحساب وبدء التجربة المجانية"}</button>
+              {mode === "login" && <div className="small" style={{ textAlign: "center" }}><a href="/forgot" data-forgot-link onClick={(e) => { e.preventDefault(); nav("/forgot"); }}>نسيت كلمة المرور؟</a></div>}
               {demo?.email && mode === "login" && <button type="button" className="btn" onClick={() => setF({ ...f, email: demo.email, password: demo.password })}>تعبئة بيانات الحساب التجريبي</button>}
               <div className="muted small" style={{ textAlign: "center" }}><a href="/privacy">سياسة الخصوصية</a> · <a href="/terms">شروط الاستخدام</a> <LangToggle className="btn sm" /></div>
               <div className="muted small" style={{ textAlign: "center" }}>

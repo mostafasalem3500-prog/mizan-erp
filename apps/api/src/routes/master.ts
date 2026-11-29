@@ -3,6 +3,8 @@ import { validTaxId, validPartnerTaxId, TAX_ID_MSG } from "../lib/country";
 import { checkPartner, enforcePartner, normPhone, ID_TYPES, REGIONS } from "../lib/partnerRules";
 import { WHT_TYPES } from "../services/round23";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
+import { issueToken, mailLink, linkOf, cleanLimits, isShowcaseEmail } from "../services/round363";
 import { db, tx } from "../db/pool";
 import { h, bad, conflict, notFound, req as need, num, paging, TAX_CODES, AppError, today } from "../lib/core";
 import { authenticate, perm, cid, actor, p, ROLES, roleDef, can } from "../lib/auth";
@@ -466,6 +468,26 @@ async function memberRole(companyId: string, raw: any): Promise<string | null> {
   if (/^R:[0-9a-f-]{36}$/i.test(v)) return (await db.maybe(`SELECT 1 FROM company_roles WHERE id=$1 AND company_id=$2`, [v.slice(2), companyId])) ? `R:${v.slice(2).toLowerCase()}` : null;
   return ROLES[v.toUpperCase()] ? v.toUpperCase() : null;
 }
+const origin = (req: any) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
+/**
+ * 3.63.0: a link for a member to choose a new password. For an account that exists in this establishment alone the link
+ * is shown to whoever manages users (to hand over himself); for an account that also belongs elsewhere it only goes to
+ * the person's own e-mail — otherwise an owner could invite any address and take the account over.
+ */
+master.post("/users/:id/password-link", perm("users.write"), h(async (req) => {
+  const m = await db.one(`SELECT m.*, u.email, u.full_name, u.is_super_admin, (SELECT COUNT(*)::int FROM memberships x WHERE x.user_id=u.id AND x.company_id <> $2) others FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.id=$1 AND m.company_id=$2`, [p(req).id, cid(req)]);
+  if (isShowcaseEmail(m.email)) throw new AppError(403, "هذا حساب العرض التجريبي المشترك — لا تُغيَّر كلمة مروره", "SHOWCASE");
+  if (m.role === "OWNER" && req.auth.role !== "OWNER" && !req.auth.superAdmin) throw bad("لا يمكن تعديل المالك");
+  mayGrant(req, m.role, m.role);
+  const own = !m.others && !m.isSuperAdmin;
+  const o = origin(req);
+  const out = await tx(async (t) => { const raw = await issueToken(t, m.userId, "RESET", { companyId: cid(req), createdBy: req.auth.userId, hours: 24 }); return { raw }; });
+  const mailed = await mailLink(o, m.email, "RESET", out.raw, { fullName: m.fullName, companyName: req.company.nameAr });
+  if (!own && !mailed) throw new AppError(409, "لهذا المستخدم حساب في منشأة أخرى، فالرابط يُرسل إلى بريده فقط — والبريد غير مفعّل على الخادم", "MAIL_REQUIRED");
+  await audit(req, "PASSWORD_LINK", "user", m.userId, { email: m.email, mailed });
+  return { mailed, link: own ? linkOf(o, out.raw) : null, email: m.email, hours: 24 };
+}));
+
 /**
  * 3.61.0: whoever manages users through a role the establishment defined (not the owner or the system manager) hands out
  * only what he holds himself, and does not touch the owner's or a manager's membership — otherwise he could promote himself.
@@ -476,7 +498,7 @@ function mayGrant(req: any, role: string, target?: string) {
   const perms = roleDef(role)?.perms || [];
   if (perms.some((x) => x === "*" || !can(req.auth.role, x))) throw new AppError(403, "لا تمنح دوراً فيه صلاحيات ليست لديك", "FORBIDDEN");
 }
-master.get("/users", perm("users.read"), h(async (req) => db.rows(`SELECT m.id, m.role, m.is_active, m.created_at, m.branch_id, m.restrict_branch, m.staff_no, (SELECT name FROM branches b WHERE b.id=m.branch_id) branch_name, u.id AS user_id, u.email, u.full_name, u.phone, u.last_login_at FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.company_id=$1 ORDER BY m.created_at`, [cid(req)])));
+master.get("/users", perm("users.read"), h(async (req) => db.rows(`SELECT m.id, m.role, m.is_active, m.created_at, m.branch_id, m.restrict_branch, m.staff_no, m.amount_limits, (SELECT name FROM sales_reps sr WHERE sr.company_id=m.company_id AND sr.user_id=m.user_id) sales_rep, (SELECT name FROM branches b WHERE b.id=m.branch_id) branch_name, u.id AS user_id, u.email, u.full_name, u.phone, u.last_login_at FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.company_id=$1 ORDER BY m.created_at`, [cid(req)])));
 
 master.post(
   "/users",
@@ -491,14 +513,19 @@ master.post(
     if (count.c >= req.company.maxUsers) throw new AppError(402, `وصلت للحد الأقصى للمستخدمين في خطتك (${req.company.maxUsers}) — رقِّ الاشتراك`, "SUBSCRIPTION");
     return tx(async (t) => {
       let u = await t.maybe(`SELECT * FROM users WHERE email=$1`, [email]);
+      let invite: string | null = null;
       if (!u) {
-        const password = String(need(b, "password", "كلمة المرور"));
-        if (password.length < 8) throw bad("كلمة المرور قصيرة");
-        u = await t.insert("users", { email, passwordHash: await bcrypt.hash(password, 10), fullName: String(need(b, "fullName", "الاسم")), phone: b.phone || null });
+        // 3.63.0: without a password the user is invited — he sets his own from a one-use link
+        const password = b.password ? String(b.password) : null;
+        if (password !== null && password.length < 8) throw bad("كلمة المرور قصيرة");
+        u = await t.insert("users", { email, passwordHash: await bcrypt.hash(password ?? crypto.randomBytes(24).toString("hex"), 10), fullName: String(need(b, "fullName", "الاسم")), phone: b.phone || null });
+        if (password === null) invite = await issueToken(t, u.id, "INVITE", { companyId: cid(req), createdBy: req.auth.userId });
       }
       const m = await t.insert("memberships", { companyId: cid(req), userId: u.id, role, branchId: await ownBranch(cid(req), b.branchId), restrictBranch: !!b.restrictBranch && !!b.branchId }).catch((e) => { if (e.code === "23505") throw conflict("المستخدم عضو بالفعل"); throw e; });
-      await audit(req, "CREATE", "user", u.id, { email, role });
-      return { ...m, email, fullName: u.fullName };
+      await audit(req, "CREATE", "user", u.id, { email, role, invited: !!invite });
+      const o = origin(req);
+      const mailed = invite ? await mailLink(o, email, "INVITE", invite, { fullName: u.fullName, companyName: req.company.nameAr, by: req.auth.userName }) : false;
+      return { ...m, email, fullName: u.fullName, ...(invite ? { inviteLink: linkOf(o, invite), mailed } : {}) };
     });
   }),
 );
@@ -525,12 +552,20 @@ master.put(
       await db.exec(`UPDATE users SET password_hash=$2 WHERE id=$1`, [m.userId, await bcrypt.hash(String(req.body.password), 10)]);
     }
     if (req.body.fullName) await db.exec(`UPDATE users SET full_name=$2 WHERE id=$1`, [m.userId, req.body.fullName]);
+    // 3.63.0: what the member may post on his own — set by the owner or the system manager, never for them
+    let amountLimits: any = undefined;
+    if (req.body.amountLimits !== undefined) {
+      if (!req.auth.superAdmin && !["OWNER", "ADMIN"].includes(req.auth.role || "")) throw new AppError(403, "حدود الاعتماد يضبطها المالك أو مدير النظام", "FORBIDDEN");
+      if (["OWNER", "ADMIN"].includes(role || m.role)) throw bad("المالك ومدير النظام بلا حدود اعتماد");
+      const lim = cleanLimits(req.body.amountLimits);
+      amountLimits = lim ? JSON.stringify(lim) : null;
+    }
     const branchId = req.body.branchId === undefined ? undefined : await ownBranch(cid(req), req.body.branchId);
     const restrictBranch = req.body.restrictBranch === undefined ? undefined : !!req.body.restrictBranch;
     if (restrictBranch && !(branchId ?? m.branchId)) throw bad("حدد الفرع الافتراضي أولاً قبل تقييد المستخدم به");
     if (restrictBranch && ["OWNER", "ADMIN"].includes(role || m.role)) throw bad("المالك ومدير النظام لا يُقيَّدان بفرع");
     await audit(req, "UPDATE", "user", m.userId, { role, branchId, restrictBranch, isActive: req.body.isActive });
-    return db.update("memberships", { id: m.id }, { role, isActive: req.body.isActive, branchId, restrictBranch: branchId === null ? false : restrictBranch });
+    return db.update("memberships", { id: m.id }, { role, isActive: req.body.isActive, branchId, restrictBranch: branchId === null ? false : restrictBranch, amountLimits: ["OWNER", "ADMIN"].includes(role || "") ? null : amountLimits });
   }),
 );
 

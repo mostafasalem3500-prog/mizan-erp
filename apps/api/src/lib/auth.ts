@@ -24,6 +24,8 @@ export interface AuthCtx {
   lockedBranchId?: string | null;
   /** the sign-in session (user_sessions.id); tokens issued before 3.35 have none */
   sid?: string;
+  /** 3.63.0: what the member may post on his own per kind of document ({sales, purchases, expenses, payments}); absent = no limit */
+  amountLimits?: Record<string, number> | null;
 }
 
 declare global {
@@ -43,6 +45,7 @@ export const POWERS: Record<string, string> = {
   "override.credit": "تجاوز حد ائتمان العميل",
   "close.year": "إقفال السنة المالية",
   "close.force": "قفل فترة مع موانع وإعادة فتح فترة مقفلة",
+  "approve.documents": "اعتماد المستندات التي تتجاوز حد مُدخلها",
 };
 const FIN_WRITE = ["sales.write", "purchases.write", "payments.write", "expenses.write", "accounting.write", "inventory.write", "assets.write", "vat.write", "pos.use", "partners.write", "products.write", "mfg.write"];
 export const ROLES: Record<string, RoleDef> = {
@@ -51,15 +54,15 @@ export const ROLES: Record<string, RoleDef> = {
   // 3.61.0: runs finance — every section and every special power, without the establishment's settings and users
   CFO: { ar: "المدير المالي", perms: ["*.read", ...FIN_WRITE, "hr.write", ...Object.keys(POWERS)] },
   // heads the accounts: an accountant who also approves journals and payment runs and closes the year
-  CHIEF_ACCOUNTANT: { ar: "رئيس الحسابات", perms: ["*.read", ...FIN_WRITE, "approve.journals", "approve.payments", "close.year"] },
+  CHIEF_ACCOUNTANT: { ar: "رئيس الحسابات", perms: ["*.read", ...FIN_WRITE, "approve.journals", "approve.payments", "close.year", "approve.documents"] },
   ACCOUNTANT: {
     ar: "محاسب",
     perms: ["*.read", ...FIN_WRITE, "close.year"],
   },
   // heads an operating department: reads everything, runs sales, purchases, stock and expenses; the ledger stays with accounts
-  DEPT_HEAD: { ar: "رئيس قسم", perms: ["*.read", "sales.write", "purchases.write", "expenses.write", "inventory.write", "partners.write", "products.write", "mfg.write", "override.credit"] },
+  DEPT_HEAD: { ar: "رئيس قسم", perms: ["*.read", "sales.write", "purchases.write", "expenses.write", "inventory.write", "partners.write", "products.write", "mfg.write", "override.credit", "approve.documents"] },
   // reviews: reads everything and approves or rejects what waits for approval; enters nothing
-  REVIEWER: { ar: "مراجع", perms: ["*.read", "approve.journals", "approve.payments"] },
+  REVIEWER: { ar: "مراجع", perms: ["*.read", "approve.journals", "approve.payments", "approve.documents"] },
   // enters documents; may not delete, cancel or change what is saved, nor date entries more than a week back
   DATA_ENTRY: { ar: "مدخل بيانات", perms: ["dashboard.read", "sales.read", "sales.write", "purchases.read", "purchases.write", "expenses.read", "expenses.write", "partners.read", "partners.write", "products.read", "inventory.read", "payments.read"], limits: ["no-delete", "no-cancel", "no-edit"], backdateDays: 7 },
   SALES: { ar: "مندوب مبيعات", perms: ["sales.read", "sales.write", "partners.read", "partners.write", "products.read", "inventory.read", "payments.read", "payments.write", "dashboard.read", "reports.sales"] },
@@ -125,7 +128,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     if (payload.companyId) {
       // re-validate membership on every request so removed users lose access immediately
       const row = await db.maybe(
-        `SELECT c.*, m.role AS member_role, m.branch_id AS member_branch_id, m.restrict_branch AS member_restrict FROM companies c JOIN memberships m ON m.company_id=c.id
+        `SELECT c.*, m.role AS member_role, m.branch_id AS member_branch_id, m.restrict_branch AS member_restrict, m.amount_limits AS member_limits FROM companies c JOIN memberships m ON m.company_id=c.id
          WHERE c.id=$1 AND m.user_id=$2 AND m.is_active`,
         [payload.companyId, payload.userId],
       );
@@ -138,6 +141,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
           const cr = await db.maybe(`SELECT * FROM company_roles WHERE id=$1 AND company_id=$2`, [/^[0-9a-f-]{36}$/i.test(row.memberRole.slice(2)) ? row.memberRole.slice(2) : null, row.id]);
           setCustomRole(row.memberRole, cr ? customRoleRow(cr) : { ar: "دور محذوف", perms: [] });
         }
+        req.auth.amountLimits = ["OWNER", "ADMIN"].includes(row.memberRole) ? null : row.memberLimits || null;
         req.auth.branchId = row.memberBranchId || null;
         req.auth.lockedBranchId = row.memberRestrict && row.memberBranchId && !["OWNER", "ADMIN"].includes(row.memberRole) ? row.memberBranchId : null;
         if (req.auth.lockedBranchId) await applyBranchScope(req, row.id, req.auth.lockedBranchId);

@@ -1,3 +1,4 @@
+import { printKitchenTicket } from "../shared/desktopPrint";
 import { CUR, CFG } from "../shared/country";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -197,7 +198,13 @@ export function PosPage() {
   const openOrder = (o: any) => { const c = cartOf(o); setOrder(o); setCart(c); setSavedSig(sigOf(c)); setPartner(null); setTicketDisc(0); setSplitting(false); };
   const saveOrder = async (c = cart) => { if (!order || splitting) return order; const o = await api(`/pos/orders/${order.id}`, { method: "PUT", body: { lines: orderLines(c), partnerId: partner?.id || null } }); setSavedSig(sigOf(c)); setOrder(o); return o; };
   const leaveOrder = () => run(async () => { if (!splitting) await saveOrder(); setOrder(null); setCart([]); setPartner(null); setSplitting(false); restF.reload(); });
-  const sendKitchen = () => run(async () => { const r = await api(`/pos/orders/${order.id}/send`, { body: { lines: orderLines(cart) } }); setOrder(r.order); setSavedSig(sigOf(cart)); if (r.ticket) setTicket(r.ticket); else toast("لا جديد لإرساله للمطبخ", "info"); });
+  const sendKitchen = () => run(async () => { const r = await api(`/pos/orders/${order.id}/send`, { body: { lines: orderLines(cart) } }); setOrder(r.order); setSavedSig(sigOf(cart)); if (!r.ticket) { toast("لا جديد لإرساله للمطبخ", "info"); return; }
+    // 3.63.0: on a device set up for it, each station's part prints on its own printer without a dialog
+    const pr = await printKitchenTicket(r.ticket);
+    if (!pr.handled) { setTicket(r.ticket); return; }
+    if (pr.printed.length) toast(`طُبعت تذاكر المطبخ: ${pr.printed.map((x) => `${x.station} ← ${x.printer}`).join("، ")}`, "ok");
+    if (pr.failed.length) { toast(`لم تُطبع: ${pr.failed.map((x) => `${x.station} (${x.error})`).join("، ")}`, "err"); setTicket(r.ticket); }
+  });
   const endSplit = () => run(async () => { openOrder(await api(`/pos/orders/${order.id}`)); });
   // the open order follows the cart (a moment after the last change), so another device sees the table as it is
   useEffect(() => {

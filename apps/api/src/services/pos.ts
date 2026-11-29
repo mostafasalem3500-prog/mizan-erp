@@ -100,11 +100,14 @@ export async function posSale(t: Db, company: any, user: { id: string; name: str
     const extra = (redeem.value / pre) * 100;
     lines = lines.map((l) => ({ ...l, discountPct: combinePct(l.discountPct, extra) }));
   }
+  const posRep = await t.maybe(`SELECT id FROM sales_reps WHERE company_id=$1 AND user_id=$2 AND is_active`, [company.id, user.id]);
   const draft = await saveDraft(t, company, user.name, {
     direction: "SALE", kind: "INVOICE", channel: "POS", date: saleDate, partnerId: partner.id, warehouseId: session.warehouseId,
     invoiceType: partner.vatNumber ? "STANDARD" : "SIMPLIFIED", notes: [s.notes, serviceNote].filter(Boolean).join(" — ") || null, lines, isDemo: !!s.isDemo,
     pricesIncludeVat: !!company.pricesIncludeVat,
-  });
+    // 3.63.0: a cashier who is also a sales representative sells in his own name; otherwise the customer's representative
+    ...(posRep ? { salesRepId: posRep.id } : {}),
+  } as any);
   const inv = await t.one(`SELECT total FROM invoices WHERE id=$1`, [draft.id]);
   const total = Number(inv.total);
   const fixed = (s.tenders || []).filter((x) => x.amount !== null && x.amount !== undefined).reduce((a, x) => a + num(x.amount), 0);

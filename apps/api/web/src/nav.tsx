@@ -8,7 +8,7 @@ import { Link, useLocation } from "react-router-dom";
 import { CFG } from "./shared/country";
 import { useFavs } from "./pages/Learn";
 
-export type NavItem = { to: string; label: string; perm: string; sa?: boolean; eg?: boolean; company?: boolean; action?: boolean };
+export type NavItem = { to: string; label: string; perm: string; sa?: boolean; eg?: boolean; company?: boolean; action?: boolean; /** only for a user who is a sales representative */ rep?: boolean };
 export type NavGroup = { key: string; ic: string; label: string; to?: string; perm?: string; items?: NavItem[] };
 /** 3.54.0: the activity-specific sections sit in their own menu tab, so the accounting menu stays short. */
 export const SECTOR_KEYS = ["sectors", "resto", "mfg", "rent", "subs", "estore"];
@@ -72,6 +72,7 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/reports-center?m=subs", label: "تقارير الاشتراكات التفصيلية", perm: "reports.read", company: true },
   ] },
   { key: "tasks", ic: "☑", label: "المهام والمتابعات", to: "/tasks", perm: "dashboard.read" },
+  { key: "approvals", ic: "✅", label: "طلبات الاعتماد", to: "/approvals", perm: "dashboard.read" },
   { key: "sales", ic: "🧾", label: "المبيعات", items: [
     { to: "/sales/invoices?new=INVOICE", label: "فاتورة مبيعات جديدة", perm: "sales.write", action: true },
     { to: "/customers?new=1", label: "عميل جديد", perm: "partners.write", action: true },
@@ -81,6 +82,9 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/customers", label: "العملاء", perm: "partners.read" },
     { to: "/receipts", label: "سندات القبض", perm: "payments.read" },
     { to: "/collections", label: "التحصيل والمتابعة", perm: "sales.read" },
+    { to: "/my-commission", label: "حسابي كمندوب وعمولتي", perm: "sales.read", rep: true },
+    { to: "/sales-reps", label: "المندوبون", perm: "sales.read", company: true },
+    { to: "/commissions", label: "عمولات المندوبين وتسويتها", perm: "reports.read", company: true },
     { to: "/price-lists", label: "قوائم الأسعار", perm: "products.read" },
     { to: "/promotions", label: "العروض والخصومات", perm: "sales.read" },
     { to: "/loyalty", label: "نقاط الولاء", perm: "sales.read" },
@@ -213,7 +217,7 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/reports/statements", label: "كشوف الحسابات", perm: "reports.read" },
     { to: "/reports/aging", label: "أعمار الديون", perm: "reports.read" },
     { to: "/reports/sales", label: "تحليل المبيعات", perm: "reports.read" },
-    { to: "/reports/salespersons", label: "المندوبون", perm: "reports.read", company: true },
+    { to: "/reports/salespersons", label: "المبيعات حسب المندوب / الكاشير", perm: "reports.read", company: true },
     { to: "/reports/branches", label: "مقارنة الفروع", perm: "reports.read" },
     { to: "/reports/budget", label: "الموازنة مقابل الفعلي", perm: "reports.read", company: true },
     { to: "/analysis", label: "التحليل المالي والمؤشرات", perm: "reports.read", company: true },
@@ -271,7 +275,7 @@ function score(to: string, pathname: string, search: string) {
 
 /** Visible tree for this user, and the entry that matches the current page. */
 /** 3.61.0: screens the member's role hides (menu entries by address, whole groups as `g:key`). Set by the shell on every render. */
-export const navAccess: { hidden: string[] } = { hidden: [] };
+export const navAccess: { hidden: string[]; rep?: boolean } = { hidden: [] };
 /** Whether an open address is one of the hidden screens: the same path, and the entry's own query when it has one. */
 export function screenHidden(pathname: string, search = "") {
   if (!navAccess.hidden.length) return false;
@@ -289,7 +293,7 @@ export function useNav(can: (p: string) => boolean, lockedBranch: boolean) {
     if (hid.includes("g:" + g.key)) return null;
     // the operations board is the whole establishment's: not for a member limited to one branch
     if (g.to) return can(g.perm!) && !hid.includes(g.to) && !(lockedBranch && g.key === "ops") ? g : null;
-    const items = g.items!.filter((i) => !hid.includes(i.to) && !(i.sa && CFG.country !== "SA") && !(i.eg && CFG.country !== "EG") && can(i.perm) && !(lockedBranch && i.company));
+    const items = g.items!.filter((i) => !hid.includes(i.to) && !(i.rep && !navAccess.rep) && !(i.sa && CFG.country !== "SA") && !(i.eg && CFG.country !== "EG") && can(i.perm) && !(lockedBranch && i.company));
     return items.some((i) => !i.action) ? { ...g, items } : null;
   }).filter(Boolean) as NavGroup[];
   const active = (() => {

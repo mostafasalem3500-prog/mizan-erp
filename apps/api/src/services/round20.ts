@@ -78,6 +78,11 @@ export async function partnerSettings(t: Db, companyId: string, id: string, b: a
   const upd: any = {};
   if (b.isActive !== undefined) upd.isActive = !!b.isActive;
   if (b.salesperson !== undefined) upd.salesperson = String(b.salesperson || "").trim() || null;
+  // 3.63.0: the customer's representative is a record; the name is kept beside it for the older reports
+  if (b.salesRepId !== undefined) {
+    const rep = b.salesRepId ? await t.one(`SELECT id, name FROM sales_reps WHERE id=$1 AND company_id=$2`, [/^[0-9a-f-]{36}$/i.test(String(b.salesRepId)) ? b.salesRepId : null, companyId], "المندوب غير موجود") : null;
+    upd.salesRepId = rep?.id || null; upd.salesperson = rep?.name || null;
+  }
   if (b.paymentTerms !== undefined) upd.paymentTerms = Math.max(0, Math.min(3650, Math.round(num(b.paymentTerms))));
   if (b.creditLimit !== undefined) upd.creditLimit = Math.max(0, r2(num(b.creditLimit)));
   if (!Object.keys(upd).length) throw bad("لا توجد تغييرات");
@@ -92,7 +97,7 @@ export async function copyInvoice(t: Db, company: any, user: string, id: string,
     direction: src.direction, kind, date: today(), partnerId: b.partnerId || src.partnerId, warehouseId: src.warehouseId, branchId: src.branchId,
     invoiceType: src.invoiceType, originId: null, notes: src.notes ? `${src.notes} (نسخة من ${src.number})` : `نسخة من ${src.number}`, currency: src.currency, exchangeRate: Number(src.exchangeRate), priceListId: src.priceListId,
     lines: src.lines.map((l: any) => ({ productId: l.productId, accountId: l.accountId, description: l.description, qty: l.qty, unitPrice: l.fcUnitPrice ?? l.unitPrice, discountPct: l.discountPct, taxCode: l.taxCode, uomId: l.uomId || null })),
-    pricesIncludeVat: false, salesperson: src.salesperson,
+    pricesIncludeVat: false, salesperson: src.salesperson, ...(src.salesRepId && !b.partnerId ? { salesRepId: src.salesRepId } : {}),
   } as any);
   return draft;
 }

@@ -1,3 +1,5 @@
+import { gate, settleByPost } from "../services/round363";
+import { commissionGuardOnReverse } from "../services/salesreps";
 import { runZatcaSelfTest } from "../zatca/selftest";
 import { IS_EG } from "../lib/country";
 import { autoSubmit } from "../eta/eta";
@@ -80,7 +82,10 @@ ops.get("/invoices/:id", perm("sales.read"), h(async (req) => {
   return doc;
 }));
 
-ops.post("/invoices", dyn(true), h(async (req) => { const d = await tx((t) => inv.saveDraft(t, req.company, actor(req), req.body)); await audit(req, "CREATE", "invoice", d.id, { kind: d.kind, number: d.number }); return inv.getInvoice(db, cid(req), d.id); }));
+ops.post("/invoices", dyn(true), h(async (req) => {
+  // 3.63.0: a user who is a sales representative issues sales documents in his own name unless another is chosen
+  if (req.body?.direction === "SALE" && req.body.salesRepId === undefined && !req.body.originId) { const mine = await db.maybe(`SELECT id FROM sales_reps WHERE company_id=$1 AND user_id=$2 AND is_active`, [cid(req), req.auth.userId]); if (mine) req.body.salesRepId = mine.id; }
+  const d = await tx((t) => inv.saveDraft(t, req.company, actor(req), req.body)); await audit(req, "CREATE", "invoice", d.id, { kind: d.kind, number: d.number }); return inv.getInvoice(db, cid(req), d.id); }));
 ops.put("/invoices/:id", dyn(true), h(async (req) => { await tx((t) => inv.saveDraft(t, req.company, actor(req), req.body, p(req).id)); return inv.getInvoice(db, cid(req), p(req).id); }));
 /** The entry a document would create, without creating it: `make` runs inside a transaction that is always rolled back. */
 class Preview extends Error { constructor(public data: any) { super("preview"); } }
@@ -112,16 +117,27 @@ ops.post("/quick-entry", perm("payments.write"), h(async (req) => {
   return e;
 }));
 
-ops.post("/invoices/:id/post", dyn(true), h(async (req) => {
-  const override = !!req.body?.overrideCreditLimit && (can(req.auth.role, "override.credit") || req.auth.superAdmin);
-  const doc = await tx((t) => inv.postInvoice(t, req.company, p(req).id, actor(req), { tenders: req.body?.tenders, overrideCreditLimit: override }));
+/** Posts a sales or purchase document with everything that follows it (audit, e-invoicing, webhooks). `as` names who entered it when someone else approves. */
+export async function runInvoicePost(req: any, id: string, body: any, as?: string) {
+  const override = !!body?.overrideCreditLimit && (can(req.auth.role, "override.credit") || req.auth.superAdmin);
+  const doc = await tx(async (t) => { const d = await inv.postInvoice(t, req.company, id, as || actor(req), { tenders: body?.tenders, overrideCreditLimit: override }); await settleByPost(t, req.auth, d.id); return d; });
   if (override) await audit(req, "CREDIT_LIMIT_OVERRIDE", "invoice", doc.id, { number: doc.number });
-  await audit(req, "POST", "invoice", doc.id, { number: doc.number, total: doc.total, isDemo: doc.isDemo });
+  await audit(req, "POST", "invoice", doc.id, { number: doc.number, total: doc.total, isDemo: doc.isDemo, ...(as ? { enteredBy: as } : {}) });
   if (doc.direction === "SALE" && doc.zatcaStatus === "PENDING") submitInvoice(req.company, doc.id).catch(() => undefined);
   if (IS_EG && doc.direction === "SALE") await autoSubmit(req.company, doc.id);
   const full = await inv.getInvoice(db, cid(req), doc.id);
   if (!full.isDemo) emit(cid(req), "invoice.posted", invoiceDto(full));
   return full;
+}
+const DOC_AR: Record<string, string> = { INVOICE: "فاتورة", CREDIT_NOTE: "إشعار دائن", DEBIT_NOTE: "إشعار مدين" };
+ops.post("/invoices/:id/post", dyn(true), h(async (req) => {
+  // 3.63.0: above the member's limit the document waits for approval instead of posting
+  const d = await db.maybe(`SELECT id, number, kind, direction, status, partner_name, total*COALESCE(exchange_rate,1) amount FROM invoices WHERE id=$1 AND company_id=$2`, [/^[0-9a-f-]{36}$/i.test(p(req).id) ? p(req).id : null, cid(req)]);
+  if (d && d.status === "DRAFT" && DOC_AR[d.kind]) {
+    const g = await tx((t) => gate(t, req, d.direction === "SALE" ? "SALE" : "PURCHASE", Number(d.amount), `${DOC_AR[d.kind]} ${d.direction === "SALE" ? "مبيعات" : "مشتريات"} ${d.number} — ${d.partnerName || ""}`, { entityId: d.id, payload: req.body }));
+    if (g) return g;
+  }
+  return runInvoicePost(req, p(req).id, req.body);
 }));
 ops.post("/invoices/:id/convert", dyn(true), h(async (req) => tx((t) => inv.convert(t, req.company, p(req).id, actor(req), req.body.kind || "INVOICE"))));
 ops.post("/invoices/:id/credit-note", dyn(true), h(async (req) => {
@@ -166,7 +182,15 @@ ops.get("/payments", perm("payments.read"), h(async (req) => {
   return db.rows(`SELECT p.*, pr.name AS partner_name, a.name_ar AS account_name FROM payments p JOIN partners pr ON pr.id=p.partner_id JOIN accounts a ON a.id=p.account_id WHERE ${where.join(" AND ")} ORDER BY p.date DESC, p.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
 }));
 ops.get("/payments/open-invoices/:partnerId", perm("payments.read"), h(async (req) => db.rows(`SELECT id, number, kind, date, due_date, total, amount_paid, total-amount_paid due, currency, exchange_rate, fc_total, fc_paid, COALESCE(fc_total,0)-fc_paid fc_due FROM invoices WHERE company_id=$1 AND partner_id=$2 AND direction=$3 AND status='POSTED' AND kind IN ('INVOICE','DEBIT_NOTE') AND total-amount_paid>0.001 ORDER BY date`, [cid(req), p(req).partnerId, req.query.direction === "OUT" ? "PURCHASE" : "SALE"])));
-ops.post("/payments", perm("payments.write"), h(async (req) => { const p = await tx((t) => createPayment(t, cid(req), actor(req), req.body)); await audit(req, "CREATE", "payment", p.id, { number: p.number, amount: p.amount }); emit(cid(req), "payment.created", { id: p.id, number: p.number, direction: p.direction, partnerId: p.partnerId, amount: Number(p.amount), currency: p.currency, date: p.date }); return p; }));
+export async function runPayment(req: any, body: any, as?: string) { const p = await tx((t) => createPayment(t, cid(req), as || actor(req), body)); await audit(req, "CREATE", "payment", p.id, { number: p.number, amount: p.amount }); emit(cid(req), "payment.created", { id: p.id, number: p.number, direction: p.direction, partnerId: p.partnerId, amount: Number(p.amount), currency: p.currency, date: p.date }); return p; }
+ops.post("/payments", perm("payments.write"), h(async (req) => {
+  if (req.body?.direction === "OUT") {
+    const pt = await db.maybe(`SELECT name FROM partners WHERE id=$1 AND company_id=$2`, [/^[0-9a-f-]{36}$/i.test(String(req.body.partnerId)) ? req.body.partnerId : null, cid(req)]);
+    const g = await tx((t) => gate(t, req, "PAYMENT", Number(req.body.amount) || 0, `سند صرف — ${pt?.name || ""}`, { payload: req.body }));
+    if (g) return g;
+  }
+  return runPayment(req, req.body);
+}));
 ops.post("/payments/:id/cancel", perm("payments.write"), h(async (req) => { const r = await tx((t) => cancelPayment(t, cid(req), actor(req), p(req).id, req.body?.date)); await audit(req, "CANCEL", "payment", p(req).id); return r; }));
 
 // ─── expenses ──────────────────────────────────────────────────────────────
@@ -187,14 +211,19 @@ ops.get("/expenses", perm("expenses.read"), h(async (req) => {
       (SELECT string_agg(c2.name || ' ' || (x->>'amount'), '، ') FROM jsonb_array_elements(COALESCE(e.allocations,'[]'::jsonb)) x JOIN cost_centers c2 ON c2.id = (x->>'costCenterId')::uuid) AS allocation_text
     FROM expenses e JOIN accounts a ON a.id=e.account_id LEFT JOIN accounts pa ON pa.id=e.pay_account_id LEFT JOIN partners p ON p.id=e.partner_id LEFT JOIN cost_centers cc ON cc.id=e.cost_center_id WHERE ${where.join(" AND ")} ORDER BY e.date DESC, e.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
 }));
-ops.post("/expenses", perm("expenses.write"), h(async (req) => { const e = await tx((t) => createExpense(t, cid(req), actor(req), req.body)); await audit(req, "CREATE", "expense", e.id, { number: e.number, total: e.total }); return e; }));
+export async function runExpense(req: any, body: any, as?: string) { const e = await tx((t) => createExpense(t, cid(req), as || actor(req), body)); await audit(req, "CREATE", "expense", e.id, { number: e.number, total: e.total, ...(as ? { enteredBy: as } : {}) }); return e; }
+ops.post("/expenses", perm("expenses.write"), h(async (req) => {
+  const g = await tx((t) => gate(t, req, "EXPENSE", Number(req.body?.amount) || 0, `مصروف — ${String(req.body?.description || "").slice(0, 80)}`, { payload: req.body }));
+  if (g) return g;
+  return runExpense(req, req.body);
+}));
 ops.post("/expenses/:id/cancel", perm("expenses.write"), h(async (req) => tx((t) => cancelExpense(t, cid(req), actor(req), p(req).id))));
 
 // ─── journals ──────────────────────────────────────────────────────────────
 ops.get("/journals", perm("accounting.read"), h(async (req) => rep.journalBook(db, cid(req), req.query)));
 ops.get("/journals/:id", perm("accounting.read"), h(async (req) => { const e = await db.one(`SELECT * FROM journal_entries WHERE id=$1 AND company_id=$2`, [p(req).id, cid(req)]); e.lines = await db.rows(`SELECT l.*, a.code, a.name_ar, p.name AS partner_name FROM journal_lines l JOIN accounts a ON a.id=l.account_id LEFT JOIN partners p ON p.id=l.partner_id WHERE l.entry_id=$1 ORDER BY l.sort`, [e.id]); return e; }));
 ops.post("/journals", perm("accounting.write"), h(async (req) => { const e = await tx((t) => misc.manualJournal(t, cid(req), actor(req), req.body)); await audit(req, "CREATE", "journal", e?.id || null, { number: e?.number }); return e; }));
-ops.post("/journals/:id/reverse", perm("accounting.write"), h(async (req) => { const e = await tx(async (t) => { await setoffGuardOnReverse(t, cid(req), p(req).id); await mfgGuardOnReverse(t, cid(req), p(req).id); await rentalGuardOnReverse(t, cid(req), p(req).id); await subGuardOnReverse(t, cid(req), p(req).id); await unpostOnReverse(t, cid(req), p(req).id); await leaseUnpostOnReverse(t, cid(req), p(req).id); return reverse(t, cid(req), p(req).id, req.body?.date || today(), req.body?.memo, actor(req)); }); await audit(req, "REVERSE", "journal", p(req).id, { by: e?.number }); return e; }));
+ops.post("/journals/:id/reverse", perm("accounting.write"), h(async (req) => { const e = await tx(async (t) => { await setoffGuardOnReverse(t, cid(req), p(req).id); await commissionGuardOnReverse(t, cid(req), p(req).id); await mfgGuardOnReverse(t, cid(req), p(req).id); await rentalGuardOnReverse(t, cid(req), p(req).id); await subGuardOnReverse(t, cid(req), p(req).id); await unpostOnReverse(t, cid(req), p(req).id); await leaseUnpostOnReverse(t, cid(req), p(req).id); return reverse(t, cid(req), p(req).id, req.body?.date || today(), req.body?.memo, actor(req)); }); await audit(req, "REVERSE", "journal", p(req).id, { by: e?.number }); return e; }));
 ops.post("/journals/opening", perm("accounting.write"), h(async (req) => tx((t) => misc.openingBalances(t, cid(req), actor(req), req.body.date, req.body.lines || []))));
 
 // ─── inventory ─────────────────────────────────────────────────────────────

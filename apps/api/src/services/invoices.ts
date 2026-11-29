@@ -200,6 +200,18 @@ export async function saveDraft(t: Db, company: any, user: string, input: Invoic
     isDemo: !!input.isDemo,
     salesperson: (input as any).salesperson || partner.salesperson || null,
   };
+  // 3.63.0: the representative — chosen on the document, else the origin document's, else the customer's
+  if (input.direction === "SALE") {
+    const given = (input as any).salesRepId;
+    let repId: string | null = null;
+    if (given !== undefined) repId = given && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(given)) ? String(given) : null;
+    else if (input.originId) repId = (await t.maybe(`SELECT sales_rep_id FROM invoices WHERE id=$1 AND company_id=$2`, [input.originId, companyId]))?.salesRepId || null;
+    else repId = partner.salesRepId || null;
+    const rep = repId ? await t.maybe(`SELECT id, name FROM sales_reps WHERE id=$1 AND company_id=$2`, [repId, companyId]) : null;
+    if (repId && given !== undefined && !rep) throw bad("المندوب غير موجود");
+    doc.salesRepId = rep?.id || null;
+    if (rep) doc.salesperson = rep.name; else if (given !== undefined) doc.salesperson = null;
+  }
   // branch: chosen on the document → the warehouse's branch → request/user/main branch
   doc.branchId = input.branchId ? await resolveBranch(t, companyId, input.branchId) : await warehouseBranch(t, companyId, doc.warehouseId);
   let inv: any;
@@ -490,7 +502,7 @@ export async function convert(t: Db, company: any, id: string, user: string, toK
   if (src.status === "CONVERTED") throw conflict("تم تحويل هذا المستند مسبقاً");
   const draft = await saveDraft(t, company, user, {
     direction: src.direction, kind: toKind, date: today(), partnerId: src.partnerId, warehouseId: src.warehouseId, branchId: src.branchId,
-    invoiceType: src.invoiceType, originId: null, notes: src.notes, isDemo: src.isDemo, currency: src.currency, exchangeRate: Number(src.exchangeRate), priceListId: src.priceListId, costCenterId: src.costCenterId || null,
+    invoiceType: src.invoiceType, originId: null, notes: src.notes, isDemo: src.isDemo, ...(src.salesRepId ? { salesRepId: src.salesRepId } : {}), currency: src.currency, exchangeRate: Number(src.exchangeRate), priceListId: src.priceListId, costCenterId: src.costCenterId || null,
     lines: src.lines.map((l: any) => ({ productId: l.productId, accountId: l.accountId, description: l.description, qty: l.qty, unitPrice: l.fcUnitPrice ?? l.unitPrice, discountPct: l.discountPct, taxCode: l.taxCode, uomId: l.uomId || null })),
     pricesIncludeVat: false,
   });
