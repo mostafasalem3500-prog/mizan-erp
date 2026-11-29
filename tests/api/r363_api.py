@@ -143,6 +143,8 @@ ok(pd['status']=='PAID' and near(bal('COMMISSION_PAYABLE'),0) and near(bal('BANK
 refused(409,lambda: c(f"/commissions/{run['id']}/pay",{'accountId':acc['BANK']['id']}),'it is paid once')
 ok(c(f"/commissions/{run['id']}/cancel",{})['ok'] and near(bal('SALES_COMMISSION'),0) and near(bal('COMMISSION_PAYABLE'),0) and near(bal('BANK'),bank0),'cancelling reverses the payment and the settlement')
 run2=c(f"/sales-reps/{rb['id']}/settle",{'from':d,'to':d,'pct':20}); ok(near(run2['amount'],120) and run2['pct']==20,'a settlement can take another rate for the period')
+rr=c(f'/reports/run/sales.reps?from={d}&to={d}'); R1={x['rep']:x for x in rr['rows']}
+ok(near(R1['أحمد المندوب']['net'],1000) and near(R1['أحمد المندوب']['commission'],50) and R1['أحمد المندوب']['invoices']==2 and 'بلا مندوب' in R1,'the report centre: sales and commission by representative, with the sales no one carries')
 # housekeeping
 ok(c(f"/sales-reps/{ra['id']}",{'name':'أحمد سالم','commissionPct':5,'basis':'SALES','userId':v['userId']},m='PUT')['name']=='أحمد سالم' and c(f"/invoices/{i3['id']}")['salesperson']=='أحمد سالم','renaming a representative renames him on his documents')
 rc=c('/sales-reps',{'name':'بلا حركة'}); ok(c(f"/sales-reps/{rc['id']}",None,'DELETE').get('deleted') and c(f"/sales-reps/{rb['id']}",None,'DELETE').get('stopped'),'one with no documents is deleted; one with history is stopped')

@@ -1,3 +1,5 @@
+import { chargeOnTerminal, deviceTerminal, setDeviceTerminal } from "../shared/terminal";
+import { tr } from "../i18n";
 import { printKitchenTicket } from "../shared/desktopPrint";
 import { CUR, CFG } from "../shared/country";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -383,10 +385,30 @@ function PayModal({ total: gross, partner, loyalty, online, onClose, onPay }: { 
   const short = method === "MIXED" && card !== "" ? Math.max(0, total - cashN - cardN) : 0;
   // «remainder» tenders (amount null) let the server settle the exact total, so a rounding cent never blocks the sale
   const [ref, setRef] = useState("");
-  const cardRef = ref.trim() ? { ref: ref.trim() } : {};
-  const submit = () => {
-    if (!ptsOk) return;
+  // 3.64.0: the card part goes to this till's linked terminal, when one is chosen for the device
+  const terms = useFetch<any>(online ? "/pos/terminals" : null);
+  const [termId, setTermId] = useState<string>(deviceTerminal());
+  const term = (terms.data?.terminals || []).find((x: any) => x.id === termId && x.isActive && x.driver !== "MANUAL") || null;
+  const [tp, setTp] = useState<any>(null);          // the finished payment on the terminal
+  const [waiting, setWaiting] = useState(false);
+  const cardAmount = method === "CARD" ? total : method === "MIXED" && cashN < total ? Math.round((total - cashN) * 100) / 100 : 0;
+  const paidOnTerminal = tp?.status === "APPROVED" && Math.abs(tp.amount - cardAmount) < 0.05;
+  const cardRef = paidOnTerminal ? { ref: tp.rrn || tp.authCode || tp.reference, terminalPaymentId: tp.id } : ref.trim() ? { ref: ref.trim() } : {};
+  const submit = async () => {
+    if (!ptsOk || waiting) return;
     const r = pts > 0 ? pts : undefined;
+    if (term && cardAmount > 0 && !paidOnTerminal) {
+      if (tp?.status === "APPROVED" && !window.confirm(tr("سبقت موافقة الجهاز على مبلغ مختلف. إرسال المبلغ الجديد للجهاز؟ (أرجِع المبلغ السابق من الجهاز)"))) return;
+      setWaiting(true); setTp(null);
+      let pay: any;
+      try { pay = await chargeOnTerminal(term.id, cardAmount); } catch (e: any) { pay = { status: "ERROR", message: e?.message || "تعذّر الاتصال" }; }
+      setWaiting(false); setTp(pay);
+      if (pay.status !== "APPROVED") return;
+      const paid = { ref: pay.rrn || pay.authCode || pay.reference, terminalPaymentId: pay.id };
+      if (method === "CARD") onPay([{ method: "CARD", amount: null, ...paid }], r);
+      else onPay([{ method: "CASH", amount: cashN }, { method: "CARD", amount: null, ...paid }], r);
+      return;
+    }
     if (method === "CASH") onPay([{ method: "CASH", amount: cashN > total ? cashN : null }], r);
     else if (method === "CARD") onPay([{ method: "CARD", amount: null, ...cardRef }], r);
     else if (method === "MIXED") { if (short > 0) return; onPay(cashN >= total ? [{ method: "CASH", amount: cashN }] : [{ method: "CASH", amount: cashN }, { method: "CARD", amount: null, ...cardRef }], r); }
@@ -395,7 +417,7 @@ function PayModal({ total: gross, partner, loyalty, online, onClose, onPay }: { 
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Enter" && !(e.target as HTMLElement)?.dataset?.pts) { e.preventDefault(); submit(); } }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); });
   const quick = [total, Math.ceil(total / 10) * 10, Math.ceil(total / 50) * 50, Math.ceil(total / 100) * 100].filter((v, i, a) => a.indexOf(v) === i);
   return (
-    <Modal narrow title={<>الدفع — <span className="num">{money(total)}</span> {CUR()}</>} onClose={onClose} footer={<><button className="btn" onClick={onClose}>إلغاء</button><button className="btn primary lg" disabled={(method === "MIXED" && short > 0) || (method === "CREDIT" && !partner) || !ptsOk} onClick={submit}>تأكيد الدفع (Enter)</button></>}>
+    <Modal narrow title={<>الدفع — <span className="num">{money(total)}</span> {CUR()}</>} onClose={() => { if (waiting) return; if (tp?.status === "APPROVED" && !window.confirm(tr("وافق الجهاز على العملية ولم تُسجَّل الفاتورة بعد. إغلاق نافذة الدفع؟"))) return; onClose(); }} footer={<><button className="btn" disabled={waiting} onClick={() => { if (tp?.status === "APPROVED" && !window.confirm(tr("وافق الجهاز على العملية ولم تُسجَّل الفاتورة بعد. إغلاق نافذة الدفع؟"))) return; onClose(); }}>إلغاء</button><button className="btn primary lg" data-pay-confirm disabled={waiting || (method === "MIXED" && short > 0) || (method === "CREDIT" && !partner) || !ptsOk} onClick={submit}>{waiting ? "بانتظار الجهاز…" : term && cardAmount > 0 && !paidOnTerminal ? "إرسال للجهاز والدفع (Enter)" : "تأكيد الدفع (Enter)"}</button></>}>
       <div className="pay">
         {member && lp && <div className="alert info small" style={{ margin: 0 }}>
           ⭐ رصيد <b>{partner.name}</b>: <b className="num">{lp.balance}</b> نقطة (<Money v={lp.value} />){lp.balance >= loyalty.minRedeem ? <div className="row" style={{ gap: 6, marginTop: 6 }}>
@@ -412,7 +434,14 @@ function PayModal({ total: gross, partner, loyalty, online, onClose, onPay }: { 
         {method === "CASH" && <div className="row" style={{ gap: 6 }}>{quick.map((v) => <button key={v} className="btn sm" onClick={() => setCash(String(v))}>{money(v)}</button>)}</div>}
         {method === "MIXED" && <Field label="مبلغ الشبكة / البطاقة"><NumInput value={card} onChange={(e) => setCard(e.target.value)} placeholder={money(Math.max(0, total - cashN))} style={{ fontSize: 22, textAlign: "center" }} /></Field>}
         {method === "CARD" && <div className="alert info">سيُسجل المبلغ كاملاً على حساب تسوية مدى/البطاقات.</div>}
-        {(method === "CARD" || method === "MIXED") && <Field label="رقم العملية على جهاز الشبكة (اختياري)" hint="رقم الموافقة أو المرجع من إيصال الجهاز — تُطابَق به العملية مع كشف البنك"><Input data-pts="1" data-card-ref value={ref} onChange={(e) => setRef(e.target.value)} dir="ltr" maxLength={40} /></Field>}
+        {(method === "CARD" || method === "MIXED") && (terms.data?.terminals || []).some((x: any) => x.isActive && x.driver !== "MANUAL") && <Field label="جهاز الشبكة لهذه النقطة"><Select data-pay-terminal disabled={waiting} value={term ? term.id : ""} onChange={(e) => { setTermId(e.target.value); setDeviceTerminal(e.target.value); setTp(null); }}><option value="">يدوي — أكتب رقم العملية</option>{terms.data.terminals.filter((x: any) => x.isActive && x.driver !== "MANUAL").map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></Field>}
+        {term && cardAmount > 0 && <div data-pay-terminal-state={waiting ? "WAITING" : tp?.status || "IDLE"} className={"alert " + (waiting ? "info" : tp?.status === "APPROVED" ? "ok" : tp ? "err" : "info")}>
+          {waiting ? <><span className="spinner" /> أُرسل <b className="num">{money(cardAmount)}</b> {CUR()} إلى «{term.name}» — أكمل الدفع على الجهاز…</>
+            : tp?.status === "APPROVED" ? <>✓ وافق الجهاز{tp.cardScheme ? ` (${tp.cardScheme})` : ""} — مرجع العملية <b dir="ltr">{tp.rrn || tp.authCode || tp.reference}</b></>
+            : tp ? <>✕ {tp.status === "DECLINED" ? "رُفضت العملية" : "لم تتم العملية"}: {tp.message || ""} — أعد المحاولة، أو اختر «يدوي» أو طريقة دفع أخرى.</>
+            : <>عند التأكيد يُرسل <b className="num">{money(cardAmount)}</b> {CUR()} إلى «{term.name}» وتُسجَّل الفاتورة بعد موافقته.</>}
+        </div>}
+        {(method === "CARD" || method === "MIXED") && !term && <Field label="رقم العملية على جهاز الشبكة (اختياري)" hint="رقم الموافقة أو المرجع من إيصال الجهاز — تُطابَق به العملية مع كشف البنك"><Input data-pts="1" data-card-ref value={ref} onChange={(e) => setRef(e.target.value)} dir="ltr" maxLength={40} /></Field>}
         {method === "CREDIT" && (partner ? <div className="alert warn">سيُسجل المبلغ على حساب العميل <b>{partner.name}</b> (آجل) ويُسدد لاحقاً بسند قبض.</div> : <div className="alert err">البيع الآجل يتطلب اختيار عميل مسجل أولاً.</div>)}
         {change > 0 && <div className="alert ok" style={{ fontSize: 18, textAlign: "center" }}>الباقي للعميل: <b className="num">{money(change)}</b></div>}
         {short > 0 && <div className="alert err">المتبقي غير المدفوع: <b className="num">{money(short)}</b></div>}
