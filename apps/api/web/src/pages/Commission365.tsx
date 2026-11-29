@@ -68,7 +68,7 @@ function PlanEditor({ plan, meta, onClose }: { plan: any; meta: any; onClose: (s
   return (
     <Modal wide title={plan.id ? `خطة العمولة: ${plan.name}` : "خطة عمولة جديدة"} onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-plan-save disabled={busy || !String(f.name).trim()} onClick={() => run(async () => { if (plan.id) await api(`/commission-plans/${plan.id}`, { method: "PUT", body: body() }); else await api("/commission-plans", { body: body() }); onClose(true); }, "حُفظت الخطة")}>حفظ الخطة</button></>}>
       <div data-plan-editor>
-        <div className="grid">
+        <div className="grid c2">
           <Field label="اسم الخطة"><Input autoFocus data-plan-name value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           <Field label="وصف مختصر"><Input value={f.description || ""} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
           <Field label="حد الاستحقاق: % من الهدف" hint="لا عمولة إن لم يبلغ المندوب هذه النسبة من هدفه. اتركه فارغاً لإلغائه"><NumInput data-plan-gate value={f.gatePct ?? ""} onChange={(e) => setF({ ...f, gatePct: e.target.value })} /></Field>
@@ -76,7 +76,7 @@ function PlanEditor({ plan, meta, onClose }: { plan: any; meta: any; onClose: (s
         </div>
         <h4 className="mt">قواعد الاحتساب <span className="muted small">العمولة = مجموع القواعد. الشرائح تُقاس على مجموع الفترة التي تُسوّى (شهر في العادة)</span></h4>
         {f.rules.map((r: any, i: number) => <div key={i} className="card mt" data-rule={i} style={{ background: "transparent" }}><div className="card-b">
-          <div className="grid">
+          <div className="grid c2">
             <Field label="اسم القاعدة"><Input value={r.label} placeholder="مثال: عمولة الوحدات" onChange={(e) => setRule(i, { label: e.target.value })} /></Field>
             <Field label="ما يُقاس"><Select data-rule-measure value={r.measure} onChange={(e) => setRule(i, { measure: e.target.value })}>{meta.measures.map((m: any) => <option key={m.key} value={m.key}>{m.name}</option>)}</Select></Field>
             <Field label="طريقة الاحتساب"><Select data-rule-method value={r.method} onChange={(e) => setRule(i, { method: e.target.value })}>{meta.methods.map((m: any) => <option key={m.key} value={m.key}>{m.name}</option>)}</Select></Field>
@@ -97,7 +97,7 @@ function PlanEditor({ plan, meta, onClose }: { plan: any; meta: any; onClose: (s
         <button className="btn mt" data-rule-add onClick={() => setF({ ...f, rules: [...f.rules, blankRule()] })}>＋ قاعدة أخرى</button>
 
         <h4 className="mt">جرّب الخطة بأرقام <span className="muted small">لا يُحفظ شيء — غيّر الأرقام وشاهد العمولة</span></h4>
-        <div className="grid" data-plan-trial>{TRIAL.map(([k, l]) => <div key={k}><Field label={l}><NumInput data-trial={k} value={vals[k]} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} /></Field></div>)}</div>
+        <div className="grid c4" data-plan-trial>{TRIAL.map(([k, l]) => <div key={k}><Field label={l}><NumInput data-trial={k} value={vals[k]} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} /></Field></div>)}</div>
         {simErr ? <div className="alert warn small mt" data-sim-error>{simErr}</div> : sim ? <CalcCard calc={sim} /> : null}
       </div>
     </Modal>
@@ -162,7 +162,7 @@ export function FromEmployeesModal({ onClose }: { onClose: (done?: boolean) => v
   return (
     <Modal title="إضافة مندوبين من الموظفين" onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-emp-save disabled={busy || !sel.length} onClick={() => run(async () => { const r = await api("/sales-reps/from-employees", { body: { employeeIds: sel, planId: planId || null, targetMonthly: target } }); onClose(true); return r; }, "أُضيف المندوبون")}>إضافة {sel.length || ""}</button></>}>
       <div data-from-employees>
-        <div className="grid">
+        <div className="grid c2">
           <Field label="خطة العمولة"><Select data-emp-plan value={planId} onChange={(e) => setPlanId(e.target.value)}><option value="">— بلا خطة (نسبة بسيطة تُحدَّد لاحقاً) —</option>{(plans.data?.plans || []).filter((p: any) => p.isActive).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
           <Field label={`الهدف الشهري لكل منهم (${CUR()})`}><NumInput value={target} onChange={(e) => setTarget(e.target.value)} /></Field>
         </div>

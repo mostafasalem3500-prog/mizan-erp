@@ -197,7 +197,7 @@ l3=c(f"/hr/employees/{e1['id']}/letters",{'kind':'EXPERIENCE'}); ok('وما زا
 refused(400,lambda: c(f"/hr/employees/{e1['id']}/letters",{'kind':'X'}),'an unknown kind'); refused(400,lambda: c(f"/hr/employees/{e1['id']}/letters",{'kind':'SALARY','date':D(3)}),'a letter is not dated in the future')
 c(f"/employees/{e2['id']}",{**e2,'isActive':False},m='PUT')
 refused(400,lambda: c(f"/hr/employees/{e2['id']}/letters",{'kind':'SALARY'}),'one who has left gets no salary certificate'); refused(400,lambda: c(f"/hr/employees/{e2['id']}/letters",{'kind':'EXPERIENCE'}),'and his experience certificate needs the end date')
-ok('إلى '+d in c(f"/hr/employees/{e2['id']}/letters",{'kind':'EXPERIENCE','endDate':d})['data']['paragraphs'][0],'with it, the certificate states the period')
+ok('إلى \u2066'+d+'\u2069' in c(f"/hr/employees/{e2['id']}/letters",{'kind':'EXPERIENCE','endDate':d})['data']['paragraphs'][0],'with it, the certificate states the period')
 c(f"/employees/{e1['id']}",{**e1p,'basic':9000},m='PUT')
 ok(c(f"/hr/letters/{l1['id']}")['data']['salary']['total']==6750 and len(c('/hr/letters')['rows'])==4,'a letter keeps what it said when issued, whatever the pay becomes')
 pf=c(f"/hr/employees/{e1['id']}/profile"); ok(len(pf['letters'])==3 and pf['salesRep']['name']=='تصاعدي' and pf['salesRep']['planName']=='شرائح تصاعدية' and pf['salesRep']['commissions'][0]['status']=='PAYROLL','the employee file lists his letters and his commissions as a representative')

@@ -12,6 +12,8 @@ export const LETTER_KINDS: Record<string, string> = { SALARY: "تعريف بال
 const CUR_AR = BASE_CURRENCY === "EGP" ? "جنيهاً مصرياً" : "ريالاً سعودياً";
 const ID_AR: Record<string, string> = { NATIONAL_ID: "الهوية الوطنية", IQAMA: "الإقامة", PASSPORT: "جواز السفر", BORDER: "رقم الحدود" };
 const d10 = (v: any) => (v ? (v instanceof Date ? new Date(v.getTime() + 3 * 3600e3).toISOString().slice(0, 10) : String(v).slice(0, 10)) : null);
+/** A date inside Arabic prose keeps its own order (year-month-day) instead of being reordered by the surrounding text. */
+const ltr = (v: string) => `\u2066${v}\u2069`;
 const fmt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** What the letter says — built from the employee's file on the day of issue. */
@@ -27,11 +29,11 @@ function compose(kind: string, e: any, company: any, o: { addressedTo: string; d
   const paras: string[] = [];
   const salary = [{ label: "الراتب الأساسي", amount: basic }, { label: "بدل السكن", amount: housing }, { label: "بدل النقل", amount: transport }, { label: "بدلات أخرى", amount: other }].filter((x) => x.amount > 0);
   if (kind === "EXPERIENCE") {
-    paras.push(`تشهد ${company.nameAr} بأن ${who}${nat ? ` (${nat})` : ""}${idLine}، قد عمل لديها ${job}${dept} خلال الفترة من ${hire || "—"} ${o.endDate ? `إلى ${o.endDate}` : "وحتى تاريخه وما زال على رأس العمل"}.`);
+    paras.push(`تشهد ${company.nameAr} بأن ${who}${nat ? ` (${nat})` : ""}${idLine}، قد عمل لديها ${job}${dept} خلال الفترة من ${hire ? ltr(hire) : "—"} ${o.endDate ? `إلى ${ltr(o.endDate)}` : "وحتى تاريخه وما زال على رأس العمل"}.`);
     paras.push("وقد كان خلال فترة عمله مثالاً في أداء ما أُسند إليه من مهام، حسن السيرة والسلوك.");
     paras.push("وقد أُعطيت له هذه الشهادة بناءً على طلبه، دون أدنى مسؤولية على المنشأة تجاه الغير، متمنين له التوفيق.");
   } else {
-    paras.push(`تشهد ${company.nameAr} بأن ${who}${nat ? ` (${nat})` : ""}${idLine}، يعمل لديها ${job}${dept}${hire ? ` منذ تاريخ ${hire}` : ""} وما زال على رأس العمل حتى تاريخه.`);
+    paras.push(`تشهد ${company.nameAr} بأن ${who}${nat ? ` (${nat})` : ""}${idLine}، يعمل لديها ${job}${dept}${hire ? ` منذ تاريخ ${ltr(hire)}` : ""} وما زال على رأس العمل حتى تاريخه.`);
     if (kind === "SALARY" || o.showSalary) paras.push(`ويتقاضى راتباً شهرياً إجمالياً قدره (${fmt(total)}) ${CUR_AR}، تفصيله في الجدول أدناه.`);
     paras.push(`وقد أُعطي هذا الخطاب بناءً على طلبه لتقديمه إلى ${o.addressedTo || "من يهمه الأمر"}، دون أدنى مسؤولية على المنشأة تجاه الغير.`);
   }

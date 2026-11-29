@@ -155,7 +155,7 @@ export function LetterPage() {
       <div className="row no-print mb" style={{ gap: 8 }}><Link className="btn sm" to={`/hr/employees/${l.employeeId}`}>→ ملف الموظف</Link><PrintBtn pdfName={`${l.kindName} - ${l.employeeName}`} />{can("hr.write") && <button className="btn sm ghost" data-letter-del disabled={busy} onClick={() => confirmDlg(`حذف الخطاب ${l.number} من السجل؟`) && run(async () => { await api(`/hr/letters/${l.id}`, { method: "DELETE" }); nav(`/hr/employees/${l.employeeId}`); })}>حذف</button>}</div>
       <div className="print-doc" data-letter={l.number} style={{ minHeight: 900, fontSize: 15, lineHeight: 2 }}>
         <div className="head"><div><h2 style={{ margin: 0 }}>{c.nameAr}</h2>{c.nameEn && <div className="small" dir="ltr">{c.nameEn}</div>}<div className="small">{[c.crNumber && `س.ت ${c.crNumber}`, c.vatNumber && `الرقم الضريبي ${c.vatNumber}`].filter(Boolean).join(" · ")}</div><div className="small">{[c.city, c.phone].filter(Boolean).join(" · ")}</div></div>{c.logo && <img src={c.logo} alt="" style={{ maxHeight: 70, maxWidth: 160 }} />}</div>
-        <div className="row between small"><span>الرقم: <b>{l.number}</b></span><span>التاريخ: <b>{l.date}</b></span></div>
+        <div className="row between small"><span>الرقم: <b dir="ltr">{l.number}</b></span><span>التاريخ: <b dir="ltr">{l.date}</b></span></div>
         <h2 style={{ textAlign: "center", margin: "28px 0 18px" }} data-letter-title>{d.title}</h2>
         <p><b>إلى: {d.to}</b></p>
         <p>السلام عليكم ورحمة الله وبركاته،</p>
