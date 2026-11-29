@@ -119,10 +119,11 @@ export function calcPlan(plan: Plan, measure: (r: Rule) => Measured, target: num
 /** Everything the rules may measure for a representative in a period, read once. */
 export async function loadMeasures(t: Db, C: string, repId: string, from: string, to: string) {
   const [lines, heads, fresh] = await Promise.all([
-    t.rows(`SELECT l.product_id, p.category_id, i.kind, i.date, (l.qty * COALESCE(l.factor,1)) units, l.net_amount*COALESCE(i.exchange_rate,1) net, l.unit_cost * l.qty * COALESCE(l.factor,1) cost, (o.date < $3) prior
+    t.rows(`SELECT l.product_id, p.category_id, i.kind, i.date, (CASE WHEN l.product_id IS NULL THEN 0 ELSE l.qty * COALESCE(l.factor,1) END) units, l.net_amount*COALESCE(i.exchange_rate,1) net, l.unit_cost * l.qty * COALESCE(l.factor,1) cost, (o.date < $3) prior
        FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id LEFT JOIN products p ON p.id=l.product_id LEFT JOIN invoices o ON o.id=i.origin_id
        WHERE i.company_id=$1 AND i.sales_rep_id=$2 AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND i.date BETWEEN $3 AND $4`, [C, repId, from, to]),
     t.one(`SELECT COUNT(*) FILTER (WHERE kind='INVOICE')::int invoices FROM invoices WHERE company_id=$1 AND sales_rep_id=$2 AND direction='SALE' AND status='POSTED' AND date BETWEEN $3 AND $4`, [C, repId, from, to]),
+    // (a line with no item — free text, or a price-only credit note — moves money but is not a unit sold or returned)
     // a new customer: his first sales invoice ever is this representative's and falls in the period
     t.one(`SELECT COUNT(*)::int c FROM (SELECT DISTINCT ON (partner_id) partner_id, sales_rep_id, date FROM invoices WHERE company_id=$1 AND direction='SALE' AND kind='INVOICE' AND status='POSTED' AND partner_id IS NOT NULL ORDER BY partner_id, date, created_at) f
        JOIN partners pt ON pt.id=f.partner_id WHERE f.sales_rep_id=$2 AND f.date BETWEEN $3 AND $4 AND COALESCE(pt.code,'') <> 'WALKIN'`, [C, repId, from, to]),

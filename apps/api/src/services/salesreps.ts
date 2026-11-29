@@ -312,8 +312,8 @@ export async function seedRepsExample(t: Db, C: string, user: string) {
   const tiered = await t.insert("commission_plans", { companyId: C, name: "شرائح تصاعدية ومكافأة هدف", description: "1% حتى 50 ألفاً، 2% لما بعدها حتى 100 ألف، 3% لما فوقها — ومكافأة عند تحقيق الهدف", isDemo: true, gatePct: null, cap: 15000,
     rules: JSON.stringify([{ label: "عمولة على صافي المبيعات", measure: "SALES", method: "TIER_MARGINAL", rate: 0, tiers: [{ from: 0, value: 1 }, { from: 50000, value: 2 }, { from: 100000, value: 3 }], ...none },
       { label: "مكافأة تحقيق الهدف", measure: "SALES", method: "TARGET_FIXED", rate: 0, tiers: [{ from: 100, value: 1000 }, { from: 120, value: 2000 }], ...none }]) });
-  const units = await t.insert("commission_plans", { companyId: C, name: "مبلغ مقطوع حسب الوحدات", description: "500 وحدة → 400، 1500 وحدة → 1000، 3000 وحدة → 2500 — وعن كل عميل جديد 50", isDemo: true,
-    rules: JSON.stringify([{ label: "مبلغ مقطوع حسب الوحدات المباعة", measure: "UNITS", method: "TIER_FIXED", rate: 0, tiers: [{ from: 500, value: 400 }, { from: 1500, value: 1000 }, { from: 3000, value: 2500 }], ...none },
+  const units = await t.insert("commission_plans", { companyId: C, name: "مبلغ مقطوع حسب الوحدات", description: "10 وحدات → 250، 25 وحدة → 600، 50 وحدة → 1500 — وعن كل عميل جديد 50", isDemo: true,
+    rules: JSON.stringify([{ label: "مبلغ مقطوع حسب الوحدات المباعة", measure: "UNITS", method: "TIER_FIXED", rate: 0, tiers: [{ from: 10, value: 250 }, { from: 25, value: 600 }, { from: 50, value: 1500 }], ...none },
       { label: "عن كل عميل جديد", measure: "NEW_CUSTOMERS", method: "RATE", rate: 50, tiers: [], ...none }]) });
   const a = await t.insert("sales_reps", { companyId: C, code: "R1", name: "فهد العتيبي", commissionPct: 2, basis: "SALES", targetMonthly: 120000, team: "الرياض", isDemo: true });
   const b = await t.insert("sales_reps", { companyId: C, code: "R2", name: "سارة القحطاني", commissionPct: 3, basis: "COLLECTED", targetMonthly: 80000, team: "الرياض", isDemo: true });
