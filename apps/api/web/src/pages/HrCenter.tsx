@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { CFG } from "../shared/country";
 import { api, useFetch, useAction, useCompanyContext, Modal, Field, Input, Select, NumInput, Money, money, Loading, Empty, ExportBtn, PrintBtn, today, useNewParam, confirmDlg, useToast } from "../lib";
 import { Attachments } from "./Round28";
+import { RecordPanel } from "./RecordPanel";
 
 const EG = CFG.country === "EG";
 const LS: Record<string, [string, string]> = { PENDING: ["بانتظار القرار", "amber"], APPROVED: ["معتمدة", "green"], REJECTED: ["مرفوضة", "red"], CANCELLED: ["ملغاة", "gray"] };
@@ -118,6 +119,7 @@ export function EmployeeProfile() {
       {m === "raise" && <RaiseModal e={e} onClose={() => setM(null)} onDone={() => { setM(null); reload(); }} />}
       {m === "leave" && <LeaveModal emps={[e]} fixed={e} onClose={() => setM(null)} onDone={() => { setM(null); reload(); }} />}
       {m === "doc" && <DocModal emps={[e]} init={{ employeeId: e.id }} onClose={() => setM(null)} onDone={() => { setM(null); reload(); }} />}
+      <RecordPanel entity="employee" id={e.id} label={e.name} canWrite={W} start="notes" />
     </div>
   );
 }

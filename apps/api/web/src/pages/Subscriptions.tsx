@@ -5,6 +5,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, useFetch, useAction, useCompanyContext, Modal, Field, Input, Select, NumInput, Money, money, Loading, Empty, DateRange, ExportBtn, PrintBtn, Picker, partnerFetcher, today, useNewParam, confirmDlg } from "../lib";
+import { RecordPanel } from "./RecordPanel";
 
 export const SUB_ST: Record<string, string> = { TRIAL: "تجربة مجانية", ACTIVE: "ساري", PAUSED: "موقوف مؤقتاً", CANCELLED: "ملغى", EXPIRED: "منتهٍ" };
 const SUB_COLOR: Record<string, string> = { TRIAL: "blue", ACTIVE: "green", PAUSED: "amber", CANCELLED: "red", EXPIRED: "gray" };
@@ -209,6 +210,7 @@ export function SubPage() {
       {m === "change" && <ChangeModal s={s} onClose={() => setM(null)} onDone={done} />}
       {m === "pause" && <PauseModal s={s} onClose={() => setM(null)} onDone={done} />}
       {m === "cancel" && <CancelModal s={s} onClose={() => setM(null)} onDone={done} />}
+      <RecordPanel entity="subscription" id={s.id} label={`اشتراك ${s.number}`} canWrite={can("sales.write")} />
     </div>
   );
 }

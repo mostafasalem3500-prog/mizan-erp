@@ -72,6 +72,7 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/reports-center?m=subs", label: "تقارير الاشتراكات التفصيلية", perm: "reports.read", company: true },
   ] },
   { key: "tasks", ic: "☑", label: "المهام والمتابعات", to: "/tasks", perm: "dashboard.read" },
+  { key: "calendar", ic: "📅", label: "تقويم الأعمال", to: "/calendar", perm: "dashboard.read" },
   { key: "approvals", ic: "✅", label: "طلبات الاعتماد", to: "/approvals", perm: "dashboard.read" },
   { key: "sales", ic: "🧾", label: "المبيعات", items: [
     { to: "/sales/invoices?new=INVOICE", label: "فاتورة مبيعات جديدة", perm: "sales.write", action: true },

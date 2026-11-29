@@ -5,6 +5,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, useFetch, useAction, useToast, useCompanyContext, Modal, Field, Input, Select, NumInput, Badge, Money, money, Loading, Empty, Tabs, DateRange, ExportBtn, PrintBtn, Picker, productFetcher, partnerFetcher, fmtDT, today, useNewParam, useTabParam, confirmDlg } from "../lib";
+import { RecordPanel } from "./RecordPanel";
 
 export const MO_ST: Record<string, string> = { DRAFT: "مسودة", CONFIRMED: "مؤكد", IN_PROGRESS: "قيد التنفيذ", DONE: "منتهٍ", CANCELLED: "ملغى" };
 const MO_COLOR: Record<string, string> = { DRAFT: "gray", CONFIRMED: "blue", IN_PROGRESS: "amber", DONE: "green", CANCELLED: "red" };
@@ -208,6 +209,7 @@ export function MfgOrderPage() {
       {modal?.k === "op" && <OpModal o={o} op={modal.op} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />}
       {modal?.k === "sub" && <SubcontractModal o={o} op={modal.op} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />}
       {modal?.k === "close" && <CloseModal o={o} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />}
+      <RecordPanel entity="mfg_order" id={o.id} label={`أمر تصنيع ${o.number}`} canWrite={can("mfg.write")} />
     </div>
   );
 }

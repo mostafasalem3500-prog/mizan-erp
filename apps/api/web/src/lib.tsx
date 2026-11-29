@@ -221,14 +221,22 @@ export function Tabs({ tabs, value, onChange }: { tabs: { key: string; label: st
   return <div className="tabs" role="tablist">{tabs.map((t) => <button key={t.key} role="tab" aria-selected={value === t.key} className={value === t.key ? "active" : ""} onClick={() => onChange(t.key)}>{t.label}</button>)}</div>;
 }
 
+/** The two fields of a period take both dates in one step from the range calendar (datepicker.tsx). */
+function useRangeEvents(onChange: (f: string, t: string) => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  const cb = useRef(onChange); cb.current = onChange;
+  useEffect(() => { const el = ref.current; if (!el) return; const h = (e: any) => cb.current(e.detail.from, e.detail.to); el.addEventListener("mz-range", h); return () => el.removeEventListener("mz-range", h); }, []);
+  return ref;
+}
 export function DateRange({ from, to, onChange }: { from: string; to: string; onChange: (f: string, t: string) => void }) {
   const set = (f: string, t: string) => onChange(f, t);
   const td = today();
+  const ref = useRangeEvents(onChange);
   return (
-    <div className="row">
-      <Input type="date" value={from} onChange={(e) => set(e.target.value, to)} style={{ width: 150 }} />
+    <div className="row" ref={ref} data-date-range="event">
+      <Input type="date" required data-range-from value={from} onChange={(e) => set(e.target.value, to)} style={{ width: 150 }} />
       <span className="muted">إلى</span>
-      <Input type="date" value={to} onChange={(e) => set(from, e.target.value)} style={{ width: 150 }} />
+      <Input type="date" required data-range-to value={to} onChange={(e) => set(from, e.target.value)} style={{ width: 150 }} />
       <button className="btn sm ghost" onClick={() => set(monthStart(), td)}>هذا الشهر</button>
       <button className="btn sm ghost" onClick={() => set(addMonths(monthStart(), -1), addMonths(monthStart(), 0).slice(0, 8) + "01" > td ? td : addMonths(monthStart(), 0))}>الشهر السابق</button>
       <button className="btn sm ghost" onClick={() => set(yearStart(), td)}>هذه السنة</button>
@@ -457,11 +465,12 @@ export function sourceLink(r: { sourceType?: string; sourceId?: string; srcNumbe
 /** Optional period filter (empty = all dates) with quick presets. */
 export function PeriodFilter({ from, to, onChange }: { from: string; to: string; onChange: (f: string, t: string) => void }) {
   const td = today();
+  const ref = useRangeEvents(onChange);
   return (
-    <div className="row" style={{ gap: 6 }}>
-      <Input type="date" value={from} onChange={(e) => onChange(e.target.value, to)} style={{ width: 145 }} title="من تاريخ" />
+    <div className="row" style={{ gap: 6 }} ref={ref} data-date-range="event" data-range-optional>
+      <Input type="date" data-range-from value={from} onChange={(e) => onChange(e.target.value, to)} style={{ width: 145 }} title="من تاريخ" />
       <span className="muted">—</span>
-      <Input type="date" value={to} onChange={(e) => onChange(from, e.target.value)} style={{ width: 145 }} title="إلى تاريخ" />
+      <Input type="date" data-range-to value={to} onChange={(e) => onChange(from, e.target.value)} style={{ width: 145 }} title="إلى تاريخ" />
       <Select value="" onChange={(e) => { const v = e.target.value; if (v === "m") onChange(monthStart(), td); if (v === "pm") { const s = addMonths(monthStart(), -1); onChange(s, new Date(Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)), 0)).toISOString().slice(0, 10)); } if (v === "q") onChange(addMonths(td, -3), td); if (v === "y") onChange(yearStart(), td); if (v === "all") onChange("", ""); }} style={{ width: 120 }}>
         <option value="">فترة سريعة…</option><option value="m">هذا الشهر</option><option value="pm">الشهر السابق</option><option value="q">آخر 3 أشهر</option><option value="y">هذه السنة</option><option value="all">كل التواريخ</option>
       </Select>

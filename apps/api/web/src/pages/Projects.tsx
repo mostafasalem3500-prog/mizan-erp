@@ -3,6 +3,7 @@ import React, { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { CUR } from "../shared/country";
 import { api, q, useFetch, useAction, useToast, useCompanyContext, Modal, Field, Input, Select, NumInput, Empty, Loading, Money, money, fmtDate, today, confirmDlg, DateRange, ExportBtn, PrintBtn, Picker, partnerFetcher, BarChart } from "../lib";
+import { RecordPanel } from "./RecordPanel";
 
 const KIND_AR: Record<string, string> = { CENTER: "مركز تكلفة", PROJECT: "مشروع" };
 const ST_AR: Record<string, [string, string]> = { ACTIVE: ["نشط", "green"], ON_HOLD: ["متوقف", "amber"], DONE: ["منتهٍ", "gray"] };
@@ -113,6 +114,7 @@ export function ProjectDetailPage() {
         {!d.lines.length ? <Empty text="لا حركات مطابقة" /> : <div className="table-wrap"><table className="tbl compact"><thead><tr><th>التاريخ</th><th>القيد</th><th>المصدر</th><th>الحساب</th><th>البيان</th>{c.includes > 0 && <th>المركز</th>}<th className="n">مدين</th><th className="n">دائن</th></tr></thead>
           <tbody>{d.lines.map((l: any, i: number) => <tr key={i}><td className="num">{fmtDate(l.date)}</td><td className="num">{docLink(l) ? <Link to={docLink(l)!}>{l.reference || l.number}</Link> : l.number}</td><td>{SRC[l.entryType] || l.entryType}</td><td><span className="num muted">{l.code}</span> {l.account}</td><td className="small">{l.description || l.memo}{l.partner && <span className="muted"> — {l.partner}</span>}</td>{c.includes > 0 && <td className="small">{l.centre}</td>}<td className="n num">{l.debit ? money(l.debit) : ""}</td><td className="n num">{l.credit ? money(l.credit) : ""}</td></tr>)}</tbody>
           <tfoot><tr><td colSpan={c.includes > 0 ? 6 : 5}>الإجمالي ({d.lineCount} حركة)</td><td className="n num">{money(d.lineTotals.debit)}</td><td className="n num">{money(d.lineTotals.credit)}</td></tr></tfoot></table></div>}</div>
+      <RecordPanel entity="project" id={c.id} label={c.name} canWrite={can("accounting.write")} />
       {edit && <CentreEditor row={{ ...c }} options={opts.data?.options || []} onClose={(s) => { setEdit(false); if (s) reload(); }} />}
     </div>
   );

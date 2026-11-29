@@ -1,10 +1,24 @@
 /**
- * Invoice print templates: a set of ready designs in every paper size (A4, A5, 80mm and 58mm rolls), each one a
+ * Invoice print templates: a set of ready designs in every paper size (A4 and A5 upright or sideways, A6, Letter, and
+ * 112, 80, 76 and 58mm rolls), each one a
  * base style plus options the establishment can change (colour, what is shown, the texts). The chosen defaults and
  * the establishment's own templates are stored in companies.invoice_template and travel with every invoice.
  */
-export type TplSize = "A4" | "A5" | "T80" | "T58";
-export type TplStyle = "classic" | "modern" | "bold" | "minimal" | "elegant" | "letterhead";
+export type TplSize = "A4" | "A4L" | "A5" | "A5L" | "A6" | "LETTER" | "T112" | "T80" | "T76" | "T58";
+export type TplStyle = "classic" | "modern" | "bold" | "minimal" | "elegant" | "letterhead" | "banded" | "sidebar" | "boxed" | "soft";
+/** What the page needs to know about each size: the @page rule, the on-screen width, and how text scales on it. */
+export const SIZES: Record<TplSize, { ar: string; page: string; width: number; scale: number; roll?: number }> = {
+  A4: { ar: "A4", page: "@page{size:A4;margin:12mm}", width: 800, scale: 1 },
+  A4L: { ar: "A4 عرضي", page: "@page{size:A4 landscape;margin:10mm}", width: 1120, scale: 1 },
+  A5: { ar: "A5", page: "@page{size:A5;margin:8mm}", width: 560, scale: 0.92 },
+  A5L: { ar: "A5 عرضي", page: "@page{size:A5 landscape;margin:7mm}", width: 794, scale: 0.9 },
+  A6: { ar: "A6", page: "@page{size:A6;margin:5mm}", width: 397, scale: 0.76 },
+  LETTER: { ar: "Letter", page: "@page{size:Letter;margin:12mm}", width: 816, scale: 1 },
+  T112: { ar: "حراري 112مم", page: "@page{size:112mm auto;margin:0}", width: 440, scale: 1.08, roll: 112 },
+  T80: { ar: "حراري 80مم", page: "@page{size:80mm auto;margin:0}", width: 330, scale: 1, roll: 80 },
+  T76: { ar: "حراري 76مم", page: "@page{size:76mm auto;margin:0}", width: 315, scale: 0.98, roll: 76 },
+  T58: { ar: "حراري 58مم", page: "@page{size:58mm auto;margin:0}", width: 245, scale: 0.875, roll: 58 },
+};
 export type TplOpts = {
   size: TplSize; style: TplStyle; accent: string; font: "S" | "M" | "L"; english: boolean;
   logo: boolean; logoSize: number; logoPos: "start" | "center" | "end";
@@ -43,10 +57,34 @@ export const PRESETS: Tpl[] = [
   T("t80-detailed", "حراري 80مم مفصّل", "السعر والضريبة لكل سطر", { size: "T80", font: "M", colTax: true, colSku: true, customerContact: true, thanks: "شكراً لتسوقكم معنا", logoSize: 40 }),
   T("t80-large", "حراري 80مم خط كبير", "أوضح للقراءة", { size: "T80", font: "L", unitPrice: false, thanks: "شكراً لتسوقكم معنا", logoSize: 40 }),
   T("t58-compact", "حراري 58مم", "للطابعات الصغيرة والمحمولة", { size: "T58", font: "S", companyAddress: false, unitPrice: false, thanks: "شكراً لتسوقكم معنا", logoSize: 30 }),
+  // 3.66.0: more designs and every paper size
+  T("a4-banded", "شريط علوي", "A4 · شريط بلون المنشأة وإجمالي بارز", { style: "banded", striped: true, borders: "rows", accent: "#0f766e" }),
+  T("a4-sidebar", "شريط جانبي", "A4 · شريط ملوّن بطول الورقة", { style: "sidebar", borders: "rows", accent: "#6d28d9" }),
+  T("a4-boxed", "رسمي بمربعات", "A4 · كل قسم في إطار، للجهات والمناقصات", { style: "boxed", accent: "#1f2937", signatures: true }),
+  T("a4-boxed-en", "رسمي عربي / English", "A4 · مربعات وعناوين باللغتين", { style: "boxed", english: true, accent: "#0e7490" }),
+  T("a4-soft", "ناعم", "A4 · بطاقات بزوايا دائرية وألوان هادئة", { style: "soft", borders: "rows", accent: "#be123c" }),
+  T("a4-gold", "فاخر", "A4 · إطار ذهبي وشعار في الوسط مع توقيعات", { style: "elegant", logoPos: "center", borders: "rows", accent: "#a16207", signatures: true, bank: true }),
+  T("a4-services", "خدمات واستشارات", "A4 · بلا رموز ولا وحدات، مع خانتي التوقيع", { style: "minimal", borders: "rows", accent: "#0e7490", colSku: false, colUnit: false, colDiscount: false, signatures: true, sign1: "العميل", sign2: "مقدّم الخدمة" }),
+  T("a4-wholesale", "جملة وتوزيع", "A4 · خط صغير وعمود الخصم لفواتير السطور الكثيرة", { style: "banded", font: "S", striped: true, borders: "rows", accent: "#15803d", words: false }),
+  T("a4l-classic", "A4 عرضي", "ورقة بالعرض · متسع للأعمدة والأوصاف الطويلة", { size: "A4L" }),
+  T("a4l-modern", "A4 عرضي عصري", "ورقة بالعرض · شريط ملوّن وجدول مخطط", { size: "A4L", style: "modern", striped: true, borders: "rows", accent: "#1d4ed8" }),
+  T("letter-classic", "Letter كلاسيكي", "مقاس Letter الأمريكي", { size: "LETTER" }),
+  T("letter-modern", "Letter عصري", "مقاس Letter · شريط ملوّن", { size: "LETTER", style: "banded", striped: true, borders: "rows", accent: "#1d4ed8" }),
+  T("a5-banded", "A5 شريط علوي", "نصف ورقة · شريط بلون المنشأة", { size: "A5", font: "S", style: "banded", striped: true, borders: "rows", colSku: false, logoSize: 44 }),
+  T("a5-boxed", "A5 رسمي", "نصف ورقة · مربعات", { size: "A5", font: "S", style: "boxed", colSku: false, logoSize: 40, accent: "#1f2937" }),
+  T("a5-minimal", "A5 بسيط", "نصف ورقة · بلا ألوان، يوفّر الحبر", { size: "A5", font: "S", style: "minimal", borders: "rows", colSku: false, logoSize: 40, accent: "#374151", words: false }),
+  T("a5l-classic", "A5 عرضي", "نصف ورقة بالعرض · دفاتر الفواتير المعتادة", { size: "A5L", font: "S", logoSize: 44, colSku: false }),
+  T("a5l-modern", "A5 عرضي عصري", "نصف ورقة بالعرض · شريط ملوّن", { size: "A5L", font: "S", style: "modern", striped: true, borders: "rows", logoSize: 44, colSku: false, accent: "#0f766e" }),
+  T("a6-compact", "A6 صغير", "ربع ورقة · للتوصيل والمحلات الصغيرة", { size: "A6", font: "S", style: "minimal", borders: "rows", colSku: false, colUnit: false, colDiscount: false, companyCr: false, customerAddress: false, words: false, terms: false, logoSize: 30, accent: "#111827" }),
+  T("t112-wide", "حراري 112مم (4 إنش)", "للطابعات العريضة والمحمولة · رمز وضريبة لكل سطر", { size: "T112", font: "M", colSku: true, colTax: true, customerContact: true, thanks: "شكراً لتعاملكم معنا", logoSize: 48 }),
+  T("t80-minimal", "حراري 80مم مختصر", "بلا شعار ولا عنوان · يوفّر الورق", { size: "T80", font: "M", logo: false, companyAddress: false, companyContact: false, companyCr: false, unitPrice: false, cashier: false, footer: false, thanks: "" }),
+  T("t80-restaurant", "حراري 80مم للمطاعم", "خط كبير ورقم الطلب والطاولة", { size: "T80", font: "L", colSku: false, thanks: "بالهناء والشفاء", logoSize: 44 }),
+  T("t76-standard", "حراري 76مم", "لطابعات 76مم", { size: "T76", font: "M", thanks: "شكراً لتسوقكم معنا", logoSize: 38 }),
+  T("t58-detailed", "حراري 58مم مفصّل", "السعر والكمية لكل سطر", { size: "T58", font: "S", unitPrice: true, companyAddress: true, thanks: "شكراً لتسوقكم معنا", logoSize: 30 }),
 ];
-export const SIZE_AR: Record<TplSize, string> = { A4: "A4", A5: "A5", T80: "حراري 80مم", T58: "حراري 58مم" };
-export const STYLE_AR: Record<TplStyle, string> = { classic: "كلاسيكي", modern: "عصري", bold: "داكن", minimal: "بسيط", elegant: "أنيق", letterhead: "ورق مروّس" };
-export const isRoll = (s: TplSize) => s === "T80" || s === "T58";
+export const SIZE_AR = Object.fromEntries(Object.entries(SIZES).map(([k, v]) => [k, v.ar])) as Record<TplSize, string>;
+export const STYLE_AR: Record<TplStyle, string> = { classic: "كلاسيكي", modern: "عصري", bold: "داكن", minimal: "بسيط", elegant: "أنيق", letterhead: "ورق مروّس", banded: "شريط علوي", sidebar: "شريط جانبي", boxed: "رسمي بمربعات", soft: "ناعم" };
+export const isRoll = (s: TplSize) => !!SIZES[s]?.roll;
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const str = (v: any, n: number) => String(v ?? "").slice(0, n);
@@ -56,7 +94,7 @@ export function cleanOpts(o: any): TplOpts {
   const bool = (k: keyof TplOpts) => ((x as any)[k] = !!(x as any)[k]);
   (["english", "logo", "companyAddress", "companyContact", "companyCr", "customerAddress", "customerContact", "colSku", "colUnit", "colDiscount", "colTax", "striped", "words", "paid", "notes", "terms", "footer", "bank", "signatures", "watermark", "unitPrice", "cashier", "hijri"] as (keyof TplOpts)[]).forEach(bool);
   return { ...x,
-    size: (["A4", "A5", "T80", "T58"] as TplSize[]).includes(x.size) ? x.size : "A4", style: (Object.keys(STYLE_AR) as TplStyle[]).includes(x.style) ? x.style : "classic",
+    size: SIZES[x.size as TplSize] ? x.size : "A4", style: (Object.keys(STYLE_AR) as TplStyle[]).includes(x.style) ? x.style : "classic",
     accent: HEX.test(x.accent) ? x.accent : BASE.accent, font: ["S", "M", "L"].includes(x.font) ? x.font : "M", logoPos: ["start", "center", "end"].includes(x.logoPos) ? x.logoPos : "start",
     borders: ["full", "rows", "none"].includes(x.borders) ? x.borders : "full", logoSize: Math.min(140, Math.max(20, Math.round(Number(x.logoSize) || 60))), topMargin: Math.min(90, Math.max(0, Math.round(Number(x.topMargin) || 0))),
     title: str(x.title, 60), headerNote: str(x.headerNote, 200), footerText: str(x.footerText, 400), termsText: str(x.termsText, 800), bankText: str(x.bankText, 400), sign1: str(x.sign1, 40), sign2: str(x.sign2, 40), thanks: str(x.thanks, 80) };

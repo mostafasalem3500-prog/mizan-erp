@@ -8,6 +8,7 @@ import { api, q, useFetch, Money, money, Loading, Empty, Badge, Modal, Field, In
 import { ProductEditor, AdjustmentModal, StockCardModal } from "./Master";
 import { AccountLedger } from "./Statements";
 import { amountToArabicWords } from "../shared/tafqeet";
+import { RecordPanel } from "./RecordPanel";
 
 // ─── product profile ───────────────────────────────────────────────────────
 export function ProductProfilePage() {
@@ -75,6 +76,7 @@ export function ProductProfilePage() {
           </div>
         ) : <StockMoves p={p} />}
       </div></div>
+      <RecordPanel entity="product" id={p.id} label={p.name} canWrite={can("products.write")} />
       {edit && <ProductEditor p={edit} categories={cats.data || []} onClose={(s) => { setEdit(null); if (s) reload(); }} />}
       {op && whs.data && <AdjustmentModal kind={op} warehouses={whs.data} product={p} onClose={(s) => { setOp(null); if (s) reload(); }} />}
     </div>
@@ -193,7 +195,7 @@ function CashAccountModal({ a, onClose }: { a: any; onClose: (ok?: boolean) => v
 export function JournalView() {
   const { id } = useParams();
   const nav = useNavigate(); const base = useBase();
-  const { me } = useCompanyContext();
+  const { me, can } = useCompanyContext();
   const ch = useContext(ChCtx).settings;
   const { data: e, loading } = useFetch(`/journals/${id}`);
   if (loading && !e) return <Loading />;
@@ -215,7 +217,7 @@ export function JournalView() {
         <div className="small muted mt">أُنشئ بواسطة {e.createdBy || "—"} · {fmtDT(e.createdAt)}</div>
         <div className="jv-sign"><div>المُعِد / المحاسب</div><div>المراجع</div><div>المعتمد</div></div>
       </div>
-      {base !== "/charity" && <Attachments entity="journal" id={e.id} />}
+      {base !== "/charity" && <RecordPanel entity="journal" id={e.id} label={`قيد ${e.number}`} canWrite={can("accounting.write")} />}
     </div>
   );
 }

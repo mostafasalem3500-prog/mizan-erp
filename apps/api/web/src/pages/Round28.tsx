@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { CFG, CUR } from "../shared/country";
 import { api, session, useFetch, Modal, Field, Input, Select, NumInput, Money, money, Loading, Empty, useAction, useToast, useCompanyContext, fmtDate, fmtDT, confirmDlg, ExportBtn } from "../lib";
+import { FileTiles } from "./RecordPanel";
 
 const KIND_AR: Record<string, string> = { PERCENT: "خصم بنسبة %", FIXED_PRICE: "سعر خاص", BUY_X_GET_Y: "اشترِ X واحصل على Y مجاناً" };
 const SCOPE_AR: Record<string, string> = { ALL: "كل الأصناف", PRODUCTS: "أصناف محددة", CATEGORIES: "تصنيفات محددة" };
@@ -182,36 +183,9 @@ async function openFile(id: string, name: string, download = false) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-/** Files attached to a document: drag & drop, camera on phones, preview, download, delete. */
+/** Files attached to a document (inside small windows): the same tiles as the record panel — drop, paste, preview, rename. */
 export function Attachments({ entity, id, canWrite = true }: { entity: string; id: string; canWrite?: boolean }) {
-  const { data, reload } = useFetch<any[]>(id ? `/attachments/${entity}/${id}` : null);
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  const [over, setOver] = useState(false);
-  const inp = useRef<HTMLInputElement>(null);
-  const upload = async (files: FileList | File[]) => {
-    setBusy(true);
-    try {
-      for (const f of Array.from(files)) {
-        if (f.size > 8 * 1024 * 1024) { toast(`«${f.name}» أكبر من 8 ميجابايت`, "err"); continue; }
-        const r = await api(`/attachments/${entity}/${id}`, { body: { name: f.name, mime: f.type || "application/octet-stream", data: await readB64(f) } });
-        if (r?.duplicate) toast(`تنبيه: «${f.name}» مرفق من قبل في ${r.duplicate.where} — تأكد أنه ليس مستنداً مكرراً`, "err");
-      }
-      reload();
-    } catch (e: any) { toast(e.message, "err"); } finally { setBusy(false); }
-  };
-  return (
-    <div className={"attach no-print" + (over ? " over" : "")} onDragOver={(e) => { if (!canWrite) return; e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); if (canWrite && e.dataTransfer.files.length) upload(e.dataTransfer.files); }}>
-      <div className="row between"><b>📎 المرفقات {data?.length ? `(${data.length})` : ""}</b>{canWrite && <><button className="btn sm" disabled={busy} onClick={() => inp.current?.click()}>{busy ? "جارٍ الرفع…" : "＋ إرفاق ملف"}</button><input ref={inp} type="file" multiple hidden accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip" onChange={(e) => { if (e.target.files?.length) upload(e.target.files); e.target.value = ""; }} /></>}</div>
-      {!data?.length ? <div className="muted small">{canWrite ? "اسحب الملفات هنا أو اضغط «إرفاق ملف» — فاتورة المورد، الإيصال، العقد… (حتى 8 ميجابايت)" : "لا توجد مرفقات"}</div> : (
-        <div className="attach-list">{data.map((a) => <div key={a.id} className="attach-item">
-          <span className="ic">{ICON(a.mime)}</span><a onClick={() => openFile(a.id, a.name).catch((e) => toast(e.message, "err"))} title="فتح">{a.name}</a>
-          <span className="muted small">{fmtSize(a.size)} · {a.createdBy} · {fmtDate(a.createdAt)}</span>
-          <button className="btn ghost sm" title="تنزيل" onClick={() => openFile(a.id, a.name, true).catch((e) => toast(e.message, "err"))}>⬇</button>
-          {canWrite && <button className="btn ghost sm" title="حذف" onClick={async () => { if (!confirmDlg(`حذف «${a.name}»؟`)) return; try { await api(`/attachments/file/${a.id}`, { method: "DELETE" }); reload(); } catch (e: any) { toast(e.message, "err"); } }}>🗑</button>}
-        </div>)}</div>)}
-    </div>
-  );
+  return <div className="attach no-print"><div className="mb"><b>📎 المرفقات</b></div><FileTiles entity={entity} id={id} canWrite={canWrite} /></div>;
 }
 
 // ─── theme ─────────────────────────────────────────────────────────────────

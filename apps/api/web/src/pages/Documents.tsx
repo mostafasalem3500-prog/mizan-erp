@@ -15,6 +15,7 @@ import { PartnerStatement } from "./Statements";
 import { InvoicePaper } from "./InvoicePaper";
 import { ReverseReturnModal } from "./Round340";
 import { resolveTpl, allTemplates, isRoll, SIZE_AR } from "../shared/printTemplates";
+import { RecordPanel } from "./RecordPanel";
 
 const KIND_TITLE: Record<string, Record<string, string>> = {
   SALE: { QUOTATION: "عرض سعر", ORDER: "أمر بيع", INVOICE: "فاتورة ضريبية", CREDIT_NOTE: "إشعار دائن", DEBIT_NOTE: "إشعار مدين" },
@@ -409,7 +410,7 @@ export function DocumentView() {
           {isSale && d.zatcaResponse && <div className="card"><div className="card-h"><h3>استجابة هيئة الزكاة والضريبة</h3></div><div className="card-b small" dir="ltr" style={{ fontFamily: "monospace", whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto" }}>{JSON.stringify(d.zatcaResponse, null, 1)}</div></div>}
         </div>
       </div>
-      <Attachments entity="invoice" id={d.id} canWrite={can(d.direction === "SALE" ? "sales.write" : "purchases.write")} />
+      <RecordPanel entity="invoice" id={d.id} label={`${d.number}${d.partnerName ? ` — ${d.partnerName}` : ""}`} canWrite={can(d.direction === "SALE" ? "sales.write" : "purchases.write")} />
       {revRet && <ReverseReturnModal doc={d} onClose={(dn) => { setRevRet(false); if (dn) { reload(); nav(`${base}/doc/${dn.id}`); } }} />}
       {d.reversal && <div className="alert warn small no-print">أُلغي هذا المرتجع بالإشعار المدين <Link to={`${base}/doc/${d.reversal.id}`}>{d.reversal.number}</Link> بتاريخ {fmtDate(d.reversal.date)} — {d.reversal.createdBy}</div>}
       {cn && <DocEditor direction={d.direction} kind="CREDIT_NOTE" id={cn.id} originId={d.id} onClose={(s) => { setCn(null); if (s) reload(); }} />}

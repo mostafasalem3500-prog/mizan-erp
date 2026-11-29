@@ -4,15 +4,17 @@ import QRCode from "qrcode";
 import { CUR, CFG } from "../shared/country";
 import { api, useFetch, useAction, useToast, useCompanyContext, Modal, Field, Input, Select, NumInput, Loading, confirmDlg } from "../lib";
 import { InvoicePaper } from "./InvoicePaper";
-import { PRESETS, Tpl, TplOpts, TplConfig, TplSize, SIZE_AR, STYLE_AR, cleanConfig, cleanOpts, isRoll, sampleDoc } from "../shared/printTemplates";
+import { PRESETS, Tpl, TplOpts, TplConfig, TplSize, SIZE_AR, SIZES, STYLE_AR, cleanConfig, cleanOpts, isRoll, sampleDoc } from "../shared/printTemplates";
 
 const COLORS = ["#0f766e", "#1d4ed8", "#111827", "#7c2d12", "#0e7490", "#6d28d9", "#be123c", "#15803d", "#b45309", "#374151"];
-const SCALE: Record<TplSize, number> = { A4: 0.32, A5: 0.44, T80: 0.62, T58: 0.74 };
-const WIDTH: Record<TplSize, number> = { A4: 800, A5: 560, T80: 330, T58: 245 };
+/** The thumbnail fits the card: about 256px wide for a sheet, a little narrower for a roll. */
+const WIDTH = (s: TplSize) => SIZES[s].width;
+const SCALE = (s: TplSize) => Math.min(0.78, (SIZES[s].roll ? 205 : 256) / SIZES[s].width);
+const SIZE_GROUPS: [string, string, TplSize[]][] = [["", "الكل", []], ["A4", "A4", ["A4", "A4L"]], ["A5", "A5", ["A5", "A5L"]], ["A6", "A6 و Letter", ["A6", "LETTER"]], ["ROLL", "حراري", ["T112", "T80", "T76", "T58"]]];
 
 function Thumb({ tpl, doc, qr, scale }: { tpl: Tpl; doc: any; qr: string; scale?: number }) {
-  const k = scale ?? SCALE[tpl.opts.size];
-  return <div className="tpl-thumb" style={{ height: isRoll(tpl.opts.size) ? 320 : 330 }} aria-hidden><div style={{ width: WIDTH[tpl.opts.size], transform: `scale(${k})` }}><InvoicePaper d={doc} qr={qr} tpl={tpl} docTitle={isRoll(tpl.opts.size) ? "فاتورة ضريبية مبسطة" : "فاتورة ضريبية"} /></div></div>;
+  const k = scale ?? SCALE(tpl.opts.size);
+  return <div className="tpl-thumb" style={{ height: isRoll(tpl.opts.size) ? 320 : 330 }} aria-hidden><div style={{ width: WIDTH(tpl.opts.size), transform: `scale(${k})` }}><InvoicePaper d={doc} qr={qr} tpl={tpl} docTitle={isRoll(tpl.opts.size) ? "فاتورة ضريبية مبسطة" : "فاتورة ضريبية"} /></div></div>;
 }
 
 export function PrintTemplatesPage() {
@@ -20,7 +22,7 @@ export function PrintTemplatesPage() {
   const toast = useToast();
   const { run, busy } = useAction();
   const { data, loading, reload } = useFetch<any>("/print-templates");
-  const [size, setSize] = useState<"" | TplSize>("");
+  const [size, setSize] = useState("");
   const [edit, setEdit] = useState<Tpl | null>(null);
   const [qr, setQr] = useState("");
   const W = can("settings.write");
@@ -29,12 +31,12 @@ export function PrintTemplatesPage() {
   const doc = useMemo(() => sampleDoc(me.company, CFG.vatRate, CUR()), [me.company]);
   const save = (next: TplConfig, msg: string) => run(async () => { await api("/print-templates", { method: "PUT", body: next }); reload(); }, msg);
   if (loading && !data) return <Loading />;
-  const all = [...cfg.items.map((t) => ({ ...t, builtin: false })), ...PRESETS].filter((t) => !size || t.opts.size === size);
+  const all = [...cfg.items.map((t) => ({ ...t, builtin: false })), ...PRESETS].filter((t) => !size || SIZE_GROUPS.find((g) => g[0] === size)![2].includes(t.opts.size));
   const isDefault = (t: Tpl) => (isRoll(t.opts.size) ? (cfg.defaults.pos || "t80-standard") : (cfg.defaults.doc || "a4-classic")) === t.id;
   return (
     <div className="grid">
-      <div className="card"><div className="card-h"><div><h3>قوالب الفواتير والإيصالات</h3><div className="small muted">{PRESETS.length} قالباً جاهزاً بمقاسات A4 و A5 والحراري 80مم و58مم. اختر القالب الافتراضي، أو خصّص أي قالب (الألوان، ما يظهر وما يُخفى، النصوص) واحفظه باسمك.</div></div>
-        <div className="row" role="group" aria-label="المقاس">{([["", "الكل"], ["A4", "A4"], ["A5", "A5"], ["T80", "حراري 80مم"], ["T58", "حراري 58مم"]] as [any, string][]).map(([k, l]) => <button key={k} className={"btn sm" + (size === k ? " primary" : "")} onClick={() => setSize(k)}>{l}</button>)}</div></div></div>
+      <div className="card"><div className="card-h"><div><h3>قوالب الفواتير والإيصالات</h3><div className="small muted">{PRESETS.length} قالباً جاهزاً بكل المقاسات: A4 و A5 بالطول والعرض، A6، Letter، والحراري 112 و80 و76 و58مم. اختر القالب الافتراضي، أو خصّص أي قالب (الألوان، ما يظهر وما يُخفى، النصوص) واحفظه باسمك.</div></div>
+        <div className="row" role="group" aria-label="المقاس">{SIZE_GROUPS.map(([k, l, ss]) => <button key={k} data-size-group={k || "ALL"} className={"btn sm" + (size === k ? " primary" : "")} onClick={() => setSize(k)}>{l} <span className="small muted">{k ? [...cfg.items, ...PRESETS].filter((t) => ss.includes(t.opts.size)).length : cfg.items.length + PRESETS.length}</span></button>)}</div></div></div>
       <div className="tpl-grid">{all.map((t) => (
         <div key={t.id} className={"card tpl-card" + (isDefault(t) ? " on" : "")} data-id={t.id}>
           <Thumb tpl={t} doc={doc} qr={qr} />

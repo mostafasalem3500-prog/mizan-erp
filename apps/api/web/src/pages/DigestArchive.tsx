@@ -1,6 +1,8 @@
 /** E-mailed management reports (recipients and what each one receives) and the document archive. */
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { FolderPane, BulkBar, quickArchive } from "./Archive366";
+import { FilePreview, filesOf } from "../shared/files";
 import { api, q, session, useFetch, Modal, Field, Input, Select, Money, Loading, Empty, useAction, useToast, useCompanyContext, fmtDate, fmtDT, confirmDlg, DateRange, ExportBtn, useTabParam, yearStart, today, useDebounce } from "../lib";
 
 const FREQ: Record<string, string> = { DAILY: "يومياً نهاية اليوم", WEEKLY: "أسبوعياً", MONTHLY: "شهرياً آخر الشهر" };
@@ -109,8 +111,21 @@ export function ArchivePage() {
   const [to, setTo] = useState("");
   const [up, setUp] = useState(false);
   const [edit, setEdit] = useState<any>(null);
+  // 3.66.0: folders, tags, several documents at once, preview
+  const [folder, setFolder] = useState("");
+  const [tag, setTag] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [view, setView] = useState<number | null>(null);
+  const [grid, setGrid] = useState(false);
+  const [over, setOver] = useState(false);
+  const [dropping, setDropping] = useState(false);
+  const general = tab === "general";
+  const fold = useFetch<any>(tab !== "missing" ? "/archive/folders" : null);
+  const tags = useFetch<any[]>(tab !== "missing" ? "/archive/tags" : null);
   const listTab = tab === "missing" ? "all" : tab;
-  const { data, loading, reload } = useFetch<any>(`/archive${q({ q: dq, entity: tab === "general" ? "archive" : entity, category, from, to, tab: listTab })}`, [dq, entity, category, from, to, tab]);
+  const { data, loading, reload: reloadList } = useFetch<any>(`/archive${q({ q: dq, entity: general ? "archive" : entity, category, from, to, tab: listTab, folderId: general ? folder : "", tag, thumbs: grid ? 1 : undefined })}`, [dq, entity, category, from, to, tab, folder, tag, grid]);
+  const reload = () => { reloadList(); fold.reload(); tags.reload(); setPicked([]); };
+  const drop = async (files: File[]) => { if (!files.length) return; setDropping(true); try { await quickArchive(files, /^[0-9a-f-]{36}$/.test(folder) ? folder : null, toast); } finally { setDropping(false); reload(); } };
   const [mFrom, setMFrom] = useState(yearStart()); const [mTo, setMTo] = useState(today());
   const missing = useFetch<any[]>(tab === "missing" ? `/archive/missing${q({ from: mFrom, to: mTo })}` : null, [tab, mFrom, mTo]);
   const W = can("accounting.write");
@@ -125,21 +140,31 @@ export function ArchivePage() {
         <div className="card kpi"><div className="label">تنتهي خلال 60 يوماً</div><div className={"value num " + (st.expiring ? "neg-val" : "")}>{st.expiring}</div><div className="small muted">{st.expired ? `منها ${st.expired} منتهية` : "سجل، رخص، عقود…"}</div></div>
       </div>}
       <div className="tabs">{[["all", "كل المستندات"], ["general", "مستندات المنشأة"], ["expiring", `تنتهي قريباً${st?.expiring ? ` (${st.expiring})` : ""}`], ["missing", "مستندات ناقصة"]].map(([k, l]) => <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{l}</button>)}</div>
-      {tab !== "missing" ? <div className="card">
-        <div className="card-h"><h3>🗄 الأرشيف</h3><div className="row">{data && <ExportBtn name="الأرشيف" rows={() => data.rows.map((a: any) => ({ الملف: a.title || a.name, التصنيف: a.category, المصدر: srcOf(a).label, "تاريخ المستند": fmtDate(a.docDate), "ينتهي في": fmtDate(a.expiresAt), الوسوم: a.tags, "أُضيف بواسطة": a.createdBy, "تاريخ الإضافة": fmtDate(a.createdAt) }))} />}<PackBtn from={from} to={to} entity={tab === "general" ? "archive" : entity} category={category} />{W && <button className="btn primary sm" onClick={() => setUp(true)}>＋ أرشفة مستند</button>}</div></div>
+      {tab !== "missing" ? <div className={"card" + (general ? " arch-layout" : "") + (over ? " arch-over" : "")} data-arch-card onDragOver={(e) => { if (!W || !general) return; e.preventDefault(); setOver(true); }} onDragLeave={(e) => { if (e.currentTarget === e.target) setOver(false); }} onDrop={(e) => { if (!W || !general) return; e.preventDefault(); setOver(false); drop(filesOf(e)); }}>
+        {general && <FolderPane data={fold.data} value={folder} onChange={(v) => { setFolder(v); setPicked([]); }} canWrite={W} onChanged={reload} />}
+        <div className="arch-main">
+        <div className="card-h"><h3>🗄 الأرشيف</h3><div className="row">{data && <ExportBtn name="الأرشيف" rows={() => data.rows.map((a: any) => ({ الملف: a.title || a.name, التصنيف: a.category, المصدر: srcOf(a).label, "تاريخ المستند": fmtDate(a.docDate), "ينتهي في": fmtDate(a.expiresAt), الوسوم: a.tags, "أُضيف بواسطة": a.createdBy, "تاريخ الإضافة": fmtDate(a.createdAt) }))} />}<PackBtn from={from} to={to} entity={tab === "general" ? "archive" : entity} category={category} /><span className="chip-toggle" role="group" aria-label="طريقة العرض"><button data-arch-view="list" className={!grid ? "on" : ""} onClick={() => setGrid(false)}>قائمة</button><button data-arch-view="grid" className={grid ? "on" : ""} onClick={() => setGrid(true)}>شبكة</button></span>{W && <button className="btn primary sm" onClick={() => setUp(true)}>＋ أرشفة مستند</button>}</div></div>
+        {general && W && <div className="card-b small muted arch-hint" data-arch-drop>{dropping ? "جارٍ الأرشفة…" : `اسحب الملفات إلى هنا لأرشفتها مباشرة${/^[0-9a-f-]{36}$/.test(folder) ? ` في «${(fold.data?.folders || []).find((f: any) => f.id === folder)?.name || ""}»` : ""} — عدة ملفات دفعة واحدة.`}</div>}
+        {(tags.data || []).length > 0 && <div className="card-b row" style={{ gap: 6, paddingBottom: 0, flexWrap: "wrap" }} data-arch-tags><span className="small muted">الوسوم:</span>{(tags.data || []).slice(0, 24).map((x: any) => <button key={x.tag} data-arch-tag={x.tag} className={"chip" + (tag === x.tag ? " on" : "")} onClick={() => setTag(tag === x.tag ? "" : x.tag)}>#{x.tag} <b className="num">{x.n}</b></button>)}</div>}
+        {picked.length > 0 && <BulkBar ids={picked} folders={fold.data?.folders || []} onDone={reload} onClear={() => setPicked([])} />}
         {data?.byKind?.length > 1 && <div className="card-b row arch-kinds" style={{ gap: 6, paddingBottom: 0 }}>{data.byKind.map((k: any) => <button key={k.label} className={"chip" + ((k.general ? category === k.k && (tab === "general" || entity === "archive") : entity === k.k && !category) ? " on" : "")} title={fmtSize(Number(k.bytes))} onClick={() => { if (k.general) { setCategory(category === k.k ? "" : k.k); if (tab === "all") setEntity("archive"); } else { setCategory(""); setEntity(entity === k.k ? "" : k.k); if (tab !== "all") setTab("all"); } }}>{k.label} <b className="num">{k.n}</b></button>)}</div>}
         <div className="card-b toolbar"><div className="search grow" style={{ minWidth: 220 }}><span className="ic">🔍</span><input className="input" placeholder="بحث باسم الملف، العنوان، الوسوم، رقم المستند، اسم العميل أو المورد…" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
           {tab === "all" && <Select value={entity} onChange={(e) => setEntity(e.target.value)} style={{ width: "auto" }}><option value="">كل المصادر</option>{Object.entries(ENT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>}
           <Select value={category} onChange={(e) => setCategory(e.target.value)} style={{ width: "auto" }}><option value="">كل التصنيفات</option>{(data?.categories || []).map((c: string) => <option key={c} value={c}>{c}</option>)}</Select>
           <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} /></div>
         {loading && !data ? <Loading /> : !data?.rows.length ? <Empty text={tab === "expiring" ? "لا توجد مستندات تنتهي قريباً ✓" : "لا توجد مستندات — المرفقات على الفواتير والمصروفات والسندات تظهر هنا تلقائياً"} /> : (
-          <div className="table-wrap"><table className="tbl"><thead><tr><th>الملف</th><th>التصنيف</th><th>المصدر</th><th>تاريخ المستند</th><th>ينتهي في</th><th>أُضيف</th><th></th></tr></thead>
-            <tbody>{data.rows.map((a: any) => { const s = srcOf(a); const days = a.expiresAt ? Math.round((Date.parse(String(a.expiresAt).slice(0, 10)) - Date.parse(today())) / 86400000) : null; return (
-              <tr key={a.id}><td><a style={{ cursor: "pointer", fontWeight: 600 }} onClick={() => openFile(a.id, a.name).catch((e) => toast(e.message, "err"))}>{ICON(a.mime)} {a.title || a.name}</a><div className="small muted">{a.title ? `${a.name} · ` : ""}{fmtSize(a.size)}{a.tags && <> · {String(a.tags).split(/[,،]/).map((t: string) => <span key={t} className="badge" style={{ marginInlineStart: 3 }}>{t.trim()}</span>)}</>}</div>{a.notes && <div className="small">{a.notes}</div>}</td>
+          grid ? <div className="arch-grid card-b" data-arch-grid>{data.rows.map((a: any, i: number) => <div key={a.id} className={"arch-tile" + (picked.includes(a.id) ? " on" : "")} data-arch-tile={a.id}>
+            {W && <input type="checkbox" aria-label="تحديد" checked={picked.includes(a.id)} onChange={() => setPicked(picked.includes(a.id) ? picked.filter((x) => x !== a.id) : [...picked, a.id])} />}
+            <button className="arch-thumb" onClick={() => setView(i)} title="معاينة">{a.thumb ? <img src={a.thumb} alt="" /> : <span>{ICON(a.mime)}</span>}</button>
+            <div className="arch-tname" title={a.title || a.name}>{a.title || a.name}</div><div className="small muted">{fmtSize(a.size)} · {fmtDate(a.createdAt)}</div>
+          </div>)}</div> : <div className="table-wrap"><table className="tbl" data-arch-table><thead><tr>{W && <th style={{ width: 30 }}><input type="checkbox" aria-label="تحديد الكل" data-arch-all checked={picked.length > 0 && picked.length === data.rows.length} onChange={(e) => setPicked(e.target.checked ? data.rows.map((x: any) => x.id) : [])} /></th>}<th>الملف</th><th>التصنيف</th><th>المصدر</th><th>تاريخ المستند</th><th>ينتهي في</th><th>أُضيف</th><th></th></tr></thead>
+            <tbody>{data.rows.map((a: any, i: number) => { const s = srcOf(a); const days = a.expiresAt ? Math.round((Date.parse(String(a.expiresAt).slice(0, 10)) - Date.parse(today())) / 86400000) : null; return (
+              <tr key={a.id} data-arch-row={a.id}>{W && <td><input type="checkbox" aria-label="تحديد" data-arch-pick checked={picked.includes(a.id)} onChange={() => setPicked(picked.includes(a.id) ? picked.filter((x) => x !== a.id) : [...picked, a.id])} /></td>}<td><a style={{ cursor: "pointer", fontWeight: 600 }} data-arch-open onClick={() => setView(i)}>{ICON(a.mime)} {a.title || a.name}</a><div className="small muted">{a.title ? `${a.name} · ` : ""}{fmtSize(a.size)}{a.tags && <> · {String(a.tags).split(/[,،]/).map((t: string) => <span key={t} className="badge" style={{ marginInlineStart: 3 }}>{t.trim()}</span>)}</>}</div>{a.notes && <div className="small">{a.notes}</div>}</td>
                 <td>{a.category || <span className="muted">{ENT[a.entity]}</span>}</td><td className="small">{s.to ? <Link to={s.to}>{s.label}</Link> : s.label}{a.amount && <div className="muted num">{Number(a.amount).toLocaleString("en", { minimumFractionDigits: 2 })}</div>}</td>
                 <td className="num small">{fmtDate(a.docDate)}</td><td className="small">{a.expiresAt ? <span className={"badge " + (days! < 0 ? "red" : days! <= 30 ? "amber" : "green")}>{fmtDate(a.expiresAt)} · {days! < 0 ? "منتهٍ" : `${days} يوم`}</span> : "—"}</td>
                 <td className="small">{a.createdBy}<div className="muted">{fmtDate(a.createdAt)}</div></td>
                 <td><div className="row" style={{ gap: 2, flexWrap: "nowrap" }}><button className="btn sm ghost" title="تنزيل" onClick={() => openFile(a.id, a.name, true).catch((e) => toast(e.message, "err"))}>⬇</button>{W && <button className="btn sm ghost" title="تصنيف ووسوم وتاريخ انتهاء" onClick={() => setEdit(a)}>✎</button>}</div></td></tr>); })}</tbody></table></div>)}
+        </div>
       </div> : <div className="card">
         <div className="card-h"><h3>مستندات ناقصة — فواتير مشتريات ومصروفات بلا مرفق</h3><div className="row"><DateRange from={mFrom} to={mTo} onChange={(a, b) => { setMFrom(a); setMTo(b); }} />{missing.data && <ExportBtn name="مستندات ناقصة" rows={() => missing.data!.map((m) => ({ النوع: m.label, الرقم: m.number, التاريخ: fmtDate(m.date), الطرف: m.party, الإجمالي: Number(m.total) }))} />}</div></div>
         <div className="card-b small muted">خصم ضريبة المدخلات والمراجعة يتطلبان الاحتفاظ بالفاتورة الأصلية. افتح المستند وأرفق صورته، أو أرسلها للمساعد الذكي فيُرفقها تلقائياً.</div>
@@ -147,8 +172,9 @@ export function ArchivePage() {
           <tbody>{missing.data.map((m) => <tr key={m.id}><td>{m.label}</td><td className="num">{m.number}</td><td className="num">{fmtDate(m.date)}</td><td>{m.party}</td><td className="n"><Money v={m.total} /></td><td><Link className="btn sm ghost" to={m.entity === "invoice" ? `/doc/${m.id}` : "/expenses"}>فتح وإرفاق ←</Link></td></tr>)}</tbody>
           <tfoot><tr><td colSpan={4}>{missing.data.length} مستند</td><td className="n"><Money v={missing.data.reduce((a, m) => a + Number(m.total), 0)} /></td><td /></tr></tfoot></table></div>}
       </div>}
-      {up && <ArchiveUpload categories={data?.categories || []} onClose={(s) => { setUp(false); if (s) reload(); }} />}
+      {up && <ArchiveUpload categories={data?.categories || []} folderId={general && /^[0-9a-f-]{36}$/.test(folder) ? folder : null} onClose={(s) => { setUp(false); if (s) reload(); }} />}
       {edit && <ArchiveMeta a={edit} categories={data?.categories || []} onClose={(s) => { setEdit(null); if (s) reload(); }} />}
+      {view !== null && data?.rows?.length > 0 && <FilePreview files={data.rows} start={view} onClose={() => setView(null)} />}
     </div>
   );
 }
@@ -180,13 +206,13 @@ function PackBtn({ from, to, entity, category }: { from: string; to: string; ent
   };
   return <button className="btn sm" disabled={busy} title="كل مستندات الفترة في مجلدات مع فهرس — لتسليمها للمراجع" onClick={go}>{busy ? "…جارٍ التجهيز" : "📦 حزمة المراجع (ZIP)"}</button>;
 }
-function ArchiveUpload({ categories, onClose }: { categories: string[]; onClose: (s?: boolean) => void }) {
+function ArchiveUpload({ categories, folderId, onClose }: { categories: string[]; folderId?: string | null; onClose: (s?: boolean) => void }) {
   const { run, busy } = useAction();
   const [f, setF] = useState<any>({ category: "عقد" });
   const [files, setFiles] = useState<File[]>([]);
   const inp = useRef<HTMLInputElement>(null);
   return (
-    <Modal title="أرشفة مستند للمنشأة" onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" disabled={busy || !files.length} onClick={() => run(async () => { for (const file of files) { if (file.size > 8 * 1048576) throw new Error(`«${file.name}» أكبر من 8 ميجابايت`); const body = { ...f, title: files.length > 1 && f.title ? `${f.title} — ${file.name}` : f.title, name: file.name, mime: file.type || "application/octet-stream", data: await readB64(file) };
+    <Modal title="أرشفة مستند للمنشأة" onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" disabled={busy || !files.length} onClick={() => run(async () => { for (const file of files) { if (file.size > 8 * 1048576) throw new Error(`«${file.name}» أكبر من 8 ميجابايت`); const body = { ...f, folderId: folderId || null, title: files.length > 1 && f.title ? `${f.title} — ${file.name}` : f.title, name: file.name, mime: file.type || "application/octet-stream", data: await readB64(file) };
         try { await api("/archive/upload", { body }); } catch (e: any) { if (e?.code !== "DUPLICATE") throw e; if (confirmDlg(`${e.message}\n\nحفظ نسخة ثانية من «${file.name}»؟`)) await api("/archive/upload", { body: { ...body, allowDuplicate: true } }); } } onClose(true); }, "تمت الأرشفة")}>حفظ في الأرشيف</button></>}>
       <div className="attach" style={{ marginTop: 0 }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); setFiles(Array.from(e.dataTransfer.files)); }}>
         <div className="row between"><b>{files.length ? files.map((x) => x.name).join("، ") : "اسحب الملفات هنا (صور، PDF، Word، Excel — حتى 8 ميجابايت)"}</b><button className="btn sm" onClick={() => inp.current?.click()}>اختيار ملفات</button><input ref={inp} hidden type="file" multiple onChange={(e) => setFiles(Array.from(e.target.files || []))} /></div>
