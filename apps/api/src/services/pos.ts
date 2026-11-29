@@ -1,4 +1,5 @@
 /** Point of sale: sessions (shifts), sales, returns, session close with cash count. */
+import { claimForSale, linkSale } from "./terminals";
 import { Db } from "../db/pool";
 import { bad, conflict, r2, D, num, today } from "../lib/core";
 import { post, nextNumber, warehouseBranch } from "../accounting/engine";
@@ -111,7 +112,14 @@ export async function posSale(t: Db, company: any, user: { id: string; name: str
   const inv = await t.one(`SELECT total FROM invoices WHERE id=$1`, [draft.id]);
   const total = Number(inv.total);
   const fixed = (s.tenders || []).filter((x) => x.amount !== null && x.amount !== undefined).reduce((a, x) => a + num(x.amount), 0);
-  const tenders = (s.tenders || []).map((x: any) => ({ method: x.method, amount: x.amount === null || x.amount === undefined ? r2(total - fixed) : r2(num(x.amount)), ...(x.ref && x.method !== "CASH" ? { ref: String(x.ref).trim().slice(0, 40) } : {}) })).filter((x) => x.amount > 0);
+  const tenders = (s.tenders || []).map((x: any) => ({ method: x.method, amount: x.amount === null || x.amount === undefined ? r2(total - fixed) : r2(num(x.amount)), ...(x.ref && x.method !== "CASH" ? { ref: String(x.ref).trim().slice(0, 40) } : {}), ...(x.terminalPaymentId && x.method === "CARD" ? { terminalPaymentId: String(x.terminalPaymentId) } : {}) })).filter((x) => x.amount > 0);
+  // 3.64.0: a card part paid on a linked terminal — the approved payment is checked, its reference becomes the tender's, and it is tied to the invoice
+  const claimed: { id: string }[] = [];
+  for (const x of tenders as any[]) if (x.terminalPaymentId) {
+    const tp = await claimForSale(t, company.id, x.terminalPaymentId, x.amount);
+    if (!x.ref) x.ref = String(tp.rrn || tp.authCode || tp.reference).slice(0, 40);
+    claimed.push({ id: tp.id }); delete x.terminalPaymentId;
+  }
   const paid = r2(tenders.reduce((a, x) => a + x.amount, 0));
   const credit = tenders.find((x) => x.method === "CREDIT");
   let cashChange = 0;
@@ -150,6 +158,7 @@ export async function posSale(t: Db, company: any, user: { id: string; name: str
   const cashPart = r2(postTenders.filter((x) => x.method === "CASH").reduce((a, x) => a + x.amount, 0));
   const cardPart = r2(postTenders.filter((x) => x.method !== "CASH").reduce((a, x) => a + x.amount, 0));
   await t.exec(`UPDATE pos_sessions SET cash_sales=cash_sales+$2, card_sales=card_sales+$3, orders_count=orders_count+1 WHERE id=$1`, [session.id, cashPart, cardPart]);
+  for (const cl of claimed) await linkSale(t, cl.id, posted.id);
   if (s.clientRef) await t.exec(`UPDATE invoices SET client_ref=$2 WHERE id=$1`, [posted.id, s.clientRef]);
   if (redeem) await recordRedemption(t, companyId, partner.id, posted.id, redeem.points, r2(redeem.value), user.name);
   return { ...(await getInvoice(t, companyId, posted.id)), cashChange };

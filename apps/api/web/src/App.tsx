@@ -148,6 +148,7 @@ const LoyaltyPage = lz(() => import("./pages/Round28"), "LoyaltyPage");
 
 const RolesPage = lz(() => import("./pages/Roles"), "RolesPage");
 const CompaniesPage = lz(() => import("./pages/Roles"), "CompaniesPage");
+const TerminalsPage = lz(() => import("./pages/Terminals"), "TerminalsPage");
 const ForgotPage = lz(() => import("./pages/Round363"), "ForgotPage");
 const ResetPage = lz(() => import("./pages/Round363"), "ResetPage");
 const ApprovalsPage = lz(() => import("./pages/Round363"), "ApprovalsPage");
@@ -385,6 +386,7 @@ export function App() {
                 <Route path="/companies" element={<CompaniesPage />} />
                 <Route path="/operations" element={<OperationsPage />} />
                 <Route path="/approvals" element={<ApprovalsPage />} />
+                <Route path="/pos/terminals" element={<TerminalsPage />} />
                 <Route path="/sales-reps" element={<SalesRepsPage />} />
                 <Route path="/sales-reps/:id" element={<RepStatementPage />} />
                 <Route path="/my-commission" element={<MyCommissionPage />} />

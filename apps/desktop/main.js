@@ -425,6 +425,26 @@ ipcMain.handle("printers", async (e) => {
   const list = await win.webContents.getPrintersAsync();
   return list.map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!p.isDefault }));
 });
+// ── 3.64.0: card terminal on this PC or the local network ────────────────────────────────────────────────────────
+// The till asks the provider's local program (for example a Web ECR service on http://localhost:5000) and waits for its answer.
+ipcMain.handle("terminal-request", async (e, req) => {
+  if (!fromApp(e)) return { ok: false, error: "غير مسموح" };
+  let u;
+  try { u = new URL(String(req && req.url)); } catch { return { ok: false, error: "عنوان الجهاز غير صحيح" }; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return { ok: false, error: "عنوان الجهاز غير صحيح" };
+  const method = ["POST", "PUT", "GET"].includes(String(req.method)) ? String(req.method) : "POST";
+  const headers = {};
+  for (const [k, v] of Object.entries((req && req.headers) || {}).slice(0, 12)) if (/^[A-Za-z0-9-]+$/.test(k)) headers[k] = String(v).slice(0, 2000);
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), Math.max(3000, Math.min(180000, Number(req.timeoutMs) || 120000)));
+  try {
+    const res = await fetch(u.toString(), { method, headers, body: method === "GET" ? undefined : String(req.body == null ? "" : req.body).slice(0, 20000), signal: ac.signal });
+    const text = (await res.text()).slice(0, 200000);
+    return { ok: res.ok, status: res.status, body: text };
+  } catch (err) {
+    return { ok: false, error: err && err.name === "AbortError" ? "انتهت المهلة ولم يرد الجهاز" : "تعذّر الاتصال ببرنامج الجهاز — تأكد أنه يعمل على هذا الحاسب" };
+  } finally { clearTimeout(timer); }
+});
 ipcMain.handle("print-html", async (e, { html, opts }) => {
   if (!fromApp(e)) return { ok: false, error: "غير مسموح" };
   const o = opts || {};

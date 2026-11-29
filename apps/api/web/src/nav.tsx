@@ -236,6 +236,7 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/settings/templates", label: "قوالب الفواتير والإيصالات", perm: "settings.read", company: true },
     { to: "/backups", label: "الحفظ اليومي (النسخ الاحتياطية)", perm: "settings.read", company: true },
     { to: "/pos/setup", label: "نقطة البيع: النشاط والطاولات", perm: "settings.read", company: true },
+    { to: "/pos/terminals", label: "نقطة البيع: أجهزة الشبكة (مدى)", perm: "settings.read", company: true },
     { to: "/pos/modifiers", label: "نقطة البيع: الإضافات ورسوم الخدمة", perm: "products.read", company: true },
     { to: "/recipes", label: "تكاليف المطاعم: الوصفات والتحضيرات", perm: "products.read", company: true },
     { to: "/pos/kitchen", label: "شاشة المطبخ", perm: "pos.use", company: true },
