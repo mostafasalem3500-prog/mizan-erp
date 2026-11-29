@@ -237,6 +237,8 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/settings/branches", label: "الفروع والمستودعات", perm: "settings.read", company: true },
     { to: "/account", label: "حسابي والأمان", perm: "dashboard.read" },
     { to: "/settings/users", label: "المستخدمون والصلاحيات", perm: "settings.read", company: true },
+    { to: "/roles", label: "الأدوار وصلاحياتها", perm: "users.read", company: true },
+    { to: "/companies", label: "منشآتي (أكثر من شركة)", perm: "dashboard.read" },
     { to: "/settings/currencies", label: "العملات", perm: "settings.read", company: true },
     { to: "/settings/integrations", label: "التكامل والربط (API)", perm: "settings.read", company: true },
     { to: "/settings/salla", label: "متجر سلة", perm: "settings.read", sa: true, company: true },
@@ -266,11 +268,25 @@ function score(to: string, pathname: string, search: string) {
 }
 
 /** Visible tree for this user, and the entry that matches the current page. */
+/** 3.61.0: screens the member's role hides (menu entries by address, whole groups as `g:key`). Set by the shell on every render. */
+export const navAccess: { hidden: string[] } = { hidden: [] };
+/** Whether an open address is one of the hidden screens: the same path, and the entry's own query when it has one. */
+export function screenHidden(pathname: string, search = "") {
+  if (!navAccess.hidden.length) return false;
+  const sp = new URLSearchParams(search);
+  const hit = (to: string) => { const [p, qs] = to.split("?"); if (p !== pathname) return false; if (!qs) return true; return [...new URLSearchParams(qs)].every(([k, v]) => sp.get(k) === v); };
+  if (navAccess.hidden.some((h) => !h.startsWith("g:") && hit(h))) return true;
+  // a hidden group hides the screens under it
+  return NAV_TREE.some((g) => navAccess.hidden.includes("g:" + g.key) && (g.to ? hit(g.to) : g.items!.some((i) => !i.to.includes("?") && hit(i.to))));
+}
+
 export function useNav(can: (p: string) => boolean, lockedBranch: boolean) {
   const loc = useLocation();
+  const hid = navAccess.hidden;
   const tree = NAV_TREE.map((g) => {
-    if (g.to) return can(g.perm!) ? g : null;
-    const items = g.items!.filter((i) => !(i.sa && CFG.country !== "SA") && !(i.eg && CFG.country !== "EG") && can(i.perm) && !(lockedBranch && i.company));
+    if (hid.includes("g:" + g.key)) return null;
+    if (g.to) return can(g.perm!) && !hid.includes(g.to) ? g : null;
+    const items = g.items!.filter((i) => !hid.includes(i.to) && !(i.sa && CFG.country !== "SA") && !(i.eg && CFG.country !== "EG") && can(i.perm) && !(lockedBranch && i.company));
     return items.some((i) => !i.action) ? { ...g, items } : null;
   }).filter(Boolean) as NavGroup[];
   const active = (() => {

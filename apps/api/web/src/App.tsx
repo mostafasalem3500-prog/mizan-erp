@@ -5,7 +5,7 @@ import { GlobalSearch } from "./pages/Search";
 const CharityApp = React.lazy(() => import("./charity/CharityApp").then((m) => ({ default: m.CharityApp })));
 const charityDefault = async () => (CFG.charity ? (await import("./charity/CharityApp")).charityDefault() : false);
 import { CFG, BASE_TITLE } from "./shared/country";
-import { SideNav, useNav } from "./nav";
+import { SideNav, useNav, navAccess, screenHidden } from "./nav";
 import { Dashboard } from "./pages/Dashboard"; // the landing screen ships with the shell
 import { setSheetMeta } from "./shared/sheet";
 import { ThemeToggle } from "./pages/Round28";
@@ -146,6 +146,9 @@ const CvpPage = lz(() => import("./pages/Round31"), "CvpPage");
 const PromotionsPage = lz(() => import("./pages/Round28"), "PromotionsPage");
 const LoyaltyPage = lz(() => import("./pages/Round28"), "LoyaltyPage");
 
+const RolesPage = lz(() => import("./pages/Roles"), "RolesPage");
+const CompaniesPage = lz(() => import("./pages/Roles"), "CompaniesPage");
+
 const ROLE_PERMS: Record<string, string[]> = {
   OWNER: ["*"], ADMIN: ["*"],
   ACCOUNTANT: ["*.read", "sales.write", "purchases.write", "payments.write", "expenses.write", "accounting.write", "inventory.write", "assets.write", "vat.write", "pos.use", "partners.write", "products.write", "mfg.write"],
@@ -156,9 +159,10 @@ const ROLE_PERMS: Record<string, string[]> = {
   HR: ["hr.read", "hr.write", "dashboard.read"],
   VIEWER: ["*.read"],
 };
-function canRole(role: string | null, perm: string, superAdmin = false) {
+function canRole(role: string | null, perm: string, superAdmin = false, perms?: string[] | null) {
   if (superAdmin) return true;
-  const ps = ROLE_PERMS[role || ""] || [];
+  // 3.61.0: the server sends the role's permissions (built-in or defined by the establishment); the table above is the fallback
+  const ps = perms && perms.length ? perms : ROLE_PERMS[role || ""] || [];
   return ps.includes("*") || ps.includes(perm) || (perm.endsWith(".read") && ps.includes("*.read")) || (perm === "hr.read" && ps.includes("accounting.read")) || (perm === "hr.write" && ps.includes("accounting.write"));
 }
 
@@ -211,6 +215,8 @@ export function App() {
   useEffect(() => { if (session.token) reload(); const h = () => { setMe(null); nav("/login"); }; window.addEventListener("mz-logout", h); return () => window.removeEventListener("mz-logout", h); }, []);
   useEffect(() => setMenu(false), [loc.pathname]);
   useEffect(() => { if (me?.company) warmScreens(); }, [!!me?.company]);
+  // 3.61.0: the role's own first screen, once after signing in or opening the program
+  useEffect(() => { const l = !me?.superAdmin && me?.access?.landing; if (me?.company && l && l !== "/" && loc.pathname === "/") nav(l, { replace: true }); }, [me?.user?.id, me?.company?.id]);
   if (loc.pathname.startsWith("/p/")) return <React.Suspense fallback={Wait}><Routes><Route path="/p/:token" element={<PublicInvoice />} /></Routes></React.Suspense>;
   if (loc.pathname.startsWith("/v/")) return <React.Suspense fallback={Wait}><Routes><Route path="/v/:token" element={<DonationVerify />} /></Routes></React.Suspense>;
   if (loc.pathname.startsWith("/c/")) return <React.Suspense fallback={Wait}><Routes><Route path="/c/:token" element={<CustomerPortal />} /></Routes></React.Suspense>;
@@ -218,12 +224,17 @@ export function App() {
   if (loading) return <div className="empty" style={{ paddingTop: 120 }}><span className="spinner" /></div>;
   if (!me && down && session.token) return <div className="empty" style={{ paddingTop: 120 }} data-server-wait><span className="spinner" /><div style={{ marginTop: 14 }}>تعذّر الوصول إلى الخادم الآن — نعيد المحاولة تلقائياً، وجلستك محفوظة.</div><button className="btn mt" onClick={() => { tries.current = 0; reload(); }}>إعادة المحاولة الآن</button></div>;
   if (!me) return <React.Suspense fallback={null}><Routes><Route path="/privacy" element={<LegalPage kind="privacy" />} /><Route path="/terms" element={<LegalPage kind="terms" />} /><Route path="/register" element={<AuthPage mode="register" onDone={reload} />} /><Route path="*" element={<AuthPage mode="login" onDone={reload} />} /></Routes></React.Suspense>;
-  const can = (p: string) => canRole(me.role, p, me.superAdmin);
+  const can = (p: string) => canRole(me.role, p, me.superAdmin, me.access?.perms);
+  const access = me.superAdmin ? null : me.access;
+  navAccess.hidden = access?.hidden || [];
   setSheetMeta(me.company ? { company: me.company.nameAr, taxId: me.company.vatNumber, taxLabel: CFG.taxIdLabel } : {});
   if (!me.company) return <AppCtx.Provider value={{ me, reload, can }}><NoCompany /></AppCtx.Provider>;
   const logout = () => { if (session.token) api("/auth/logout", { body: {} }).catch(() => undefined); session.token = null; setMe(null); nav(loc.pathname.startsWith("/charity") || CFG.assoc ? "/charity" : "/login"); };
   if (loc.pathname === "/charity" || loc.pathname.startsWith("/charity/")) return CFG.charity ? <AppCtx.Provider value={{ me, reload, can }}><React.Suspense fallback={<div className="empty" style={{ paddingTop: 120 }}><span className="spinner" /></div>}><CharityApp onLogout={logout} /></React.Suspense></AppCtx.Provider> : <Navigate to="/" replace />;
   const isPos = loc.pathname === "/pos";
+  // 3.61.0: a cashier whose role is «the selling screen only» sees the point of sale and nothing else
+  if (access?.posOnly && !isPos) return <Navigate to="/pos" replace />;
+  const blocked = !isPos && screenHidden(loc.pathname, loc.search);
   return (
     <AppCtx.Provider value={{ me, reload, can }}>
       {isPos ? (
@@ -261,7 +272,7 @@ export function App() {
             </div>
             <NetBar /><OfflineNote />
             <div className="content" id="content" role="main" tabIndex={-1}>
-              <ScreenGuard resetKey={loc.pathname}><React.Suspense fallback={Wait}><Routes>
+              <ScreenGuard resetKey={loc.pathname}>{blocked ? <div className="card" data-screen-hidden><div className="card-b"><h3>هذه الشاشة غير متاحة لدورك</h3><p className="muted">دورك «{me.roles?.[me.role] || me.role}» لا يعرض هذه الشاشة. إن احتجتها فاطلبها من مالك المنشأة أو مدير النظام.</p><NavLink to="/" className="btn primary sm">الرجوع إلى الرئيسية</NavLink></div></div> : <React.Suspense fallback={Wait}><Routes>
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/sectors" element={<SectorsPage />} />
                 <Route path="/whats-new" element={<WhatsNewPage />} />
@@ -358,6 +369,8 @@ export function App() {
                 <Route path="/notes" element={<NotesPage />} />
                 <Route path="/combined" element={<CombinedPage />} />
                 <Route path="/account" element={<AccountPage />} />
+                <Route path="/roles" element={<RolesPage />} />
+                <Route path="/companies" element={<CompaniesPage />} />
                 <Route path="/daily" element={<DailyPage />} />
                 <Route path="/projects/:id" element={<ProjectDetailPage />} />
                 <Route path="/pos/kitchen" element={<KitchenPage />} />
@@ -388,7 +401,7 @@ export function App() {
                 <Route path="/settings/:tab" element={<SettingsPage />} />
                 <Route path="/admin" element={me.superAdmin ? <AdminPage /> : <Navigate to="/" />} />
                 <Route path="*" element={<Navigate to="/" />} />
-              </Routes></React.Suspense></ScreenGuard>
+              </Routes></React.Suspense>}</ScreenGuard>
             </div>
           </div>
         </div>
@@ -407,10 +420,12 @@ function SubscriptionLine({ me }: { me: any }) {
 
 function CompanySwitcher({ me, onSwitched }: { me: any; onSwitched: () => void }) {
   const toast = useToast();
+  const nav = useNavigate();
   if (!me.companies || me.companies.length < 2) return null;
   return (
-    <Select value={me.company.id} style={{ width: 200 }} onChange={async (e) => { try { const r = await api("/auth/switch", { body: { companyId: e.target.value } }); session.token = r.token; onSwitched(); } catch (er: any) { toast(er.message, "err"); } }}>
+    <Select value={me.company.id} style={{ width: 200 }} aria-label="المنشأة" onChange={async (e) => { if (e.target.value === "+") { nav("/companies"); return; } try { const r = await api("/auth/switch", { body: { companyId: e.target.value } }); session.token = r.token; onSwitched(); } catch (er: any) { toast(er.message, "err"); } }}>
       {me.companies.map((c: any) => <option key={c.id} value={c.id}>{c.nameAr}</option>)}
+      <option value="+">＋ منشآتي ومنشأة جديدة…</option>
     </Select>
   );
 }

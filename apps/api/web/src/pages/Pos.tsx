@@ -2,7 +2,7 @@ import { CUR, CFG } from "../shared/country";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import QRCode from "qrcode";
-import { api, q, useFetch, money, Money, Loading, Modal, Field, Input, NumInput, Select, Picker, partnerFetcher, useAction, useToast, useCompanyContext, useLocalState, fmtDT, METHOD_AR, Badge, confirmDlg, matches } from "../lib";
+import { api, q, useFetch, money, Money, Loading, Modal, Field, Input, NumInput, Select, Picker, partnerFetcher, useAction, useToast, useCompanyContext, useLocalState, fmtDT, METHOD_AR, Badge, confirmDlg, matches, signOut } from "../lib";
 import { Thermal, QuickPartner } from "./Documents";
 import { RestaurantHome, OrderBar, KitchenTicket, PreBill, MoveModal, SplitModal, NoteModal } from "./Restaurant";
 import { ProductImagesModal } from "./ProductImages";
@@ -20,6 +20,9 @@ export function PosPage() {
   const toast = useToast();
   const { me, can } = useCompanyContext();
   const { run, busy } = useAction();
+  // 3.61.0: a role that shows the selling screen only has nowhere to go back to — the button signs out
+  const posOnly = !me.superAdmin && !!me.access?.posOnly;
+  const leave = () => { if (!posOnly) nav("/"); else if (confirmDlg("تسجيل الخروج؟ الوردية تبقى مفتوحة حتى تُقفل.")) signOut(); };
   const sess = useFetch("/pos/session");
   // zero-stock items the cashier already confirmed selling in this ticket
   const oversellOk = React.useRef<Record<string, boolean>>({});
@@ -212,7 +215,7 @@ export function PosPage() {
   if (!session) {
     return (
       <div className="auth"><div className="form"><div className="box card"><div className="card-b">
-        <div className="row mb"><button className="btn sm" onClick={() => nav("/")}>← الرئيسية</button><h1 style={{ fontSize: 20, margin: 0 }}>فتح وردية نقطة البيع</h1></div>
+        <div className="row mb"><button className="btn sm" data-pos-leave onClick={leave}>{posOnly ? "تسجيل الخروج" : "← الرئيسية"}</button><h1 style={{ fontSize: 20, margin: 0 }}>فتح وردية نقطة البيع</h1></div>
         <p className="muted">الكاشير: <b>{me.user.fullName}</b> · المنشأة: {me.company.nameAr}</p>
         {(posWh.data?.length || 0) > 1 && <Field label="المستودع / الفرع"><Select value={posWhId} onChange={(e) => setPosWhId(e.target.value)}><option value="">تلقائي{posWh.data![0]?.mine ? " — مستودع فرعي" : ""}</option>{posWh.data!.map((w: any) => <option key={w.id} value={w.id}>{w.name}{w.branchName ? ` — ${w.branchName}` : ""}</option>)}</Select></Field>}
         <Field label={`النقدية الافتتاحية في الدرج (${CUR()})`}><NumInput autoFocus value={openCash} onChange={(e) => setOpenCash(e.target.value)} placeholder="0" /></Field>
@@ -226,7 +229,7 @@ export function PosPage() {
       {showHome && <RestaurantHome data={restF.data} reload={restF.reload} session={session} online={online} busy={busy} onOpen={openOrder} onClose={() => setCloseOpen(true)} onReturn={() => setReturnOpen(true)} />}
       <div className="catalog" hidden={showHome}>
         <div className="cat-head">
-          <button className="btn sm" onClick={() => nav("/")}>← النظام</button>
+          <button className="btn sm" data-pos-leave onClick={leave}>{posOnly ? "⏻ خروج" : "← النظام"}</button>
           <div className="search grow" style={{ minWidth: 220 }}><span className="ic">🔍</span><input ref={searchRef} className="input" placeholder="بحث / باركود (F2)" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={onSearchKey} autoFocus /></div>
           <span className="badge teal">وردية {session.number} · {session.orders} طلب</span>
           {!online && <span className="badge red">غير متصل</span>}

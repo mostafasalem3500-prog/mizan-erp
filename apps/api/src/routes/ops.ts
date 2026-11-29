@@ -4,7 +4,7 @@ import { autoSubmit } from "../eta/eta";
 import { Router } from "express";
 import { db, tx } from "../db/pool";
 import { h, bad, conflict, req as need, num, paging, today, isDate, r2, sum } from "../lib/core";
-import { authenticate, perm, cid, actor, p } from "../lib/auth";
+import { authenticate, perm, cid, actor, p, can } from "../lib/auth";
 import { audit } from "./master";
 import * as inv from "../services/invoices";
 import { createPayment, cancelPayment } from "../services/payments";
@@ -106,14 +106,14 @@ ops.get("/brief", perm("reports.read"), h(async (req) => daily.brief(db, cid(req
 ops.get("/quick-entry/kinds", perm("dashboard.read"), h(async () => Object.entries(daily.QUICK_KINDS).map(([kind, k]) => ({ kind, ar: k.ar, dir: k.dir, why: k.why }))));
 ops.post("/quick-entry/preview", perm("payments.write"), h(async (req) => previewEntry(async (t) => { const e: any = await misc.manualJournal(t, cid(req), actor(req), await daily.quickLines(t, cid(req), req.body || {})); return { journalId: e.id }; })));
 ops.post("/quick-entry", perm("payments.write"), h(async (req) => {
-  if (req.company.accounting?.journalApproval && !req.auth.superAdmin && !["OWNER", "ADMIN"].includes(req.auth.role || "")) throw conflict("اعتماد القيود مفعّل: هذه العملية يسجّلها المالك أو المدير، أو تُدخل قيداً يُرسل للاعتماد");
+  if (req.company.accounting?.journalApproval && !req.auth.superAdmin && !can(req.auth.role, "approve.journals")) throw conflict("اعتماد القيود مفعّل: هذه العملية يسجّلها المالك أو المدير، أو تُدخل قيداً يُرسل للاعتماد");
   const e: any = await tx(async (t) => misc.manualJournal(t, cid(req), actor(req), await daily.quickLines(t, cid(req), req.body || {})));
   await audit(req, "CREATE", "journal", e.id, { number: e.number, quick: req.body?.kind });
   return e;
 }));
 
 ops.post("/invoices/:id/post", dyn(true), h(async (req) => {
-  const override = !!req.body?.overrideCreditLimit && (["OWNER", "ADMIN"].includes(req.auth.role || "") || req.auth.superAdmin);
+  const override = !!req.body?.overrideCreditLimit && (can(req.auth.role, "override.credit") || req.auth.superAdmin);
   const doc = await tx((t) => inv.postInvoice(t, req.company, p(req).id, actor(req), { tenders: req.body?.tenders, overrideCreditLimit: override }));
   if (override) await audit(req, "CREDIT_LIMIT_OVERRIDE", "invoice", doc.id, { number: doc.number });
   await audit(req, "POST", "invoice", doc.id, { number: doc.number, total: doc.total, isDemo: doc.isDemo });
@@ -269,7 +269,7 @@ ops.get("/vat/review", perm("vat.read"), h(async (req) => (require("../services/
 ops.get("/vat/returns", perm("vat.read"), h(async (req) => db.rows(`SELECT v.*, e.number AS journal_number FROM vat_returns v LEFT JOIN journal_entries e ON e.id=v.journal_id WHERE v.company_id=$1 ORDER BY v.period_from DESC`, [cid(req)])));
 ops.post("/vat/returns", perm("vat.write"), h(async (req) => { const r = await tx((t) => misc.fileVatReturn(t, cid(req), actor(req), req.body.from, req.body.to)); await audit(req, "FILE_VAT", "vat_return", r.id, { net: r.netVat }); return r; }));
 ops.post("/vat/returns/:id/pay", perm("vat.write"), h(async (req) => tx((t) => misc.payVat(t, cid(req), actor(req), p(req).id, req.body.accountId, req.body.date))));
-ops.post("/fiscal-years/:id/close", perm("accounting.write"), h(async (req) => { if (!["OWNER", "ADMIN", "ACCOUNTANT"].includes(req.auth.role || "")) throw bad("الإقفال للمحاسب أو المالك فقط"); const r = await tx((t) => closeFiscalYear(t, cid(req), actor(req), p(req).id)); await audit(req, "CLOSE_YEAR", "fiscal_year", p(req).id, { net: r.netIncome }); return r; }));
+ops.post("/fiscal-years/:id/close", perm("accounting.write"), h(async (req) => { if (!can(req.auth.role, "close.year") && !req.auth.superAdmin) throw bad("الإقفال للمحاسب أو المالك فقط"); const r = await tx((t) => closeFiscalYear(t, cid(req), actor(req), p(req).id)); await audit(req, "CLOSE_YEAR", "fiscal_year", p(req).id, { net: r.netIncome }); return r; }));
 ops.post("/fiscal-years/:id/reopen", perm("accounting.write"), h(async (req) => { const r = await tx((t) => reopenFiscalYear(t, cid(req), p(req).id)); await audit(req, "REOPEN_YEAR", "fiscal_year", p(req).id); return r; }));
 
 // ─── ZATCA ─────────────────────────────────────────────────────────────────

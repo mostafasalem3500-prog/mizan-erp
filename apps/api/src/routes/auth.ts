@@ -20,11 +20,13 @@ import { db, tx } from "../db/pool";
 import { h, bad, req as need, AppError, conflict, today, addMonths } from "../lib/core";
 import { newSecret, verifyTotp, otpUri, hashCode, newRecoveryCodes } from "../lib/totp";
 import { trustedNow, desktopTrialEnd, forgetEntitlement, ACTIVATION_GRACE_DAYS } from "../services/desktopGuard";
-import { authenticate, signToken, subscriptionState, ROLES, superAdmin, AuthCtx } from "../lib/auth";
+import { authenticate, signToken, subscriptionState, ROLES, roleDef, superAdmin, AuthCtx } from "../lib/auth";
 import { seedCurrencies } from "../services/currency";
 import { seedChartOfAccounts, ensureFiscalYear } from "../accounting/engine";
 import { ensureZatcaConfig } from "../zatca/stamp";
 
+/** What the interface needs to know about the member's role: permissions, limits, hidden screens, the landing screen. The server checks every request itself. */
+const accessOf = (role: string | null) => { const d = roleDef(role); return { perms: d?.perms || [], limits: d?.limits || [], backdateDays: d?.backdateDays ?? null, hidden: d?.hidden || [], landing: d?.landing || null, posOnly: !!d?.posOnly, custom: !!d?.custom }; };
 export const auth = Router();
 
 const TRIAL_DAYS = Math.max(1, Math.min(90, Number(process.env.TRIAL_DAYS || 14)));
@@ -198,7 +200,8 @@ auth.get(
     const companies = await companiesOf(u.id);
     const company = req.company ? { ...req.company, memberRole: undefined, memberBranchId: undefined, memberRestrict: undefined } : null;
     const branch = req.auth.branchId ? await db.maybe(`SELECT id, code, name FROM branches WHERE id=$1`, [req.auth.branchId]) : null;
-    return { user: publicUser(u), companies, company, role: req.auth.role, branch, lockedBranch: req.auth.lockedBranchId ? branch : null, subscription: subscriptionState(req.company), roles: Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, v.ar])), superAdmin: !!u.isSuperAdmin, desktop: desktopInfo() };
+    return { user: publicUser(u), companies, company, role: req.auth.role, branch, lockedBranch: req.auth.lockedBranchId ? branch : null, subscription: subscriptionState(req.company), roles: { ...Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, v.ar])), ...(req.company ? Object.fromEntries((await db.rows(`SELECT id, name FROM company_roles WHERE company_id=$1 ORDER BY name`, [req.company.id])).map((r: any) => [`R:${r.id}`, r.name])) : {}) },
+      access: accessOf(req.auth.role), superAdmin: !!u.isSuperAdmin, desktop: desktopInfo() };
   }),
 );
 
@@ -217,7 +220,12 @@ auth.post(
   "/companies",
   h(async (req) => {
     const u = await db.one(`SELECT * FROM users WHERE id=$1`, [req.auth.userId]);
-    const name = String(need(req.body, "nameAr", "اسم المنشأة"));
+    // the shared showcase account stays one establishment: a visitor does not add establishments every other visitor would see
+    if (isShowcase(u)) throw new AppError(403, "إنشاء منشأة جديدة غير متاح على حساب العرض التجريبي المشترك — سجّل حساباً لتجربته", "SHOWCASE");
+    const name = String(need(req.body, "nameAr", "اسم المنشأة")).trim().slice(0, 120);
+    if (!name) throw bad("اكتب اسم المنشأة");
+    // 3.61.0: an account owns up to 20 establishments
+    if (!u.isSuperAdmin && (await db.one(`SELECT COUNT(*)::int c FROM memberships WHERE user_id=$1 AND role='OWNER' AND is_active`, [u.id])).c >= 20) throw bad("الحساب الواحد يملك حتى 20 منشأة");
     const c = await tx((t) => bootstrapCompany(t, { nameAr: name, nameEn: req.body.nameEn, vatNumber: req.body.vatNumber, crNumber: req.body.crNumber, city: req.body.city }, u.id));
     return { ...(await tokenFor(u, c.id, "OWNER", req, req.auth.sid)), companies: await companiesOf(u.id) };
   }),

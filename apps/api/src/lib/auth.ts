@@ -35,15 +35,37 @@ declare global {
   }
 }
 
-export const ROLES: Record<string, { ar: string; perms: string[] }> = {
+export type RoleDef = { ar: string; perms: string[]; limits?: string[]; backdateDays?: number | null; hidden?: string[]; landing?: string | null; posOnly?: boolean; custom?: boolean };
+/** Special powers, apart from reading and writing a section. «*» (owner, system manager) holds them all. */
+export const POWERS: Record<string, string> = {
+  "approve.journals": "اعتماد القيود وترحيلها مباشرة عند تفعيل الاعتماد",
+  "approve.payments": "اعتماد دفعات سداد الموردين",
+  "override.credit": "تجاوز حد ائتمان العميل",
+  "close.year": "إقفال السنة المالية",
+  "close.force": "قفل فترة مع موانع وإعادة فتح فترة مقفلة",
+};
+const FIN_WRITE = ["sales.write", "purchases.write", "payments.write", "expenses.write", "accounting.write", "inventory.write", "assets.write", "vat.write", "pos.use", "partners.write", "products.write", "mfg.write"];
+export const ROLES: Record<string, RoleDef> = {
   OWNER: { ar: "المالك", perms: ["*"] },
   ADMIN: { ar: "مدير النظام", perms: ["*"] },
+  // 3.61.0: runs finance — every section and every special power, without the establishment's settings and users
+  CFO: { ar: "المدير المالي", perms: ["*.read", ...FIN_WRITE, "hr.write", ...Object.keys(POWERS)] },
+  // heads the accounts: an accountant who also approves journals and payment runs and closes the year
+  CHIEF_ACCOUNTANT: { ar: "رئيس الحسابات", perms: ["*.read", ...FIN_WRITE, "approve.journals", "approve.payments", "close.year"] },
   ACCOUNTANT: {
     ar: "محاسب",
-    perms: ["*.read", "sales.write", "purchases.write", "payments.write", "expenses.write", "accounting.write", "inventory.write", "assets.write", "vat.write", "pos.use", "partners.write", "products.write", "mfg.write"],
+    perms: ["*.read", ...FIN_WRITE, "close.year"],
   },
+  // heads an operating department: reads everything, runs sales, purchases, stock and expenses; the ledger stays with accounts
+  DEPT_HEAD: { ar: "رئيس قسم", perms: ["*.read", "sales.write", "purchases.write", "expenses.write", "inventory.write", "partners.write", "products.write", "mfg.write", "override.credit"] },
+  // reviews: reads everything and approves or rejects what waits for approval; enters nothing
+  REVIEWER: { ar: "مراجع", perms: ["*.read", "approve.journals", "approve.payments"] },
+  // enters documents; may not delete, cancel or change what is saved, nor date entries more than a week back
+  DATA_ENTRY: { ar: "مدخل بيانات", perms: ["dashboard.read", "sales.read", "sales.write", "purchases.read", "purchases.write", "expenses.read", "expenses.write", "partners.read", "partners.write", "products.read", "inventory.read", "payments.read"], limits: ["no-delete", "no-cancel", "no-edit"], backdateDays: 7 },
   SALES: { ar: "مندوب مبيعات", perms: ["sales.read", "sales.write", "partners.read", "partners.write", "products.read", "inventory.read", "payments.read", "payments.write", "dashboard.read", "reports.sales"] },
   CASHIER: { ar: "كاشير", perms: ["pos.use", "products.read", "partners.read", "partners.write", "sales.read", "dashboard.read"] },
+  // the cashier whose device shows the point of sale and nothing else
+  POS_ONLY: { ar: "كاشير — شاشة البيع فقط", perms: ["pos.use", "products.read", "partners.read", "partners.write", "sales.read", "dashboard.read"], posOnly: true, landing: "/pos" },
   STOREKEEPER: { ar: "أمين مستودع", perms: ["products.read", "products.write", "inventory.read", "inventory.write", "purchases.read", "partners.read", "dashboard.read", "mfg.read", "mfg.write"] },
   PRODUCTION: { ar: "مشرف إنتاج", perms: ["mfg.read", "mfg.write", "products.read", "inventory.read", "inventory.write", "purchases.read", "partners.read", "dashboard.read"] },
   // 3.53.0: keeps the employee files, leave, documents, attendance and prepares/approves payroll; posting the run and
@@ -51,10 +73,14 @@ export const ROLES: Record<string, { ar: string; perms: string[] }> = {
   HR: { ar: "مسؤول الموارد البشرية", perms: ["hr.read", "hr.write", "dashboard.read"] },
   VIEWER: { ar: "مشاهد / مدقق", perms: ["*.read"] },
 };
+/** Roles the establishments defined themselves (key «R:<id>»), loaded when a member holding one signs a request. */
+const CUSTOM = new Map<string, RoleDef>();
+export const setCustomRole = (key: string, def: RoleDef | null) => { if (def) CUSTOM.set(key, { ...def, custom: true }); else CUSTOM.delete(key); };
+export const roleDef = (role: string | null): RoleDef | null => (role ? ROLES[role] || CUSTOM.get(role) || null : null);
+export const customRoleRow = (r: any): RoleDef => ({ ar: r.name, perms: r.perms || [], limits: r.limits || [], backdateDays: r.backdateDays ?? null, hidden: r.hidden || [], landing: r.landing || null, posOnly: !!r.posOnly });
 
 export function can(role: string | null, perm: string): boolean {
-  if (!role) return false;
-  const perms = ROLES[role]?.perms || [];
+  const perms = roleDef(role)?.perms || [];
   if (perms.includes("*") || perms.includes(perm)) return true;
   if (perm.endsWith(".read") && perms.includes("*.read")) return true;
   // HR screens were under accounting before 3.53.0: whoever kept them (the accountant) keeps them
@@ -62,6 +88,8 @@ export function can(role: string | null, perm: string): boolean {
   if (perm === "hr.write" && perms.includes("accounting.write")) return true;
   return false;
 }
+/** Every permission the role effectively holds, for the interface (the server checks each request itself). */
+export function effectivePerms(role: string | null): string[] { return roleDef(role)?.perms || []; }
 
 export function signToken(payload: AuthCtx) {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: "12h" });
@@ -106,6 +134,10 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
         req.company = row;
         if (isDesktopLocal()) row._entitlement = await desktopEntitlement(row.id);
         req.auth.role = row.memberRole;
+        if (String(row.memberRole).startsWith("R:")) {
+          const cr = await db.maybe(`SELECT * FROM company_roles WHERE id=$1 AND company_id=$2`, [/^[0-9a-f-]{36}$/i.test(row.memberRole.slice(2)) ? row.memberRole.slice(2) : null, row.id]);
+          setCustomRole(row.memberRole, cr ? customRoleRow(cr) : { ar: "دور محذوف", perms: [] });
+        }
         req.auth.branchId = row.memberBranchId || null;
         req.auth.lockedBranchId = row.memberRestrict && row.memberBranchId && !["OWNER", "ADMIN"].includes(row.memberRole) ? row.memberBranchId : null;
         if (req.auth.lockedBranchId) await applyBranchScope(req, row.id, req.auth.lockedBranchId);
@@ -148,11 +180,31 @@ export function subscriptionState(company: any): { active: boolean; readOnly: bo
   return { active: true, readOnly: false, daysLeft: days };
 }
 
+const CANCEL_RE = /\/(cancel|reverse|reverse-return|reopen|unapprove|void|purge)(\/|$)/;
+/** What the member's role forbids on saved documents: deleting, cancelling or reversing, changing, and dating entries far back. */
+export function limitRefusal(req: Request): string | null {
+  const d = roleDef(req.auth.role); if (!d) return null;
+  const lim = d.limits || [];
+  if (lim.includes("no-delete") && req.method === "DELETE") return "دورك لا يسمح بالحذف";
+  if (lim.includes("no-cancel") && req.method !== "GET" && CANCEL_RE.test(req.path)) return "دورك لا يسمح بالإلغاء أو العكس";
+  if (lim.includes("no-edit") && (req.method === "PUT" || req.method === "PATCH")) return "دورك لا يسمح بتعديل ما حُفظ";
+  if (d.backdateDays !== null && d.backdateDays !== undefined && req.method !== "GET") {
+    const dt = req.body && typeof req.body === "object" ? req.body.date : null;
+    if (typeof dt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dt)) {
+      const min = new Date(Date.now() - d.backdateDays * 86400000).toISOString().slice(0, 10);
+      if (dt < min) return `دورك لا يسمح بتاريخ أقدم من ${d.backdateDays} يوماً`;
+    }
+  }
+  return null;
+}
+
 /** Requires a company context + permission. Write permissions also require an active subscription. */
-export function perm(p: string) {
+export function perm(p: string, power?: string) {
   return (req: Request, _res: Response, next: NextFunction) => {
     if (!req.company) return next(new AppError(400, "اختر المنشأة أولاً", "NO_COMPANY"));
-    if (!can(req.auth.role, p) && !req.auth.superAdmin) return next(forbidden());
+    // `power`: a special power that opens this action to a member without the section's write permission (a reviewer approving)
+    if (!can(req.auth.role, p) && !(power && can(req.auth.role, power)) && !req.auth.superAdmin) return next(forbidden());
+    if (!p.endsWith(".read") && !req.auth.superAdmin) { const no = limitRefusal(req); if (no) return next(forbidden(no)); }
     if (!p.endsWith(".read")) {
       const s = subscriptionState(req.company);
       if (s.readOnly)

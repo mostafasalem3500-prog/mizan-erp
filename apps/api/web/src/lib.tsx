@@ -314,6 +314,8 @@ export const AppCtx = createContext<{ me: any; reload: () => void; can: (p: stri
 export function useDebounce<T>(v: T, ms = 300) { const [d, setD] = useState(v); useEffect(() => { const t = setTimeout(() => setD(v), ms); return () => clearTimeout(t); }, [v]); return d; }
 
 export function confirmDlg(msg: string) { return window.confirm(msg); }
+/** Ends the session from any screen (the point of sale of a cashier who sees nothing else). */
+export function signOut() { api("/auth/logout", { body: {} }).catch(() => undefined).finally(() => { session.token = null; window.dispatchEvent(new Event("mz-logout")); }); }
 
 export function BarChart({ data, keys, labels, colors }: { data: any[]; keys: string[]; labels: (d: any) => string; colors?: string[] }) {
   const max = Math.max(1, ...data.flatMap((d) => keys.map((k) => Math.abs(Number(d[k] || 0)))));
