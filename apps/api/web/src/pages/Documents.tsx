@@ -110,7 +110,7 @@ function calc(l: Line, incl: boolean) {
   return { net: Math.round(net * 100) / 100, vat: Math.round(vat * 100) / 100, rcVat: l.taxCode === "RC" ? Math.round(gross * CFG.vatRate) / 100 : 0 };
 }
 
-export function DocEditor({ direction, kind, id, onClose, originId, prefill, revise }: { direction: "SALE" | "PURCHASE"; kind: string; id?: string; onClose: (saved?: boolean) => void; originId?: string; prefill?: any; revise?: { amountPaid: number; revision: number } }) {
+export function DocEditor({ direction, kind, id, onClose, originId, prefill, revise, crmOppId }: { direction: "SALE" | "PURCHASE"; kind: string; id?: string; onClose: (saved?: boolean) => void; originId?: string; prefill?: any; revise?: { amountPaid: number; revision: number }; crmOppId?: string }) {
   const { me, can } = useCompanyContext();
   const toast = useToast();
   const nav = useNavigate(); const base = useBase();
@@ -199,7 +199,7 @@ export function DocEditor({ direction, kind, id, onClose, originId, prefill, rev
     if (partner?.id && kind !== "CREDIT_NOTE" && kind !== "DEBIT_NOTE" && !fc) api(`/products/${p.id}/last-price${q({ partnerId: partner.id, direction })}`).then((r) => { if (r?.last) setLines((ls) => ls.map((x) => (x.key === k && x.product?.id === p.id ? { ...x, last: r.last } : x))); }).catch(() => undefined);
   };
   const lastFor = (l: Line) => { const x = (l as any).last; if (!x) return null; const f = Number(l.uom?.factor || 1), tr = incl && l.taxCode === "S" ? 1 + CFG.vatRate / 100 : 1; return Math.round(x.price * f * tr * 10000) / 10000; };
-  const body = () => ({ direction, kind, date, dueDate: dueDate || null, partnerId: partner?.id, notes, supplierRef: supplierRef || null, costCenterId: costCenterId || null, ...(direction === "SALE" && repId !== undefined ? { salesRepId: repId } : {}), reason: reason || null, originId: originId || null, pricesIncludeVat: incl, currency, exchangeRate: fc ? rate : 1, priceListId: priceList?.id || null, warehouseId: warehouseId || undefined,
+  const body = () => ({ direction, kind, date, dueDate: dueDate || null, partnerId: partner?.id, notes, supplierRef: supplierRef || null, costCenterId: costCenterId || null, ...(crmOppId ? { crmOppId } : {}), ...(direction === "SALE" && repId !== undefined ? { salesRepId: repId } : {}), reason: reason || null, originId: originId || null, pricesIncludeVat: incl, currency, exchangeRate: fc ? rate : 1, priceListId: priceList?.id || null, warehouseId: warehouseId || undefined,
     lines: lines.filter((l) => l.product || l.description).map((l) => ({ productId: l.product?.id || null, accountId: l.account?.id || null, description: l.description, qty: l.qty, unitPrice: l.unitPrice, discountPct: l.discountPct, taxCode: l.taxCode, uomId: l.uom?.id || null, lotNo: l.lotNo || null, expiryDate: l.expiryDate || null, promotionId: l.promotionId || null, promoPct: l.promoPct || 0 })) });
   /** Sales: apply the offers valid on the document date (best offer per line, on top of the manual discount). */
   const applyOffers = () => run(async () => {

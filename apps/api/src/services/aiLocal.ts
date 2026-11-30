@@ -859,7 +859,7 @@ async function agentCore(body: { messages: any[] }, ctx: LocalCtx): Promise<Out>
   if (!a.amount && !wantsRecord(n)) {
     const eg0 = ctx.vatRate === 14;
     const explains = () => !!(FAQ.find((f) => !(f.sa && eg0) && !(f.eg && !eg0) && hit(f.keys, a.raw, n)) || findTopic(a.raw, n) || lessonFor(a.raw, n, eg0));
-    const howTo = /^(كيف|طريقه|ما معني|عرف|اشرح|هل يمكن|هل استطيع|هل اقدر) /.test(n) || (/^(ما هو|ماهو|ما هي|ماهي|ما الفرق) /.test(n) && explains());
+    const howTo = /^(كيف|طريقه|ما معني|عرف|اشرح|هل يمكن|هل استطيع|هل اقدر) /.test(n) || (/^(ما هو|ماهو|ما هي|ماهي|ما الفرق) /.test(n) && !/(مفتوحه|متاخره|متاخر|راكده|مكسوبه|خاسره|متوقفه|معطله|مستحقه|منتهيه|الان|عندنا|لدينا|هذا الشهر|هذه السنه|اليوم|التي|اللي)( |$|؟)/.test(n) && explains());
     if (!howTo) {
       const per = parsePeriod(n, ctx.today), P = per.explicit ? { from: per.from, to: per.to } : {};
       // what is mine

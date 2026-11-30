@@ -157,6 +157,17 @@ const MaintAssetsPage = lz(() => import("./pages/Maintenance"), "MaintAssetsPage
 const MaintAssetPage = lz(() => import("./pages/Maintenance"), "MaintAssetPage");
 const MaintOrdersPage = lz(() => import("./pages/Maintenance"), "MaintOrdersPage");
 const MaintPlansPage = lz(() => import("./pages/Maintenance"), "MaintPlansPage");
+// 3.69.0 — customer relationship management, incentive schemes and targets, cost and margin of items
+const CrmDashboard = lz(() => import("./pages/Crm"), "CrmDashboard");
+const LeadsPage = lz(() => import("./pages/Crm"), "LeadsPage");
+const PipelinePage = lz(() => import("./pages/Crm"), "PipelinePage");
+const OpportunityPage = lz(() => import("./pages/Crm"), "OpportunityPage");
+const CrmSettingsPage = lz(() => import("./pages/Crm"), "CrmSettingsPage");
+const LeadFormPublic = lz(() => import("./pages/Crm"), "LeadFormPublic");
+const IncentivesPage = lz(() => import("./pages/Incentives"), "IncentivesPage");
+const SchemePage = lz(() => import("./pages/Incentives"), "SchemePage");
+const MyTargetsPage = lz(() => import("./pages/Incentives"), "MyTargetsPage");
+const CostsPage = lz(() => import("./pages/Costs"), "CostsPage");
 const FleetDashboard = lz(() => import("./pages/Fleet"), "FleetDashboard");
 const VehiclesPage = lz(() => import("./pages/Fleet"), "VehiclesPage");
 const VehiclePage = lz(() => import("./pages/Fleet"), "VehiclePage");
@@ -310,6 +321,7 @@ export function App() {
   useEffect(() => { const l = !me?.superAdmin && me?.access?.landing; if (me?.company && l && l !== "/" && loc.pathname === "/") nav(l, { replace: true }); }, [me?.user?.id, me?.company?.id]);
   if (loc.pathname.startsWith("/p/")) return <React.Suspense fallback={Wait}><Routes><Route path="/p/:token" element={<PublicInvoice />} /></Routes></React.Suspense>;
   if (loc.pathname.startsWith("/v/")) return <React.Suspense fallback={Wait}><Routes><Route path="/v/:token" element={<DonationVerify />} /></Routes></React.Suspense>;
+  if (loc.pathname.startsWith("/l/")) return <React.Suspense fallback={Wait}><Routes><Route path="/l/:token" element={<LeadFormPublic />} /></Routes></React.Suspense>;
   if (loc.pathname.startsWith("/c/")) return <React.Suspense fallback={Wait}><Routes><Route path="/c/:token" element={<CustomerPortal />} /></Routes></React.Suspense>;
   if (loc.pathname.startsWith("/e/")) return <React.Suspense fallback={Wait}><Routes><Route path="/e/:token" element={<EmployeePortal />} /></Routes></React.Suspense>;
   // 3.63.0: a password link opens its own page, signed in or not
@@ -410,6 +422,15 @@ export function App() {
                 <Route path="/maintenance/assets/:id" element={<MaintAssetPage />} />
                 <Route path="/maintenance/orders" element={<MaintOrdersPage />} />
                 <Route path="/maintenance/plans" element={<MaintPlansPage />} />
+                <Route path="/crm" element={<CrmDashboard />} />
+                <Route path="/crm/leads" element={<LeadsPage />} />
+                <Route path="/crm/pipeline" element={<PipelinePage />} />
+                <Route path="/crm/opportunities/:id" element={<OpportunityPage />} />
+                <Route path="/crm/settings" element={<CrmSettingsPage />} />
+                <Route path="/incentives" element={<IncentivesPage />} />
+                <Route path="/incentives/s/:id" element={<SchemePage />} />
+                <Route path="/my-targets" element={<MyTargetsPage />} />
+                <Route path="/costs" element={<CostsPage />} />
                 <Route path="/fleet" element={<FleetDashboard />} />
                 <Route path="/fleet/vehicles" element={<VehiclesPage />} />
                 <Route path="/fleet/vehicles/:id" element={<VehiclePage />} />

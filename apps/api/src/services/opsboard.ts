@@ -11,6 +11,9 @@ import { dashboard as mfgDashboard } from "./manufacturing";
 import { dashboard as rentDashboard } from "./rentals";
 import { dashboard as subsDashboard } from "./subscriptions";
 import { hrDashboard } from "./hrcore";
+import { crmDashboard } from "./crm";
+import { dashboard as maintDashboard } from "./maintenance";
+import { dashboard as fleetDashboard } from "./fleet";
 
 type Kpi = { key: string; label: string; value: number; kind: "money" | "count" | "pct" | "qty"; prev?: number; changePct?: number | null; lowerIsBetter?: boolean; tone?: "bad" | "warn" | "good"; to?: string; now?: boolean };
 type Section = { key: string; label: string; ic: string; to: string; activity?: boolean; unused?: boolean; kpis: Kpi[]; top?: { title: string; rows: { label: string; value: number; kind?: string }[] }; error?: boolean };
@@ -168,6 +171,36 @@ export async function operationsBoard(t: Db, C: string, q: { from?: string; to?:
     return { key: "subs", label: "الاشتراكات", ic: "🔁", to: "/subs", activity: true, unused: !(c.active + c.trial + c.paused + c.ended), kpis: [
       now("mrr", "الإيراد الشهري المتكرر", m.mrr), now("active", "مشتركون نشطون", c.active, "count"), now("trial", "في فترة تجربة", c.trial, "count"),
       now("churn", "نسبة الانسحاب في 30 يوماً", m.churn.ratePct, "pct", { tone: m.churn.ratePct > 5 ? "bad" : undefined }), now("due", "فواتير تجديد مستحقة", m.billingDue, "count", { tone: m.billingDue ? "warn" : undefined }), now("deferred", "إيراد مؤجل لم يُعترف به", m.deferredLeft),
+    ] };
+  });
+
+  // 3.69.0 — the relationship with customers, maintenance and the fleet, each beside the period before it
+  add("sales.read", async () => {
+    const [c, p, ever] = await Promise.all([crmDashboard(t, C, { from: P.from, to: P.to }), crmDashboard(t, C, { from: P.pFrom, to: P.pTo }),
+      t.one(`SELECT (SELECT COUNT(*) FROM crm_leads WHERE company_id=$1)::int + (SELECT COUNT(*) FROM crm_opportunities WHERE company_id=$1)::int n`, [C])]);
+    const k = c.kpis, late = c.attention.overdue.length;
+    return { key: "crm", label: "علاقات العملاء", ic: "🤝", to: "/crm", activity: true, unused: !ever.n, kpis: [
+      now("open", "فرص مفتوحة", k.open, "count", { to: "/crm/pipeline" }), now("weighted", "المتوقع المرجّح", k.weighted), vs("won", "قيمة ما كُسب", k.wonValue, p.kpis.wonValue),
+      vs("leads", "عملاء محتملون جدد", k.newLeads, p.kpis.newLeads, "count", { to: "/crm/leads" }), now("winRate", "نسبة الفوز في الفترة", k.winRate ?? 0, "pct"),
+      now("late", "فرص فات موعد إغلاقها", late, "count", { tone: late ? "bad" : undefined, to: "/crm/pipeline?tab=list" }),
+    ] };
+  });
+  add("maint.read", async () => {
+    const [c, p] = await Promise.all([maintDashboard(t, C, { from: P.from, to: P.to }), maintDashboard(t, C, { from: P.pFrom, to: P.pTo })]);
+    const k = c.kpis;
+    return { key: "maint", label: "الصيانة", ic: "🛠", to: "/maintenance", activity: true, unused: !k.assets && !k.open && !k.done, kpis: [
+      now("open", "أوامر عمل مفتوحة", k.open, "count", { to: "/maintenance/orders" }), now("late", "متأخرة عن موعدها", k.late, "count", { tone: k.late ? "bad" : undefined }), now("down", "معدات متوقفة", k.down, "count", { tone: k.down ? "bad" : undefined }),
+      vs("failures", "أعطال في الفترة", k.failures, p.kpis.failures, "count", { lowerIsBetter: true }), vs("cost", "تكلفة الصيانة", k.cost, p.kpis.cost, "money", { lowerIsBetter: true }),
+      now("pm", "صيانة دورية فات موعدها", k.plansOverdue, "count", { tone: k.plansOverdue ? "warn" : undefined, to: "/maintenance/plans" }),
+    ] };
+  });
+  add("maint.read", async () => {
+    const [c, p] = await Promise.all([fleetDashboard(t, C, { from: P.from, to: P.to }), fleetDashboard(t, C, { from: P.pFrom, to: P.pTo })]);
+    const k = c.kpis;
+    return { key: "fleet", label: "الأسطول والسيارات", ic: "🚗", to: "/fleet", activity: true, unused: !k.vehicles, kpis: [
+      now("vehicles", "مركبات في الخدمة", k.active, "count", { to: "/fleet/vehicles" }), vs("total", "تكلفة الأسطول", k.total, p.kpis.total, "money", { lowerIsBetter: true }), vs("fuel", "الوقود", k.fuel, p.kpis.fuel, "money", { lowerIsBetter: true }),
+      now("perKm", "تكلفة الكيلومتر", k.costPerKm ?? 0), now("papers", "وثائق منتهية", k.papersExpired, "count", { tone: k.papersExpired ? "bad" : undefined, to: "/fleet/documents" }),
+      now("fines", "مخالفات غير مسددة", k.openFines, "money", { tone: k.openFines ? "warn" : undefined, to: "/fleet/incidents" }),
     ] };
   });
 

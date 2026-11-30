@@ -411,6 +411,8 @@ export async function partnerCrm(t: Db, C: string, partnerId: string, scope: Sco
   const next = await t.maybe(`SELECT title, due_date, kind FROM tasks WHERE company_id=$1 AND status='OPEN' AND due_date IS NOT NULL AND ((entity='partner' AND entity_id=$2) OR (entity='crm_opp' AND entity_id = ANY($3::uuid[]))) ORDER BY due_date LIMIT 1`, [C, partnerId, `{${opps.map((o) => o.id).join(",")}}`]);
   const open = opps.filter((o) => o.status === "OPEN"), won = opps.filter((o) => o.status === "WON");
   return { open: open.map((o) => ({ id: o.id, number: o.number, title: o.title, stageName: o.stageName, amount: o.amount, probability: o.probability, expectedClose: o.expectedClose, overdue: o.overdue })),
+    // the file's card lists them all, newest first: what is open, then what closed and how
+    opportunities: [...opps].sort((a, b) => Number(b.status === "OPEN") - Number(a.status === "OPEN") || String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 25).map((o) => ({ id: o.id, number: o.number, title: o.title, status: o.status, stageName: o.stageName, amount: o.amount, wonAmount: o.wonAmount, expectedClose: o.expectedClose, closedAt: o.closedAt, nextActivity: o.nextActivity, lostReasonName: o.lostReasonName, invoiceNumber: o.invoiceNumber })),
     totals: { open: open.length, openAmount: r2(open.reduce((a, o) => a + o.amount, 0)), won: won.length, wonValue: r2(won.reduce((a, o) => a + n(o.wonAmount ?? o.amount), 0)), lost: opps.filter((o) => o.status === "LOST").length },
     lead: lead ? { id: lead.id, number: lead.number, sourceName: SOURCES[lead.source] || lead.source, createdAt: iso(lead.createdAt) } : null,
     nextActivity: next ? { title: next.title, dueDate: iso(next.dueDate), kind: next.kind } : null };

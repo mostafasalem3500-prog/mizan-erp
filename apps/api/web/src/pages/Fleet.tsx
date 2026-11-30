@@ -78,7 +78,7 @@ export function VehiclesPage() {
 }
 function VehicleModal({ v, onClose }: { v: any; onClose: (s?: boolean) => void }) {
   const meta = useMeta();
-  const emps = useFetch<any>("/payroll/employees"), fas = useFetch<any[]>("/assets"), ccs = useFetch<any[]>("/cost-centers");
+  const emps = useFetch<any>("/employees"), fas = useFetch<any[]>("/assets"), ccs = useFetch<any[]>("/cost-centers");
   const [f, setF] = useState<any>({ plate: v.plate || "", name: v.name || "", type: v.type || "CAR", make: v.make || "", model: v.model || "", year: v.year || "", color: v.color || "", vin: v.vin || "", engineNo: v.engineNo || "", fuelType: v.fuelType || "PETROL_91", tankLiters: v.tankLiters ?? "", seats: v.seats ?? "", ownership: v.ownership || "OWNED", purchaseDate: v.purchaseDate || "", purchasePrice: v.purchasePrice ?? "", odometer: v.odometer ?? "", status: v.status || "ACTIVE",
     driverName: v.driverName || "", driverPhone: v.driverPhone || "", driverLicense: v.driverLicense || "", driverLicenseEnd: v.driverLicenseEnd || "", employeeId: v.employeeId || "", fixedAssetId: v.fixedAssetId || "", costCenterId: v.costCenterId || "", notes: v.notes || "" });
   const { run, busy } = useAction();
