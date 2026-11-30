@@ -28,6 +28,8 @@ const OPEN = ["REQUESTED", "OPEN", "IN_PROGRESS", "ON_HOLD"];
 const BREAKDOWN = ["CORRECTIVE", "EMERGENCY"], PLANNED = ["PREVENTIVE", "PERIODIC", "INSPECTION"];
 const text = (v: any, max = 200) => { const s = String(v ?? "").trim(); return s ? s.slice(0, max) : null; };
 const ds = (d: any) => (d ? String(d instanceof Date ? d.toISOString() : d).slice(0, 10) : "");
+/** The day a moment falls on where the establishment is (UTC+3) — not the UTC day, which is still «yesterday» until 3 a.m. */
+const dayOf = (d: Date) => new Date(d.getTime() + 3 * 3600000).toISOString().slice(0, 10);
 const ts = (v: any) => { if (!v) return null; const d = new Date(v); return isNaN(d.getTime()) ? null : d; };
 const uid = () => Math.random().toString(36).slice(2, 10);
 const days = (a: string, b: string) => Math.round((new Date(b + "T00:00:00Z").getTime() - new Date(a + "T00:00:00Z").getTime()) / 86400000);
@@ -364,7 +366,7 @@ export async function completeOrder(t: Db, C: string, user: string, id: string, 
   const downtime = b.downtimeMinutes !== undefined && b.downtimeMinutes !== "" && b.downtimeMinutes !== null ? Math.max(0, num(b.downtimeMinutes)) : auto;
   const asset = await t.one(`SELECT * FROM maint_assets WHERE id=$1 FOR UPDATE`, [o.assetId]);
   const meterAt = b.meterAt !== undefined && b.meterAt !== "" && b.meterAt !== null ? num(b.meterAt) : null;
-  if (meterAt !== null) { if (!asset.meterUnit) throw bad("هذه المعدة بلا عدّاد"); await logMeter(t, C, asset.id, { reading: meterAt, date: ds(finished) }, `أمر ${o.number}`); }
+  if (meterAt !== null) { if (!asset.meterUnit) throw bad("هذه المعدة بلا عدّاد"); await logMeter(t, C, asset.id, { reading: meterAt, date: dayOf(finished) }, `أمر ${o.number}`); }
   const set: any = { status: "DONE", startedAt: started, finishedAt: finished, resolution, rootCause: text(b.rootCause, 1000), failureCode: b.failureCode || o.failureCode || null, downtimeMinutes: downtime, meterAt };
   if (Array.isArray(b.checklist)) set.checklist = JSON.stringify(b.checklist.slice(0, 40).map((x: any) => ({ text: text(x.text, 200), done: !!x.done, note: text(x.note, 200) })).filter((x: any) => x.text));
   await t.update("maint_orders", { id, companyId: C }, set);
@@ -372,14 +374,14 @@ export async function completeOrder(t: Db, C: string, user: string, id: string, 
   if (o.planId) {
     const p = await t.maybe(`SELECT * FROM maint_plans WHERE id=$1`, [o.planId]);
     if (p) {
-      const doneDate = ds(finished), doneMeter = meterAt ?? num((await t.one(`SELECT meter FROM maint_assets WHERE id=$1`, [asset.id])).meter);
+      const doneDate = dayOf(finished), doneMeter = meterAt ?? num((await t.one(`SELECT meter FROM maint_assets WHERE id=$1`, [asset.id])).meter);
       await t.update("maint_plans", { id: p.id, companyId: C }, { lastDoneDate: doneDate, lastDoneMeter: asset.meterUnit ? doneMeter : null, nextDueDate: p.basis === "TIME" ? addDays(doneDate, p.everyDays) : null, nextDueMeter: p.basis === "METER" ? r2(doneMeter + num(p.everyMeter)) : null });
     }
   }
   // a machine of the factory: its stoppage counts in the work centre's availability (OEE), and planned work renews its service date
   if (asset.workCenterId) {
-    if (downtime > 0) await t.insert("mfg_downtime", { companyId: C, workCenterId: asset.workCenterId, date: ds(finished), minutes: downtime, reason: BREAKDOWN.includes(o.type) ? "BREAKDOWN" : "MAINTENANCE", notes: `أمر الصيانة ${o.number}`, createdBy: user, isDemo: !!o.isDemo });
-    if (!BREAKDOWN.includes(o.type)) await t.exec(`UPDATE mfg_work_centers SET last_maint_date=$2 WHERE id=$1`, [asset.workCenterId, ds(finished)]);
+    if (downtime > 0) await t.insert("mfg_downtime", { companyId: C, workCenterId: asset.workCenterId, date: dayOf(finished), minutes: downtime, reason: BREAKDOWN.includes(o.type) ? "BREAKDOWN" : "MAINTENANCE", notes: `أمر الصيانة ${o.number}`, createdBy: user, isDemo: !!o.isDemo });
+    if (!BREAKDOWN.includes(o.type)) await t.exec(`UPDATE mfg_work_centers SET last_maint_date=$2 WHERE id=$1`, [asset.workCenterId, dayOf(finished)]);
   }
   return getOrder(t, C, id);
 }
