@@ -6,6 +6,7 @@
 import { Db } from "../db/pool";
 import { conflict, today, addDays, addMonths } from "../lib/core";
 import { saveAsset, addMaintenance, createContract, deliver, receiveDeposit, billDue, returnContract, settleDeposit } from "./rentals";
+import { saveInspection, setAssetService, CHECKLISTS } from "./sector367";
 
 export async function seedRentalExample(t: Db, company: any, user: string) {
   const C = company.id;
@@ -35,6 +36,12 @@ export async function seedRentalExample(t: Db, company: any, user: string) {
   await deliver(t, company, user, c3.id, { date: addDays(td, -10), lines: [{ assetId: car.id, meterOut: 18450 }] });
   await returnContract(t, company, user, c3.id, { date: addDays(td, -2), lines: [{ assetId: car.id, meterIn: 19320, condition: "يحتاج تنظيفاً داخلياً" }], charges: [{ description: "تنظيف داخلي", amount: 150 }] });
   await settleDeposit(t, C, user, c3.id, { accountId: cash, date: addDays(td, -2) });
+  // 3.67.0: the hand-over records of that car — sound at delivery, a note on the cabin at return — and a service interval
+  const pts = CHECKLISTS.VEHICLE.map((name) => ({ name, ok: true }));
+  await saveInspection(t, C, user, c3.id, { kind: "OUT", assetId: car.id, date: addDays(td, -10), meter: 18450, fuelPct: 100, items: pts, receiver: "المستأجر" }, D);
+  await saveInspection(t, C, user, c3.id, { kind: "IN", assetId: car.id, date: addDays(td, -2), meter: 19320, fuelPct: 60, items: pts.map((x) => (x.name === "المقصورة الداخلية" ? { ...x, ok: false, note: "تحتاج تنظيفاً" } : x)), receiver: "المستأجر" }, D);
+  await setAssetService(t, C, car.id, { everyDays: 120 });
+  await setAssetService(t, C, fork.id, { everyDays: 90 });
   // 4) a forklift reserved for next week, and its maintenance after it
   await createContract(t, C, user, { partnerId: p1.id, startDate: addDays(td, 3), endDate: addDays(td, 9), lines: [{ assetId: fork.id }], reserve: true, notes: "مثال: حجز قادم" }, D);
   await addMaintenance(t, C, fork.id, { fromDate: addDays(td, 12), toDate: addDays(td, 13), description: "صيانة دورية 500 ساعة", cost: 900 }, D);

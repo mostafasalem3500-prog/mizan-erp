@@ -6,6 +6,10 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, useFetch, useAction, useCompanyContext, Modal, Field, Input, Select, NumInput, Money, money, Loading, Empty, DateRange, ExportBtn, PrintBtn, Picker, partnerFetcher, today, useNewParam, confirmDlg } from "../lib";
 import { RecordPanel } from "./RecordPanel";
+import { CouponsCard } from "./Round367";
+
+/** 3.67.0: why a subscriber leaves — the churn analysis groups by it. */
+const CANCEL_CODES: Record<string, string> = { PRICE: "السعر مرتفع", NOT_USING: "لا يستخدم الخدمة", MOVED: "انتقل أو سافر", COMPETITOR: "ذهب إلى منافس", SERVICE: "غير راضٍ عن الخدمة", PAYMENT: "تعثّر في السداد", OTHER: "سبب آخر" };
 
 export const SUB_ST: Record<string, string> = { TRIAL: "تجربة مجانية", ACTIVE: "ساري", PAUSED: "موقوف مؤقتاً", CANCELLED: "ملغى", EXPIRED: "منتهٍ" };
 const SUB_COLOR: Record<string, string> = { TRIAL: "blue", ACTIVE: "green", PAUSED: "amber", CANCELLED: "red", EXPIRED: "gray" };
@@ -74,6 +78,7 @@ export function SubPlansPage() {
         <tbody>{data.map((p) => <tr key={p.id} className={"clickable" + (p.isActive ? "" : " muted")} data-plan-row={p.code} onClick={() => setEdit(p)}>
           <td className="num">{p.code}</td><td><b>{p.name}</b>{p.category && <div className="small muted">{p.category}</div>}</td><td>{PERIOD_L[p.period]}{p.deferred && <div className="small muted">إيراد مؤجل</div>}</td><td className="n"><Money v={p.price} /></td><td className="n small">{money(p.monthly)}</td><td className="n">{p.setupFee ? money(p.setupFee) : "—"}</td><td className="n">{p.trialDays ? `${p.trialDays} يوم` : "—"}</td>
           <td className="small">{p.quota !== null ? `${p.quota} ${p.quotaUnit || ""}${p.overagePrice ? ` · الزائد ${money(p.overagePrice)}` : " · يُمنع الزائد"}` : "غير محدود"}</td><td className="n">{p.subscribers}</td><td className="n"><Money v={p.mrr} /></td></tr>)}</tbody></table></div>}</div>
+      {data && data.length > 0 && <CouponsCard plans={data.filter((p) => p.isActive)} canWrite={can("sales.write")} />}
       {edit && <PlanModal init={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); reload(); }} />}
     </div>
   );
@@ -137,15 +142,22 @@ export function SubsListPage() {
 function NewSubModal({ onClose, onDone }: { onClose: () => void; onDone: (s: any) => void }) {
   const plans = useFetch<any[]>("/subs/plans");
   const [partner, setPartner] = useState<any>(null);
-  const [f, setF] = useState<any>({ planId: "", startDate: today(), qty: 1, discountPct: 0, price: "", endDate: "", autoRenew: true, trial: true, waiveSetup: false, notes: "" });
+  const [f, setF] = useState<any>({ planId: "", startDate: today(), qty: 1, discountPct: 0, price: "", endDate: "", autoRenew: true, trial: true, waiveSetup: false, notes: "", couponCode: "" });
+  const [coupon, setCoupon] = useState<any>(null);
   const { run, busy } = useAction();
+  // 3.67.0: the coupon is checked against the chosen plan as soon as it is typed
+  useEffect(() => {
+    const code = String(f.couponCode || "").trim(); if (!code) { setCoupon(null); return; }
+    let live = true; const tm = setTimeout(() => api(`/subs/coupons/check?code=${encodeURIComponent(code)}&planId=${f.planId || ""}`).then((c) => live && setCoupon(c)).catch((e) => live && setCoupon({ error: e.message })), 350);
+    return () => { live = false; clearTimeout(tm); };
+  }, [f.couponCode, f.planId]);
   const active = (plans.data || []).filter((p: any) => p.isActive);
   useEffect(() => { if (!f.planId && active[0]) setF((x: any) => ({ ...x, planId: active[0].id })); }, [plans.data]);
   const plan = active.find((p: any) => p.id === f.planId);
   const price = f.price === "" ? plan?.price || 0 : Number(f.price);
   const value = Math.round(price * Number(f.qty || 0) * (1 - Number(f.discountPct || 0) / 100) * 100) / 100;
   return (
-    <Modal title="مشترك جديد" onClose={onClose} footer={<><button className="btn" onClick={onClose}>إلغاء</button><button className="btn primary" data-sub-save disabled={busy || !partner || !plan} onClick={() => run(async () => onDone(await api("/subs", { body: { ...f, partnerId: partner.id, price: f.price === "" ? undefined : Number(f.price), endDate: f.endDate || null } })), "حُفظ الاشتراك")}>حفظ الاشتراك</button></>}>
+    <Modal title="مشترك جديد" onClose={onClose} footer={<><button className="btn" onClick={onClose}>إلغاء</button><button className="btn primary" data-sub-save disabled={busy || !partner || !plan || !!coupon?.error} onClick={() => run(async () => onDone(await api("/subs", { body: { ...f, partnerId: partner.id, price: f.price === "" ? undefined : Number(f.price), endDate: f.endDate || null } })), "حُفظ الاشتراك")}>حفظ الاشتراك</button></>}>
       <Field label="المشترك (العميل)"><Picker value={partner} onChange={setPartner} fetcher={partnerFetcher("CUSTOMER")} label={(p: any) => p.name} placeholder="ابحث عن العميل" /></Field>
       <div className="grid c2">
         <Field label="الخطة"><Select value={f.planId} onChange={(e) => setF({ ...f, planId: e.target.value })} data-sub-plan>{active.map((p: any) => <option key={p.id} value={p.id}>{p.name} — {money(p.price)} {PERIOD_L[p.period]}</option>)}</Select></Field>
@@ -154,6 +166,7 @@ function NewSubModal({ onClose, onDone }: { onClose: () => void; onDone: (s: any
         <Field label="خصم %"><NumInput value={f.discountPct} onChange={(e: any) => setF({ ...f, discountPct: e.target.value })} /></Field>
         <Field label="سعر متفق عليه" hint="فارغ = سعر الخطة"><NumInput value={f.price} onChange={(e: any) => setF({ ...f, price: e.target.value })} placeholder={plan ? String(plan.price) : ""} /></Field>
         <Field label="نهاية محددة" hint="فارغ = يتجدد حتى الإلغاء"><Input type="date" value={f.endDate} onChange={(e) => setF({ ...f, endDate: e.target.value })} /></Field>
+        <Field label="كوبون خصم" hint={coupon?.error ? undefined : coupon ? `خصم ${coupon.pct}% على أول ${coupon.periods} فترة` : "اختياري"}><Input dir="ltr" value={f.couponCode} onChange={(e) => setF({ ...f, couponCode: e.target.value.toUpperCase() })} data-sub-coupon />{coupon?.error && <div className="small neg-val" data-sub-coupon-error>{coupon.error}</div>}</Field>
       </div>
       {plan && <div className="alert small" data-sub-summary>قيمة الفترة {money(value)} ({PERIOD_L[plan.period]}){plan.setupFee && !f.waiveSetup ? ` + رسوم التأسيس ${money(plan.setupFee)}` : ""}{plan.trialDays && f.trial ? ` · تجربة مجانية ${plan.trialDays} يوماً ثم الفاتورة الأولى` : " · تصدر الفاتورة الأولى الآن"}{plan.deferred ? " · إيراد مؤجل يُستحق شهرياً" : ""}</div>}
       <div className="row" style={{ gap: 14, flexWrap: "wrap" }}>
@@ -241,14 +254,15 @@ function PauseModal({ s, onClose, onDone }: any) {
   </Modal>;
 }
 function CancelModal({ s, onClose, onDone }: any) {
-  const [f, setF] = useState<any>({ when: s.status === "ACTIVE" ? "END" : "NOW", date: today(), credit: true, reason: "" });
+  const [f, setF] = useState<any>({ when: s.status === "ACTIVE" ? "END" : "NOW", date: today(), credit: true, reason: "", code: "" });
   const { run, busy } = useAction();
   const unused = f.when === "NOW" && s.currentTo && f.date < s.currentTo ? dayDiff(f.date, s.currentTo) - 1 : 0;
   return <Modal title={`إلغاء ${s.number}`} onClose={onClose} narrow footer={<><button className="btn" onClick={onClose}>رجوع</button><button className="btn primary danger" data-cancel-save disabled={busy} onClick={() => run(async () => { await api(`/subs/${s.id}/cancel`, { body: f }); onDone(); }, "أُلغي الاشتراك")}>تأكيد الإلغاء</button></>}>
     {s.status === "ACTIVE" && <div className="seg mb"><button className={f.when === "END" ? "on" : ""} onClick={() => setF({ ...f, when: "END" })} data-cancel-end>في نهاية الفترة ({s.currentTo})</button><button className={f.when === "NOW" ? "on" : ""} onClick={() => setF({ ...f, when: "NOW" })} data-cancel-now>الآن</button></div>}
     {f.when === "NOW" && <><Field label="تاريخ الإلغاء"><Input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
       {unused > 0 && <label className="check"><input type="checkbox" checked={f.credit} onChange={(e) => setF({ ...f, credit: e.target.checked })} data-cancel-credit /> إشعار دائن بالأيام غير المستخدمة ({unused} يوماً)</label>}</>}
-    <Field label="سبب الإلغاء"><Input value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="السعر، انتقل، لم يعد يحتاج…" data-cancel-reason /></Field>
+    <Field label="لماذا يغادر؟" hint="يُجمَّع به تحليل الإلغاء"><Select value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} data-cancel-code><option value="">— غير محدد —</option>{Object.entries(CANCEL_CODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+    <Field label="تفاصيل السبب"><Input value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="السعر، انتقل، لم يعد يحتاج…" data-cancel-reason /></Field>
     <div className="small muted">{f.when === "END" ? "تبقى الخدمة حتى نهاية الفترة المدفوعة ولا تصدر فاتورة بعدها." : "تتوقف الخدمة الآن. في الخطط ذات الإيراد المؤجل يُستحق ما مضى ويُرد بالإشعار ما لم يُستخدم."}</div>
   </Modal>;
 }

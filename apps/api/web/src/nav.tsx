@@ -51,6 +51,7 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/mfg/unbuild", label: "الفك والتفكيك", perm: "mfg.read", company: true },
     { to: "/mfg/trace", label: "تتبّع الدفعات والأرقام التسلسلية", perm: "mfg.read", company: true },
     { to: "/mfg/reports", label: "تقارير التصنيع والانحرافات", perm: "mfg.read", company: true },
+    { to: "/mfg/kpi", label: "مؤشرات التصنيع والتوقفات (OEE)", perm: "mfg.read", company: true },
     { to: "/reports-center?m=mfg", label: "تقارير التصنيع التفصيلية", perm: "reports.read", company: true },
   ] },
   { key: "rent", ic: "🔑", label: "التأجير", items: [
@@ -60,6 +61,7 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/rentals/assets", label: "أصول التأجير وأسعارها", perm: "sales.read", company: true },
     { to: "/rentals/calendar", label: "تقويم الإشغال", perm: "sales.read", company: true },
     { to: "/rentals/reports", label: "تقارير التأجير والعائد", perm: "sales.read", company: true },
+    { to: "/rentals/kpi", label: "مؤشرات التأجير والإشغال", perm: "sales.read", company: true },
     { to: "/reports-center?m=rental", label: "تقارير التأجير التفصيلية", perm: "reports.read", company: true },
   ] },
   { key: "subs", ic: "🔁", label: "الاشتراكات", items: [
@@ -69,6 +71,8 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/subs/plans", label: "خطط الاشتراك", perm: "sales.read", company: true },
     { to: "/subs/checkin", label: "تسجيل الحضور", perm: "sales.read", company: true },
     { to: "/subs/usage", label: "تقرير الحضور والاستخدام", perm: "sales.read", company: true },
+    { to: "/subs/kpi", label: "مؤشرات الاشتراكات والإلغاء", perm: "sales.read", company: true },
+    { to: "/subs/renewals", label: "تذكير التجديد", perm: "sales.read", company: true },
     { to: "/reports-center?m=subs", label: "تقارير الاشتراكات التفصيلية", perm: "reports.read", company: true },
   ] },
   { key: "tasks", ic: "☑", label: "المهام والمتابعات", to: "/tasks", perm: "dashboard.read" },
@@ -223,6 +227,8 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/reports/branches", label: "مقارنة الفروع", perm: "reports.read" },
     { to: "/reports/budget", label: "الموازنة مقابل الفعلي", perm: "reports.read", company: true },
     { to: "/analysis", label: "التحليل المالي والمؤشرات", perm: "reports.read", company: true },
+    { to: "/kpi", label: "بطاقة مؤشرات الأداء (KPI) والأهداف", perm: "reports.read", company: true },
+    { to: "/kpi?tab=customers", label: "تحليل العملاء (الشرائح والاحتفاظ)", perm: "reports.read", company: true },
     { to: "/reports/integrity", label: "فحص التطابق", perm: "reports.read", company: true },
   ] },
   { key: "archive", ic: "🗄", label: "الأرشيف والمستندات", items: [
@@ -246,6 +252,7 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/account", label: "حسابي والأمان", perm: "dashboard.read" },
     { to: "/settings/users", label: "المستخدمون والصلاحيات", perm: "settings.read", company: true },
     { to: "/roles", label: "الأدوار وصلاحياتها", perm: "users.read", company: true },
+    { to: "/users/matrix", label: "مصفوفة الصلاحيات ومدة الدخول", perm: "users.read", company: true },
     { to: "/companies", label: "منشآتي (أكثر من شركة)", perm: "dashboard.read" },
     { to: "/network", label: "الشبكة والأجهزة المتصلة", perm: "users.read", company: true },
     { to: "/settings/currencies", label: "العملات", perm: "settings.read", company: true },

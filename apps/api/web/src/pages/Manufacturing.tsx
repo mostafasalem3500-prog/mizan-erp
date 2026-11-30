@@ -172,6 +172,7 @@ export function MfgOrderPage() {
             {W && open && <button className="btn" disabled={busy} data-mo-issue-all onClick={() => act("issue", { all: true }, "صُرفت المواد")}>صرف كل المواد</button>}
             {W && open && <button className="btn primary" disabled={busy} data-mo-produce onClick={() => setModal({ k: "produce" })}>تسجيل إنتاج</button>}
             {W && o.status === "IN_PROGRESS" && <button className="btn" disabled={busy} data-mo-close onClick={() => setModal({ k: "close" })}>إقفال</button>}
+            {W && <button className="btn ghost" disabled={busy} data-mo-duplicate title="أمر جديد مسودة بالصنف والقائمة والكمية نفسها" onClick={() => run(async () => { const r = await api(`/mfg/orders/${o.id}/duplicate`, { body: {} }); nav(`/mfg/orders/${r.id}`); }, "أُنشئ أمر جديد مطابق")}>⧉ تكرار الأمر</button>}
             {W && open && <button className="btn ghost danger" disabled={busy} data-mo-cancel onClick={() => run(async () => { if (!confirmDlg("إلغاء الأمر؟ تعود المواد المصروفة للمخزن ويُعكس وقت المراحل.")) return; await api(`/mfg/orders/${o.id}/cancel`, { body: {} }); reload(); }, "أُلغي الأمر")}>إلغاء</button>}
             <PrintBtn pdfName={o.number} />
           </div>

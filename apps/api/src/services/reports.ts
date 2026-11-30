@@ -633,6 +633,13 @@ export async function accountantAlerts(t: Db, companyId: string, td: string) {
   const rent = await t.one(`SELECT COUNT(*) FILTER (WHERE end_date < $2)::int late, COUNT(*) FILTER (WHERE end_date >= $2 AND end_date <= ($2::date + 3))::int soon FROM rental_contracts WHERE company_id=$1 AND status='ACTIVE'`, [companyId, td]);
   if (rent.late) items.push({ level: "warn", text: `${rent.late} عقد تأجير انتهت مدته ولم يُسجَّل إرجاعه — سجّل الإرجاع أو مدّد العقد`, to: "/rentals/contracts", count: rent.late });
   if (rent.soon) items.push({ level: "info", text: `${rent.soon} عقد تأجير ينتهي خلال 3 أيام`, to: "/rentals/contracts", count: rent.soon });
+  // 3.67.0: service intervals of work centres and rental assets, and members whose access is about to end
+  const wcDue = await n(`SELECT COUNT(*)::int c FROM mfg_work_centers WHERE company_id=$1 AND is_active AND maint_every_days IS NOT NULL AND (COALESCE(last_maint_date, created_at::date) + maint_every_days) <= ($2::date + 3)`, [companyId, td]);
+  if (wcDue.c) items.push({ level: "warn", text: `${wcDue.c} مركز عمل حان موعد صيانته الدورية (أو خلال 3 أيام)`, to: "/mfg/kpi", count: wcDue.c });
+  const raDue = await n(`SELECT COUNT(*)::int c FROM rental_assets a WHERE a.company_id=$1 AND a.is_active AND a.maint_every_days IS NOT NULL AND (COALESCE((SELECT MAX(m.to_date) FROM rental_maintenance m WHERE m.asset_id=a.id), a.created_at::date) + a.maint_every_days) <= ($2::date + 3)`, [companyId, td]);
+  if (raDue.c) items.push({ level: "warn", text: `${raDue.c} أصل تأجير حان موعد صيانته الدورية (أو خلال 3 أيام)`, to: "/rentals/kpi", count: raDue.c });
+  const accEnd = await n(`SELECT COUNT(*)::int c FROM memberships WHERE company_id=$1 AND is_active AND expires_at IS NOT NULL AND expires_at >= $2 AND expires_at <= ($2::date + 7)`, [companyId, td]);
+  if (accEnd.c) items.push({ level: "info", text: `${accEnd.c} مستخدم تنتهي صلاحية دخوله خلال 7 أيام — مدّدها أو اتركها تنتهي`, to: "/settings/users", count: accEnd.c });
   const trials = await n(`SELECT COUNT(*)::int c FROM subscriptions WHERE company_id=$1 AND status='TRIAL' AND trial_end >= $2 AND trial_end <= ($2::date + 3)`, [companyId, td]);
   if (trials.c) items.push({ level: "info", text: `${trials.c} اشتراك تنتهي تجربته خلال 3 أيام — تواصل مع المشترك قبل أول فاتورة`, to: "/subs/list", count: trials.c });
   const prob = await n(`SELECT COUNT(*)::int c FROM employees WHERE company_id=$1 AND is_active AND probation_end >= $2 AND probation_end <= ($2::date + 14)`, [companyId, td]);

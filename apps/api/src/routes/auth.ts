@@ -20,7 +20,7 @@ import { db, tx } from "../db/pool";
 import { h, bad, req as need, AppError, conflict, today, addMonths } from "../lib/core";
 import { newSecret, verifyTotp, otpUri, hashCode, newRecoveryCodes } from "../lib/totp";
 import { trustedNow, desktopTrialEnd, forgetEntitlement, ACTIVATION_GRACE_DAYS } from "../services/desktopGuard";
-import { authenticate, signToken, subscriptionState, ROLES, roleDef, superAdmin, AuthCtx } from "../lib/auth";
+import { authenticate, signToken, subscriptionState, ROLES, roleDef, superAdmin, AuthCtx, safeCompany } from "../lib/auth";
 import { seedCurrencies } from "../services/currency";
 import { seedChartOfAccounts, ensureFiscalYear } from "../accounting/engine";
 import { ensureZatcaConfig } from "../zatca/stamp";
@@ -57,7 +57,8 @@ function publicUser(u: any) {
 }
 
 async function companiesOf(userId: string) {
-  return db.rows(`SELECT c.id, c.name_ar, c.plan, c.status, c.subscription_ends_at, c.logo, m.role FROM memberships m JOIN companies c ON c.id=m.company_id WHERE m.user_id=$1 AND m.is_active ORDER BY m.created_at`, [userId]);
+  // 3.67.0: an establishment where the member's temporary access has ended comes last, so signing in opens one he can use
+  return db.rows(`SELECT c.id, c.name_ar, c.plan, c.status, c.subscription_ends_at, c.logo, m.role FROM memberships m JOIN companies c ON c.id=m.company_id WHERE m.user_id=$1 AND m.is_active ORDER BY (m.expires_at IS NOT NULL AND m.expires_at < (now() AT TIME ZONE 'Asia/Riyadh')::date), m.created_at`, [userId]);
 }
 
 /**
@@ -196,11 +197,20 @@ auth.use(authenticate);
 auth.get(
   "/me",
   h(async (req) => {
+    // 3.67.0 — the demo edition: a visitor, not the showcase user (no e-mail, no other establishments, no sessions)
+    if (req.auth.demo) {
+      const c = safeCompany(req.company);
+      return { demo: true, user: { id: req.auth.userId, email: "", fullName: req.auth.userName, phone: null, isSuperAdmin: false }, companies: [{ id: c.id, nameAr: c.nameAr, plan: c.plan, status: c.status, subscriptionEndsAt: null, logo: c.logo, role: req.auth.role }],
+        // a visitor is not shown who receives the management reports, nor anything about the assistant or the licence
+        company: { ...c, licensedDevice: undefined, digest: undefined, ai: undefined }, role: req.auth.role, branch: null, lockedBranch: null, subscription: { active: true, readOnly: false, daysLeft: null }, roles: { [String(req.auth.role)]: roleDef(req.auth.role)?.ar || "" },
+        access: { ...accessOf(req.auth.role), amountLimits: null }, salesRep: null, superAdmin: false, desktop: desktopInfo() };
+    }
     const u = await db.one(`SELECT * FROM users WHERE id=$1`, [req.auth.userId]);
     const companies = await companiesOf(u.id);
-    const company = req.company ? { ...req.company, memberRole: undefined, memberBranchId: undefined, memberRestrict: undefined } : null;
+    const company = req.company ? { ...safeCompany(req.company), memberRole: undefined, memberBranchId: undefined, memberRestrict: undefined, memberExpires: undefined, memberHours: undefined, memberLimits: undefined } : null;
     const branch = req.auth.branchId ? await db.maybe(`SELECT id, code, name FROM branches WHERE id=$1`, [req.auth.branchId]) : null;
     return { user: publicUser(u), companies, company, role: req.auth.role, branch, lockedBranch: req.auth.lockedBranchId ? branch : null, subscription: subscriptionState(req.company), roles: { ...Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, v.ar])), ...(req.company ? Object.fromEntries((await db.rows(`SELECT id, name FROM company_roles WHERE company_id=$1 ORDER BY name`, [req.company.id])).map((r: any) => [`R:${r.id}`, r.name])) : {}) },
+      blocked: req.auth.blocked || null, accessEnds: req.company?.memberExpires ? String(req.company.memberExpires).slice(0, 10) : null,
       access: { ...accessOf(req.auth.role), amountLimits: req.auth.amountLimits || null }, salesRep: req.company ? await db.maybe(`SELECT id, name FROM sales_reps WHERE company_id=$1 AND user_id=$2`, [req.company.id, u.id]) : null, superAdmin: !!u.isSuperAdmin, desktop: desktopInfo() };
   }),
 );

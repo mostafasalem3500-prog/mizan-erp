@@ -6,6 +6,7 @@ import { db } from "../db/pool";
 import { reqCtx } from "./context";
 import { applyBranchScope } from "./branchScope";
 import { currentDeviceId, deviceMatches, isDesktopLocal } from "./desktopLicense";
+import { showcase } from "./showcase";
 
 /**
  * Signs the sign-in tokens. It must be set on every server; when it is missing the server makes a random one for this
@@ -26,6 +27,10 @@ export interface AuthCtx {
   sid?: string;
   /** 3.63.0: what the member may post on his own per kind of document ({sales, purchases, expenses, payments}); absent = no limit */
   amountLimits?: Record<string, number> | null;
+  /** 3.67.0: a visitor of the demo edition — the showcase establishment, viewing only */
+  demo?: boolean;
+  /** 3.67.0: why this member may not work in the establishment now (access ended, or outside his hours); only /auth answers him */
+  blocked?: string | null;
 }
 
 declare global {
@@ -76,10 +81,26 @@ export const ROLES: Record<string, RoleDef> = {
   HR: { ar: "مسؤول الموارد البشرية", perms: ["hr.read", "hr.write", "dashboard.read"] },
   VIEWER: { ar: "مشاهد / مدقق", perms: ["*.read"] },
 };
+/**
+ * 3.67.0 — the visitor of the demo edition. Not a role an establishment can give: it exists only inside a demo token.
+ * It reads the operating sections; settings, users and anything that names a person's device stay closed, and
+ * `authenticate` refuses every request that is not a read.
+ */
+export const DEMO_ROLE = "DEMO";
+const SYSTEM_ROLES: Record<string, RoleDef> = {
+  [DEMO_ROLE]: {
+    ar: "زائر نسخة الديمو",
+    perms: ["dashboard.read", "reports.read", "accounting.read", "sales.read", "purchases.read", "payments.read", "expenses.read", "inventory.read", "products.read", "partners.read", "assets.read", "vat.read", "hr.read", "mfg.read"],
+    hidden: ["/ai", "/account", "/companies", "/network", "/roles", "/approvals", "/my-commission", "/quick", "/settings/users"],
+  },
+};
+export const DEMO_MESSAGE = "نسخة الديمو للاطلاع فقط — لا إضافة ولا تعديل. أنشئ حساباً مجانياً لتجربة الإدخال على منشأتك";
+/** What a demo visitor may not even read: sign-in sessions and devices, the system manager's pages, exports of the whole establishment. */
+const DEMO_CLOSED = /^\/api\/(auth\/(sessions|security|license)|admin|backup|archive\/pack|network|users|roles|integrations|api-keys|webhooks|ai|digest|audit-logs)(\/|$)/;
 /** Roles the establishments defined themselves (key «R:<id>»), loaded when a member holding one signs a request. */
 const CUSTOM = new Map<string, RoleDef>();
 export const setCustomRole = (key: string, def: RoleDef | null) => { if (def) CUSTOM.set(key, { ...def, custom: true }); else CUSTOM.delete(key); };
-export const roleDef = (role: string | null): RoleDef | null => (role ? ROLES[role] || CUSTOM.get(role) || null : null);
+export const roleDef = (role: string | null): RoleDef | null => (role ? ROLES[role] || SYSTEM_ROLES[role] || CUSTOM.get(role) || null : null);
 export const customRoleRow = (r: any): RoleDef => ({ ar: r.name, perms: r.perms || [], limits: r.limits || [], backdateDays: r.backdateDays ?? null, hidden: r.hidden || [], landing: r.landing || null, posOnly: !!r.posOnly });
 
 export function can(role: string | null, perm: string): boolean {
@@ -94,9 +115,34 @@ export function can(role: string | null, perm: string): boolean {
 /** Every permission the role effectively holds, for the interface (the server checks each request itself). */
 export function effectivePerms(role: string | null): string[] { return roleDef(role)?.perms || []; }
 
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+/**
+ * 3.67.0 — temporary access and sign-in hours. `expires` is the last day the member may work in the establishment;
+ * `hours` = {days:[0..6] (0 = Sunday), from:"08:00", to:"18:00"} in the establishment's time (a range past midnight
+ * is allowed). Returns the reason when the member is outside them, else null.
+ */
+export function accessStop(expires: any, hours: any, at = new Date(Date.now() + 3 * 3600 * 1000)): string | null {
+  const td = at.toISOString().slice(0, 10);
+  const ex = expires ? String(expires instanceof Date ? expires.toISOString() : expires).slice(0, 10) : null;
+  if (ex && ex < td) return `انتهت صلاحية دخولك لهذه المنشأة في ${ex} — راجع مدير النظام`;
+  if (hours && typeof hours === "object") {
+    if (Array.isArray(hours.days) && hours.days.length && !hours.days.map(Number).includes(at.getUTCDay())) return "الدخول غير مسموح لك في هذا اليوم — راجع مدير النظام";
+    const f = String(hours.from || ""), t = String(hours.to || ""), hm = at.toISOString().slice(11, 16);
+    if (HM.test(f) && HM.test(t) && f !== t && !(f < t ? hm >= f && hm < t : hm >= f || hm < t)) return `الدخول مسموح لك من ${f} إلى ${t} فقط — راجع مدير النظام`;
+  }
+  return null;
+}
+
 export function signToken(payload: AuthCtx) {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: "12h" });
 }
+/** A demo visitor's token: the showcase establishment, viewing only, for three hours (the page asks for a new one by itself). */
+export function signDemoToken(s: { userId: string; companyId: string }) {
+  const ctx: AuthCtx = { userId: s.userId, userName: "زائر نسخة الديمو", email: "", companyId: s.companyId, role: DEMO_ROLE, superAdmin: false, demo: true };
+  return jwt.sign(ctx, JWT_SECRET, { expiresIn: "3h" });
+}
+/** The establishment row as it may leave the server: the establishment's own assistant key stays here. */
+export const safeCompany = (c: any) => (c && c.ai && typeof c.ai === "object" && "apiKey" in c.ai ? { ...c, ai: { ...c.ai, apiKey: undefined, hasKey: !!c.ai.apiKey } } : c);
 
 /** Parses the bearer token and loads the active company (tenant) for this request. */
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {
@@ -113,6 +159,19 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     } catch {
       throw new AppError(401, "انتهت الجلسة، يرجى تسجيل الدخول مجدداً", "UNAUTHENTICATED");
     }
+    if (payload.demo) {
+      // 3.67.0 — the demo edition: the showcase establishment as it is now, and nothing but reading
+      const s = await showcase();
+      if (!s || s.companyId !== payload.companyId) throw new AppError(401, "انتهت جلسة نسخة الديمو — افتح الرابط من جديد", "UNAUTHENTICATED");
+      if (req.method !== "GET" && req.method !== "HEAD") throw new AppError(403, DEMO_MESSAGE, "DEMO_VIEW");
+      if (DEMO_CLOSED.test(String(req.originalUrl || "").split("?")[0])) throw new AppError(403, "هذه الشاشة غير متاحة في نسخة الديمو", "DEMO_VIEW");
+      const company = await db.maybe(`SELECT * FROM companies WHERE id=$1`, [s.companyId]);
+      if (!company) throw new AppError(401, "انتهت جلسة نسخة الديمو — افتح الرابط من جديد", "UNAUTHENTICATED");
+      req.auth = { userId: s.userId, userName: "زائر نسخة الديمو", email: "", companyId: s.companyId, role: DEMO_ROLE, superAdmin: false, demo: true, branchId: null, lockedBranchId: null, amountLimits: null };
+      req.company = company;
+      (req as any)._authDone = true;
+      return reqCtx.run({ userBranchId: null, bodyBranchId: null, lockedBranchId: null }, () => next());
+    }
     // a session ended from another device, or a deactivated user, stops at once; older tokens (no session) end when the password changes
     if (payload.sid) {
       const ses = await db.maybe(`SELECT s.revoked_at, s.last_seen_at, u.is_active FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=$1 AND s.user_id=$2`, [payload.sid, payload.userId]);
@@ -128,7 +187,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     if (payload.companyId) {
       // re-validate membership on every request so removed users lose access immediately
       const row = await db.maybe(
-        `SELECT c.*, m.role AS member_role, m.branch_id AS member_branch_id, m.restrict_branch AS member_restrict, m.amount_limits AS member_limits FROM companies c JOIN memberships m ON m.company_id=c.id
+        `SELECT c.*, m.role AS member_role, m.branch_id AS member_branch_id, m.restrict_branch AS member_restrict, m.amount_limits AS member_limits, m.expires_at AS member_expires, m.access_hours AS member_hours FROM companies c JOIN memberships m ON m.company_id=c.id
          WHERE c.id=$1 AND m.user_id=$2 AND m.is_active`,
         [payload.companyId, payload.userId],
       );
@@ -137,6 +196,9 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
         req.company = row;
         if (isDesktopLocal()) row._entitlement = await desktopEntitlement(row.id);
         req.auth.role = row.memberRole;
+        // 3.67.0: access that ended, or a request outside the member's hours — he can still see who he is and sign out
+        const stop = row.memberRole === "OWNER" ? null : accessStop(row.memberExpires, row.memberHours);
+        if (stop) { if (!/^\/api\/auth\//.test(String(req.originalUrl || ""))) throw new AppError(403, stop, "ACCESS_BLOCKED"); req.auth.blocked = stop; }
         if (String(row.memberRole).startsWith("R:")) {
           const cr = await db.maybe(`SELECT * FROM company_roles WHERE id=$1 AND company_id=$2`, [/^[0-9a-f-]{36}$/i.test(row.memberRole.slice(2)) ? row.memberRole.slice(2) : null, row.id]);
           setCustomRole(row.memberRole, cr ? customRoleRow(cr) : { ar: "دور محذوف", perms: [] });

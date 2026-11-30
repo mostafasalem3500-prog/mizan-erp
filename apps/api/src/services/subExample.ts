@@ -7,7 +7,7 @@
 import { Db } from "../db/pool";
 import { conflict, today, addDays, addMonths } from "../lib/core";
 import { createPayment } from "./payments";
-import { savePlan, createSubscription, billDue, pause, cancel } from "./subscriptions";
+import { savePlan, createSubscription, billDue, pause, cancel, saveCoupon } from "./subscriptions";
 
 export async function seedSubscriptionExample(t: Db, company: any, user: string) {
   const C = company.id;
@@ -54,10 +54,14 @@ export async function seedSubscriptionExample(t: Db, company: any, user: string)
   // 6) a member who left 20 days ago (churn), the unused days credited
   const s6 = await createSubscription(t, company, user, { partnerId: P.abd.id, planId: gymM.id, startDate: addMonths(td, -3), bill: false, notes: "مثال: ألغى الاشتراك" }, D);
   await billDue(t, company, user, addDays(td, -21), s6.id); await payAll(s6.id);
-  await cancel(t, company, user, s6.id, { when: "NOW", date: addDays(td, -20), credit: true, reason: "انتقل إلى حي آخر" });
+  await cancel(t, company, user, s6.id, { when: "NOW", date: addDays(td, -20), credit: true, reason: "انتقل إلى حي آخر", code: "MOVED" });
   // 7) a quarterly box cancelling at the period end
   const s7 = await createSubscription(t, company, user, { partnerId: P.cafe.id, planId: box.id, startDate: addDays(addMonths(td, -1), 4), notes: "مثال: يُلغى في نهاية الفترة" }, D);
   await payAll(s7.id);
-  await cancel(t, company, user, s7.id, { when: "END", reason: "يجرب مورداً آخر" });
+  await cancel(t, company, user, s7.id, { when: "END", reason: "يجرب مورداً آخر", code: "COMPETITOR" });
+  // 3.67.0: a welcome coupon (a quarter off the first two months) and a member who joined with it
+  await saveCoupon(t, C, { code: "WELCOME25", name: "ترحيب بالمشترك الجديد (مثال)", pct: 25, periods: 2, maxUses: 50, validUntil: addMonths(td, 3) }, undefined, D);
+  const s8 = await createSubscription(t, company, user, { partnerId: P.reem.id, planId: gymM.id, startDate: addDays(td, -8), waiveSetup: true, couponCode: "WELCOME25", notes: "مثال: اشترك بكوبون الترحيب" }, D);
+  await payAll(s8.id);
   return { ok: true };
 }
