@@ -6,8 +6,12 @@ import { clearingAlerts } from "./clearing";
 import { Db } from "../db/pool";
 import { bad, r2, D, isDate, today, addDays, addMonths, monthEnd } from "../lib/core";
 import { provisionTotals } from "./hr";
+import { maintAlerts } from "./maintenance";
+import { fleetAlerts } from "./fleet";
+import { stockSettingAlerts } from "./whsettings";
 import { debitNature, SUBTYPE_AR, normalizeSubtype } from "../accounting/coa";
 import { VAT_F, VAT_RATE, IS_EG, CFG } from "../lib/country";
+import { depBehindSql } from "./assets";
 
 const dateRange = (q: any) => {
   const from = q.from && isDate(q.from) ? q.from : "1900-01-01";
@@ -420,6 +424,11 @@ export async function vatReturn(t: Db, companyId: string, q: any) {
      WHERE a.company_id=$1 AND a.system_key IN ('VAT_IN','VAT_OUT') AND e.source_type IN ('AMORTIZATION','LEASE') AND e.status='POSTED' AND e.date BETWEEN $2 AND $3`, [companyId, from, to]);
   if (Number(amort.vout)) sales.push({ taxCode: "S", kind: "INVOICE", net: r2(Number(amort.vout) / VAT_F), vat: Number(amort.vout) });
   if (Number(amort.vin)) exp.push({ taxCode: "S", net: r2(Number(amort.vin) / VAT_F), vat: Number(amort.vin) });
+  // VAT charged when a fixed asset is sold (its disposal entry): a standard-rated supply
+  const assetOut = await t.one(
+    `SELECT COALESCE(SUM(l.credit - l.debit),0) v FROM journal_lines l JOIN accounts a ON a.id=l.account_id JOIN journal_entries e ON e.id=l.entry_id
+     WHERE a.company_id=$1 AND a.system_key='VAT_OUT' AND e.type='ASSET' AND e.status='POSTED' AND e.date BETWEEN $2 AND $3`, [companyId, from, to]);
+  if (Number(assetOut.v)) sales.push({ taxCode: "S", kind: "INVOICE", net: r2(Number(assetOut.v) / VAT_F), vat: Number(assetOut.v) });
   const sgn = (k: string) => (k === "CREDIT_NOTE" ? -1 : 1);
   const acc = (rows: any[], codes: string[]) => ({
     net: r2(rows.filter((r) => codes.includes(r.taxCode)).reduce((a, r) => a + Number(r.net) * sgn(r.kind || "INVOICE"), 0)),
@@ -630,6 +639,19 @@ export async function accountantAlerts(t: Db, companyId: string, td: string) {
   // 3.57.0: the activity sections and the HR file each raise what is about to slip
   const mfgLate = await n(`SELECT COUNT(*)::int c FROM mfg_orders WHERE company_id=$1 AND status IN ('CONFIRMED','IN_PROGRESS') AND due_date < $2`, [companyId, td]);
   if (mfgLate.c) items.push({ level: "warn", text: `${mfgLate.c} أمر تصنيع تجاوز تاريخ استحقاقه ولم يكتمل`, to: "/mfg/orders", count: mfgLate.c });
+  // 3.68.0: maintenance, the fleet's papers, and the warehouses' own limits
+  const ma = await maintAlerts(t, companyId);
+  if (ma.down) items.push({ level: "warn", text: `${ma.down} معدة أو مركبة متوقفة بسبب عطل`, to: "/maintenance/orders?status=OPEN_ALL", count: ma.down });
+  if (ma.urgent) items.push({ level: "warn", text: `${ma.urgent} أمر صيانة عاجل أو عالي الأولوية ما زال مفتوحاً`, to: "/maintenance/orders?status=OPEN_ALL", count: ma.urgent });
+  if (ma.plansOverdue) items.push({ level: "warn", text: `${ma.plansOverdue} خطة صيانة وقائية فات موعدها ولم يُفتح أمرها`, to: "/maintenance/plans", count: ma.plansOverdue });
+  if (ma.requested) items.push({ level: "info", text: `${ma.requested} بلاغ عطل بانتظار اعتماد مشرف الصيانة`, to: "/maintenance/orders?status=REQUESTED", count: ma.requested });
+  const fleetA = await fleetAlerts(t, companyId);
+  if (fleetA.expired) items.push({ level: "warn", text: `${fleetA.expired} وثيقة مركبة منتهية (رخصة سير، تأمين، فحص دوري أو رخصة سائق)`, to: "/fleet/documents", count: fleetA.expired });
+  if (fleetA.soon) items.push({ level: "info", text: `${fleetA.soon} وثيقة مركبة تنتهي خلال 30 يوماً`, to: "/fleet/documents", count: fleetA.soon });
+  if (fleetA.oldFines) items.push({ level: "info", text: `${fleetA.oldFines} مخالفة مرورية قائمة منذ أكثر من 15 يوماً`, to: "/fleet/incidents", count: fleetA.oldFines });
+  const whA = await stockSettingAlerts(t, companyId);
+  if (whA.below) items.push({ level: "warn", text: `${whA.below} صنف تحت حده الأدنى في مستودعه`, to: "/inventory/settings", count: whA.below });
+  if (whA.frozen) items.push({ level: "info", text: `${whA.frozen} مستودع مقفل للجرد منذ أكثر من يومين`, to: "/inventory/settings", count: whA.frozen });
   const rent = await t.one(`SELECT COUNT(*) FILTER (WHERE end_date < $2)::int late, COUNT(*) FILTER (WHERE end_date >= $2 AND end_date <= ($2::date + 3))::int soon FROM rental_contracts WHERE company_id=$1 AND status='ACTIVE'`, [companyId, td]);
   if (rent.late) items.push({ level: "warn", text: `${rent.late} عقد تأجير انتهت مدته ولم يُسجَّل إرجاعه — سجّل الإرجاع أو مدّد العقد`, to: "/rentals/contracts", count: rent.late });
   if (rent.soon) items.push({ level: "info", text: `${rent.soon} عقد تأجير ينتهي خلال 3 أيام`, to: "/rentals/contracts", count: rent.soon });
@@ -646,7 +668,7 @@ export async function accountantAlerts(t: Db, companyId: string, td: string) {
   if (prob.c) items.push({ level: "info", text: `${prob.c} موظف تنتهي فترة تجربته خلال 14 يوماً — ثبّته أو أنهِ التجربة قبل انتهائها`, to: "/hr", count: prob.c });
   // fixed assets not depreciated up to the end of last month; bank statement lines imported and left unmatched for over two weeks
   const lastMonthEnd = new Date(Date.UTC(Number(td.slice(0, 4)), Number(td.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10);
-  const depLate = await n(`SELECT COUNT(*)::int c FROM fixed_assets WHERE company_id=$1 AND status='ACTIVE' AND acquisition_date <= $2 AND (last_depreciation IS NULL OR last_depreciation < $2) AND accumulated < cost - COALESCE(salvage_value,0)`, [companyId, lastMonthEnd]);
+  const depLate = await n(`SELECT COUNT(*)::int c FROM fixed_assets WHERE company_id=$1 AND ${depBehindSql("$2")}`, [companyId, lastMonthEnd]);
   if (depLate.c) items.push({ level: "info", text: `${depLate.c} أصل ثابت لم يُحتسب إهلاكه حتى نهاية الشهر الماضي`, to: "/assets", count: depLate.c });
   const bankOpen = await n(`SELECT COUNT(*)::int c FROM bank_statement_lines WHERE company_id=$1 AND status='OPEN' AND date < ($2::date - 14)`, [companyId, td]);
   if (bankOpen.c) items.push({ level: "info", text: `${bankOpen.c} سطر في كشف البنك لم يُطابَق منذ أكثر من أسبوعين`, to: "/bank", count: bankOpen.c });

@@ -6,6 +6,7 @@ import { seedShawarmaExample } from "./round343";
 import { saveStations } from "./round348";
 import { seedManufacturingExample } from "./mfgExample";
 import { seedRentalExample } from "./rentalExample";
+import { seedMaintenanceExample } from "./maintExample";
 import { seedSubscriptionExample } from "./subExample";
 import { makeIban } from "./hrcore";
 import { seedHrExample } from "./hrExample";
@@ -60,7 +61,7 @@ const PRODUCTS: [string, string, number, number, number, string, string?][] = [
 ];
 
 /** Bump when the generated dataset changes materially; the showcase account reloads on boot when older. */
-export const DEMO_VERSION = 32; // 32: work-centre stoppages and service intervals, a coupon and cancellation codes, rental hand-over records · 31: four representatives on three commission plans · 30: sales representatives with a settled commission · 28: HR file (documents, leave requests, a pending raise, valid IBANs and IDs); 27: subscriptions example (gym, cloud software, coffee box); 26: rentals example; 25: manufacturing example (furniture workshop, detergent plant); 24: kitchen stations and a week of kitchen times; 23: sample sales carry a time of day (peak hours); 22: shawarma sizes and add-on with till sales (food-cost report); 21: shawarma costing example (preparations, a production batch); 20: a dish with a recipe; 19: recurring rent and subscription templates (cash-flow forecast); 18: examples — a reversed return, a till sale past zero stock, a statement line with no sale, staff number; 17: weekly card-terminal deposits with the bank's fee; 16: association demo — budgets, supporting documents, custody, in-kind, requests, a run with its decision, a closed campaign, Salla store and payout, weekly closings; 15: association demo — meetings, decisions, a grant; supplier payments by transfer
+export const DEMO_VERSION = 33; // 33: maintenance (register, plans, work orders in every state, spare parts) and a fleet of two vehicles with papers, fuel, trips and violations; asset classes · 32: work-centre stoppages and service intervals, a coupon and cancellation codes, rental hand-over records · 31: four representatives on three commission plans · 30: sales representatives with a settled commission · 28: HR file (documents, leave requests, a pending raise, valid IBANs and IDs); 27: subscriptions example (gym, cloud software, coffee box); 26: rentals example; 25: manufacturing example (furniture workshop, detergent plant); 24: kitchen stations and a week of kitchen times; 23: sample sales carry a time of day (peak hours); 22: shawarma sizes and add-on with till sales (food-cost report); 21: shawarma costing example (preparations, a production batch); 20: a dish with a recipe; 19: recurring rent and subscription templates (cash-flow forecast); 18: examples — a reversed return, a till sale past zero stock, a statement line with no sale, staff number; 17: weekly card-terminal deposits with the bank's fee; 16: association demo — budgets, supporting documents, custody, in-kind, requests, a run with its decision, a closed campaign, Salla store and payout, weekly closings; 15: association demo — meetings, decisions, a grant; supplier payments by transfer
 
 async function log(companyId: string, step: string, pct: number) {
   await pool.query(`UPDATE companies SET demo_job=$2 WHERE id=$1`, [companyId, JSON.stringify({ step, pct, at: new Date() })]);
@@ -483,6 +484,8 @@ export async function loadDemo(companyId: string, userId: string, userName: stri
     try { await t.savepoint(async () => { await seedManufacturingExample(t, await t.one(`SELECT * FROM companies WHERE id=$1`, [companyId]), userName); }); } catch (e) { console.error("[demo] manufacturing example", (e as any)?.message); }
     // example: rentals — equipment, a car, a furnished unit and a tent, with contracts in every state
     try { await t.savepoint(async () => { await seedRentalExample(t, await t.one(`SELECT * FROM companies WHERE id=$1`, [companyId]), userName); }); } catch (e) { console.error("[demo] rental example", (e as any)?.message); }
+    // example: maintenance and the fleet — equipment and buildings, plans, work orders, two vehicles with papers and fuel
+    try { await t.savepoint(async () => { await seedMaintenanceExample(t, await t.one(`SELECT * FROM companies WHERE id=$1`, [companyId]), userName); }); } catch (e) { console.error("[demo] maintenance example", (e as any)?.message); }
     // example: the HR file — documents about to lapse, leave requests waiting for approval, a raise from next month
     try { await t.savepoint(async () => { await seedHrExample(t, companyId, userName); }); } catch (e) { console.error("[demo] hr example", (e as any)?.message); }
     try { await t.savepoint(async () => { await seedRepsExample(t, companyId, userName); }); } catch (e) { console.error("[demo] sales reps example", (e as any)?.message); }
@@ -560,6 +563,11 @@ export async function purgeDemo(companyId: string) {
     await t.exec(`DELETE FROM rental_contracts WHERE company_id=$1 AND (is_demo OR partner_id IN (SELECT id FROM partners WHERE company_id=$1 AND is_demo))`, [companyId]);
     await t.exec(`DELETE FROM rental_maintenance WHERE company_id=$1 AND is_demo`, [companyId]);
     await t.exec(`DELETE FROM rental_assets WHERE company_id=$1 AND is_demo`, [companyId]);
+    // 3.68.0: the fleet and the maintenance register of the sample data (their fuel, papers, trips, plans and orders go with them)
+    await t.exec(`DELETE FROM fleet_vehicles WHERE company_id=$1 AND is_demo`, [companyId]);
+    await t.exec(`DELETE FROM maint_orders WHERE company_id=$1 AND is_demo`, [companyId]);
+    await t.exec(`DELETE FROM maint_plans WHERE company_id=$1 AND is_demo`, [companyId]);
+    await t.exec(`DELETE FROM maint_assets WHERE company_id=$1 AND is_demo`, [companyId]);
     // stations that only took sample categories go with them
     await t.exec(`UPDATE companies SET accounting = jsonb_set(accounting, '{pos,stations}', COALESCE((SELECT jsonb_agg(s) FROM jsonb_array_elements(accounting->'pos'->'stations') s WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(s->'categoryIds') c WHERE c::uuid NOT IN (SELECT id FROM product_categories WHERE company_id=$1 AND is_demo)) OR jsonb_array_length(s->'categoryIds')=0), '[]'::jsonb)) WHERE id=$1 AND jsonb_typeof(accounting->'pos'->'stations')='array'`, [companyId]);
     await t.exec(`DELETE FROM prep_batches WHERE company_id=$1 AND (is_demo OR product_id IN (SELECT id FROM products WHERE company_id=$1 AND is_demo))`, [companyId]);

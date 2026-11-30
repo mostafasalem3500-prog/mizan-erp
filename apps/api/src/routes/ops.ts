@@ -5,13 +5,13 @@ import { IS_EG } from "../lib/country";
 import { autoSubmit } from "../eta/eta";
 import { Router } from "express";
 import { db, tx } from "../db/pool";
+import { assetGuardOnReverse } from "../services/assets";
 import { h, bad, conflict, req as need, num, paging, today, isDate, r2, sum } from "../lib/core";
 import { authenticate, perm, cid, actor, p, can } from "../lib/auth";
 import { audit } from "./master";
 import * as inv from "../services/invoices";
 import { createPayment, cancelPayment } from "../services/payments";
 import { createExpense, cancelExpense } from "../services/expenses";
-import { createAsset, runDepreciation, disposeAsset } from "../services/assets";
 import { unpostOnReverse } from "../services/amortization";
 import { leaseUnpostOnReverse } from "../services/leases";
 import { setoffGuardOnReverse } from "../services/round343";
@@ -223,7 +223,7 @@ ops.post("/expenses/:id/cancel", perm("expenses.write"), h(async (req) => tx((t)
 ops.get("/journals", perm("accounting.read"), h(async (req) => rep.journalBook(db, cid(req), req.query)));
 ops.get("/journals/:id", perm("accounting.read"), h(async (req) => { const e = await db.one(`SELECT * FROM journal_entries WHERE id=$1 AND company_id=$2`, [p(req).id, cid(req)]); e.lines = await db.rows(`SELECT l.*, a.code, a.name_ar, p.name AS partner_name FROM journal_lines l JOIN accounts a ON a.id=l.account_id LEFT JOIN partners p ON p.id=l.partner_id WHERE l.entry_id=$1 ORDER BY l.sort`, [e.id]); return e; }));
 ops.post("/journals", perm("accounting.write"), h(async (req) => { const e = await tx((t) => misc.manualJournal(t, cid(req), actor(req), req.body)); await audit(req, "CREATE", "journal", e?.id || null, { number: e?.number }); return e; }));
-ops.post("/journals/:id/reverse", perm("accounting.write"), h(async (req) => { const e = await tx(async (t) => { await setoffGuardOnReverse(t, cid(req), p(req).id); await commissionGuardOnReverse(t, cid(req), p(req).id); await mfgGuardOnReverse(t, cid(req), p(req).id); await rentalGuardOnReverse(t, cid(req), p(req).id); await subGuardOnReverse(t, cid(req), p(req).id); await unpostOnReverse(t, cid(req), p(req).id); await leaseUnpostOnReverse(t, cid(req), p(req).id); return reverse(t, cid(req), p(req).id, req.body?.date || today(), req.body?.memo, actor(req)); }); await audit(req, "REVERSE", "journal", p(req).id, { by: e?.number }); return e; }));
+ops.post("/journals/:id/reverse", perm("accounting.write"), h(async (req) => { const e = await tx(async (t) => { await assetGuardOnReverse(t, cid(req), p(req).id); await setoffGuardOnReverse(t, cid(req), p(req).id); await commissionGuardOnReverse(t, cid(req), p(req).id); await mfgGuardOnReverse(t, cid(req), p(req).id); await rentalGuardOnReverse(t, cid(req), p(req).id); await subGuardOnReverse(t, cid(req), p(req).id); await unpostOnReverse(t, cid(req), p(req).id); await leaseUnpostOnReverse(t, cid(req), p(req).id); return reverse(t, cid(req), p(req).id, req.body?.date || today(), req.body?.memo, actor(req)); }); await audit(req, "REVERSE", "journal", p(req).id, { by: e?.number }); return e; }));
 ops.post("/journals/opening", perm("accounting.write"), h(async (req) => tx((t) => misc.openingBalances(t, cid(req), actor(req), req.body.date, req.body.lines || []))));
 
 // ─── inventory ─────────────────────────────────────────────────────────────
@@ -233,11 +233,7 @@ ops.get("/inventory/adjustments", perm("inventory.read"), h(async (req) => db.ro
 ops.post("/inventory/adjustments", perm("inventory.write"), h(async (req) => { const a = await tx((t) => misc.stockAdjustment(t, cid(req), actor(req), req.body)); await audit(req, "CREATE", "stock_adjustment", a.id, { number: a.number }); return a; }));
 
 // ─── assets ────────────────────────────────────────────────────────────────
-ops.get("/assets", perm("assets.read"), h(async (req) => db.rows(`SELECT f.*, f.cost - f.accumulated nbv, a.name_ar AS asset_account, a.code AS asset_account_code, ROUND((f.cost - f.salvage_value) / f.useful_life_months, 2) monthly FROM fixed_assets f JOIN accounts a ON a.id=f.asset_account_id WHERE f.company_id=$1 ORDER BY f.code`, [cid(req)])));
-ops.get("/assets/:id", perm("assets.read"), h(async (req) => ({ ...(await db.one(`SELECT * FROM fixed_assets WHERE id=$1 AND company_id=$2`, [p(req).id, cid(req)])), depreciations: await db.rows(`SELECT d.*, e.number FROM asset_depreciations d LEFT JOIN journal_entries e ON e.id=d.journal_id WHERE d.asset_id=$1 ORDER BY d.period_end`, [p(req).id]) })));
-ops.post("/assets", perm("assets.write"), h(async (req) => { const a = await tx((t) => createAsset(t, cid(req), actor(req), req.body)); await audit(req, "CREATE", "asset", a.id, { code: a.code }); return a; }));
-ops.post("/assets/depreciate", perm("assets.write"), h(async (req) => { const r = await tx((t) => runDepreciation(t, cid(req), actor(req), req.body?.through || today())); await audit(req, "DEPRECIATE", "asset", null, { count: r.length }); return r; }));
-ops.post("/assets/:id/dispose", perm("assets.write"), h(async (req) => tx((t) => disposeAsset(t, cid(req), actor(req), p(req).id, req.body.date || today(), num(req.body.proceeds), req.body.accountId))));
+// 3.68.0: the fixed-asset routes moved to routes/round368.ts (policy, classes, schedule, additions, impairment, disposal)
 
 // ─── POS ───────────────────────────────────────────────────────────────────
 ops.get("/pos/session", perm("pos.use"), h(async (req) => {

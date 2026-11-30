@@ -13,6 +13,7 @@ import { executive, dashFilters } from "./insights";
 import { integrity, vatReturn, accountantAlerts } from "./reports";
 import { checkPartner } from "../lib/partnerRules";
 import { budgetVsActual } from "./budgets";
+import { depBehindSql } from "./assets";
 
 type Level = "good" | "ok" | "warn" | "bad" | "info";
 export interface Check { key: string; label: string; status: Level; text: string; to?: string; ref?: string }
@@ -87,7 +88,7 @@ export async function financialReport(t: Db, C: string, q: any = {}) {
     text: openPeriods.c ? T(`أشهر مضى عليها أكثر من شهر وما زالت مفتوحة للقيد: ${openPeriods.c} (أولها ${String(openPeriods.first).slice(0, 7)}). قفل الشهر بعد مراجعته يمنع تغيير أرقام قُدِّمت أو أُقرّت.`, `${openPeriods.c} months more than a month old are still open for posting (from ${String(openPeriods.first).slice(0, 7)}). Locking a reviewed month stops figures already reported from changing.`)
       : T("الأشهر السابقة مقفلة بعد مراجعتها.", "Past months are locked after review.") });
   const lastMonthEnd = addDays(tdy.slice(0, 8) + "01", -1);
-  const dep = await t.one(`SELECT COUNT(*)::int c FROM fixed_assets WHERE company_id=$1 AND status='ACTIVE' AND acquisition_date <= $2 AND (last_depreciation IS NULL OR last_depreciation < $2) AND COALESCE(accumulated,0) < cost - COALESCE(salvage_value,0) - 0.01`, [C, lastMonthEnd]).catch(() => ({ c: 0 }));
+  const dep = await t.one(`SELECT COUNT(*)::int c FROM fixed_assets WHERE company_id=$1 AND ${depBehindSql("$2")}`, [C, lastMonthEnd]).catch(() => ({ c: 0 }));
   if (dep.c) add({ key: "depreciation", label: T("إهلاك الأصول الثابتة", "Depreciation"), status: "warn", to: "/assets", text: T(`${dep.c} أصل لم يُحسب إهلاكه حتى ${lastMonthEnd} — الأرباح أعلى من حقيقتها بمقدار الإهلاك غير المسجّل.`, `${dep.c} assets are not depreciated up to ${lastMonthEnd} — profit is overstated by the missing depreciation.`) });
   const amort = await t.one(`SELECT COUNT(*)::int c FROM amortizations a WHERE a.company_id=$1 AND a.status='ACTIVE' AND a.posted_months < a.months
       AND (date_trunc('month', a.start_date) + (a.posted_months + 1) * interval '1 month' - interval '1 day')::date <= $2`, [C, lastMonthEnd]);

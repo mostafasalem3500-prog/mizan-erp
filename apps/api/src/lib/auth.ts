@@ -52,7 +52,7 @@ export const POWERS: Record<string, string> = {
   "close.force": "قفل فترة مع موانع وإعادة فتح فترة مقفلة",
   "approve.documents": "اعتماد المستندات التي تتجاوز حد مُدخلها",
 };
-const FIN_WRITE = ["sales.write", "purchases.write", "payments.write", "expenses.write", "accounting.write", "inventory.write", "assets.write", "vat.write", "pos.use", "partners.write", "products.write", "mfg.write"];
+const FIN_WRITE = ["sales.write", "purchases.write", "payments.write", "expenses.write", "accounting.write", "inventory.write", "assets.write", "vat.write", "pos.use", "partners.write", "products.write", "mfg.write", "maint.write"];
 export const ROLES: Record<string, RoleDef> = {
   OWNER: { ar: "المالك", perms: ["*"] },
   ADMIN: { ar: "مدير النظام", perms: ["*"] },
@@ -65,7 +65,7 @@ export const ROLES: Record<string, RoleDef> = {
     perms: ["*.read", ...FIN_WRITE, "close.year"],
   },
   // heads an operating department: reads everything, runs sales, purchases, stock and expenses; the ledger stays with accounts
-  DEPT_HEAD: { ar: "رئيس قسم", perms: ["*.read", "sales.write", "purchases.write", "expenses.write", "inventory.write", "partners.write", "products.write", "mfg.write", "override.credit", "approve.documents"] },
+  DEPT_HEAD: { ar: "رئيس قسم", perms: ["*.read", "sales.write", "purchases.write", "expenses.write", "inventory.write", "partners.write", "products.write", "mfg.write", "maint.write", "override.credit", "approve.documents"] },
   // reviews: reads everything and approves or rejects what waits for approval; enters nothing
   REVIEWER: { ar: "مراجع", perms: ["*.read", "approve.journals", "approve.payments", "approve.documents"] },
   // enters documents; may not delete, cancel or change what is saved, nor date entries more than a week back
@@ -74,8 +74,11 @@ export const ROLES: Record<string, RoleDef> = {
   CASHIER: { ar: "كاشير", perms: ["pos.use", "products.read", "partners.read", "partners.write", "sales.read", "dashboard.read"] },
   // the cashier whose device shows the point of sale and nothing else
   POS_ONLY: { ar: "كاشير — شاشة البيع فقط", perms: ["pos.use", "products.read", "partners.read", "partners.write", "sales.read", "dashboard.read"], posOnly: true, landing: "/pos" },
-  STOREKEEPER: { ar: "أمين مستودع", perms: ["products.read", "products.write", "inventory.read", "inventory.write", "purchases.read", "partners.read", "dashboard.read", "mfg.read", "mfg.write"] },
-  PRODUCTION: { ar: "مشرف إنتاج", perms: ["mfg.read", "mfg.write", "products.read", "inventory.read", "inventory.write", "purchases.read", "partners.read", "dashboard.read"] },
+  STOREKEEPER: { ar: "أمين مستودع", perms: ["products.read", "products.write", "inventory.read", "inventory.write", "purchases.read", "partners.read", "dashboard.read", "mfg.read", "mfg.write", "maint.read"] },
+  PRODUCTION: { ar: "مشرف إنتاج", perms: ["mfg.read", "mfg.write", "products.read", "inventory.read", "inventory.write", "purchases.read", "partners.read", "dashboard.read", "maint.read", "maint.write"] },
+  // 3.68.0: runs the maintenance department and the fleet — work orders, plans, vehicles; issues spare parts from stock.
+  // What it records with a payment account becomes an expense, which stays with those who hold the expenses permission
+  MAINTENANCE: { ar: "مشرف الصيانة والأسطول", perms: ["maint.read", "maint.write", "assets.read", "products.read", "inventory.read", "inventory.write", "partners.read", "dashboard.read"] },
   // 3.53.0: keeps the employee files, leave, documents, attendance and prepares/approves payroll; posting the run and
   // paying it stay with accounting and payments
   HR: { ar: "مسؤول الموارد البشرية", perms: ["hr.read", "hr.write", "dashboard.read"] },
@@ -90,7 +93,7 @@ export const DEMO_ROLE = "DEMO";
 const SYSTEM_ROLES: Record<string, RoleDef> = {
   [DEMO_ROLE]: {
     ar: "زائر نسخة الديمو",
-    perms: ["dashboard.read", "reports.read", "accounting.read", "sales.read", "purchases.read", "payments.read", "expenses.read", "inventory.read", "products.read", "partners.read", "assets.read", "vat.read", "hr.read", "mfg.read"],
+    perms: ["dashboard.read", "reports.read", "accounting.read", "sales.read", "purchases.read", "payments.read", "expenses.read", "inventory.read", "products.read", "partners.read", "assets.read", "vat.read", "hr.read", "mfg.read", "maint.read"],
     hidden: ["/ai", "/account", "/companies", "/network", "/roles", "/approvals", "/my-commission", "/quick", "/settings/users"],
   },
 };

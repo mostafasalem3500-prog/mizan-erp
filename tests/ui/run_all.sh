@@ -3,7 +3,12 @@
 # Each suite prints one line per check (✓ / ✗ FAIL); the script exits non-zero if any check fails or a suite crashes.
 cd "$(dirname "$0")"
 bad=0; total=0
+# UI_PART=main: the feature suites · wide: the demo edition and every screen on a phone and a desktop · all (default): both.
+# The two halves run as two parallel jobs on GitHub, since together they outlast one job's time limit.
+PART="${UI_PART:-all}"
+WIDE=" demo_ui screens_ui "
 run() { # edition, port, suite
+  case "$WIDE" in *" $3 "*) [ "$PART" = main ] && return;; *) [ "$PART" = wide ] && return;; esac
   out=$(PORT="$2" timeout 1200 python3 "$3.py" 2>&1); ok=$(echo "$out" | grep -c '^✓'); f=$(echo "$out" | grep -c 'FAIL \|Traceback\|Error:')
   total=$((total + ok)); echo "$1 $3: $ok passed, $f failed"
   if [ "$f" != 0 ] || [ "$ok" = 0 ]; then bad=1; echo "$out" | grep -B1 -A8 'FAIL \|Traceback\|Error:' | tail -40; fi
@@ -75,6 +80,7 @@ run SA 3100 r365_ui
 run SA 3100 r366_ui
 run SA 3100 r366b_ui
 run SA 3100 r367_ui
+run SA 3100 r368_ui
 run SA 3100 demo_ui
 run SA 3100 screens_ui
 run EG 3200 r364_ui
@@ -82,6 +88,7 @@ run EG 3200 r365_ui
 run EG 3200 r366_ui
 run EG 3200 r366b_ui
 run EG 3200 r367_ui
+run EG 3200 r368_ui
 run EG 3200 demo_ui
 run EG 3200 screens_ui
 echo "screen checks passed: $total"; exit $bad

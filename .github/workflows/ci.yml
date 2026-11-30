@@ -70,7 +70,11 @@ jobs:
 
   screens:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [main, wide]
     services:
       postgres:
         image: postgres:16
@@ -110,7 +114,7 @@ jobs:
           # the start-up self-check loads the database heavily; a screen opened while it runs can take over a minute
           for i in $(seq 1 60); do grep -q "\[selfcheck\]" server-sa.log && grep -q "\[selfcheck\]" server-eg.log && break; sleep 2; done
       - name: Screen tests (menu crawl in Arabic and English, English interface, 3.30 features)
-        run: bash tests/ui/run_all.sh
+        run: UI_PART=${{ matrix.part }} bash tests/ui/run_all.sh
       - name: Server logs on failure
         if: failure()
         run: |

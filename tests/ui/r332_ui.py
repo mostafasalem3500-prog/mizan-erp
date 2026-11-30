@@ -15,7 +15,10 @@ with sync_playwright() as pw:
     EG = PORT == '3200'
     ok('الملخص التنفيذي' in body and (('الالتزامات النظامية (مصر)' in body and 'إقرار ضريبة القيمة المضافة (14%)' in body and 'ضريبة كسب العمل' in body) if EG else ('الالتزامات النظامية (السعودية)' in body and 'إقرار ضريبة القيمة المضافة (15%)' in body and 'مكافأة نهاية الخدمة' in body)), 'obligations of the edition (Egypt / Saudi)')
     before = pg.inner_text('[data-fin-report] .fr-head')
-    pg.click('button:has-text("الشهر الماضي")'); pg.wait_for_timeout(2500)
+    pg.click('button:has-text("الشهر الماضي")')
+    for _ in range(40):   # the report is re-issued by the server: wait for it rather than for a fixed time
+        pg.wait_for_timeout(300)
+        if pg.inner_text('[data-fin-report] .fr-head') != before: break
     ok(pg.inner_text('[data-fin-report] .fr-head') != before, 'period preset re-issues the report for last month')
     ok(pg.locator('button:has-text("طباعة")').count() >= 1, 'print / PDF available')
     # ── dashboard filters ──

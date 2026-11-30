@@ -11,7 +11,7 @@ import { useFavs } from "./pages/Learn";
 export type NavItem = { to: string; label: string; perm: string; sa?: boolean; eg?: boolean; company?: boolean; action?: boolean; /** only for a user who is a sales representative */ rep?: boolean };
 export type NavGroup = { key: string; ic: string; label: string; to?: string; perm?: string; items?: NavItem[] };
 /** 3.54.0: the activity-specific sections sit in their own menu tab, so the accounting menu stays short. */
-export const SECTOR_KEYS = ["sectors", "resto", "mfg", "rent", "subs", "estore"];
+export const SECTOR_KEYS = ["sectors", "resto", "mfg", "rent", "subs", "estore", "maint", "fleet"];
 const tabOf = (key?: string) => (key && SECTOR_KEYS.includes(key) ? "sector" : "main");
 
 export const NAV_TREE: NavGroup[] = [
@@ -123,6 +123,22 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/cvp", label: "نقطة التعادل وهامش المساهمة", perm: "reports.read", company: true },
     { to: "/reports-center?m=expenses", label: "تقارير المصروفات التفصيلية", perm: "reports.read" },
   ] },
+  { key: "maint", ic: "🛠", label: "الصيانة", items: [
+    { to: "/maintenance/orders?new=1", label: "بلاغ عطل / أمر عمل", perm: "maint.read", action: true },
+    { to: "/maintenance", label: "لوحة الصيانة", perm: "maint.read", company: true },
+    { to: "/maintenance/orders", label: "أوامر العمل والأعطال", perm: "maint.read", company: true },
+    { to: "/maintenance/plans", label: "الصيانة الوقائية والدورية", perm: "maint.read", company: true },
+    { to: "/maintenance/assets", label: "المعدات والمباني والأجهزة", perm: "maint.read", company: true },
+  ] },
+  { key: "fleet", ic: "🚗", label: "الأسطول والسيارات", items: [
+    { to: "/fleet/fuel?new=1", label: "تعبئة وقود", perm: "maint.write", action: true },
+    { to: "/fleet", label: "لوحة الأسطول", perm: "maint.read", company: true },
+    { to: "/fleet/vehicles", label: "السيارات والمركبات", perm: "maint.read", company: true },
+    { to: "/fleet/documents", label: "رخص السير والتأمين والفحص", perm: "maint.read", company: true },
+    { to: "/fleet/fuel", label: "الوقود والاستهلاك", perm: "maint.read", company: true },
+    { to: "/fleet/trips", label: "الرحلات وأوامر الحركة", perm: "maint.read", company: true },
+    { to: "/fleet/incidents", label: "المخالفات والحوادث", perm: "maint.read", company: true },
+  ] },
   { key: "estore", ic: "🛍", label: "المتاجر الإلكترونية", items: [
     { to: "/estore/profit", label: "ربحية الطلبات (لكل طلب ووحدة)", perm: "accounting.read", sa: true, company: true },
     { to: "/estore/settlement", label: "تسوية المنصات مع البنك والعمولات", perm: "payments.read", sa: true, company: true },
@@ -136,6 +152,7 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/inventory", label: "تقييم المخزون", perm: "inventory.read" },
     { to: "/inventory?tab=adj", label: "الجرد والتسويات والتحويلات", perm: "inventory.read" },
     { to: "/inventory?tab=wh", label: "المستودعات", perm: "inventory.read" },
+    { to: "/inventory/settings", label: "إعدادات المخازن وحدود الأصناف", perm: "inventory.read" },
     { to: "/inventory/count-sheet", label: "ورقة الجرد وملخص العمليات", perm: "inventory.read" },
     { to: "/lots", label: "الدفعات والصلاحية", perm: "inventory.read" },
     { to: "/reorder", label: "إعادة الطلب", perm: "inventory.read" },
@@ -160,6 +177,8 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/journal-approvals", label: "قيود بانتظار الاعتماد", perm: "accounting.read", company: true },
     { to: "/accounts", label: "دليل الحسابات", perm: "accounting.read", company: true },
     { to: "/assets", label: "الأصول الثابتة والإهلاك", perm: "assets.read", company: true },
+    { to: "/fixed-assets/policy", label: "سياسة الإهلاك وفئات الأصول", perm: "assets.read", company: true },
+    { to: "/fixed-assets/movement", label: "حركة الأصول وفحص الاحتساب", perm: "assets.read", company: true },
     { to: "/amortizations", label: "المدفوع مقدماً والإيرادات المؤجلة", perm: "accounting.read", company: true },
     { to: "/ecl", label: "مخصص الديون المشكوك فيها", perm: "accounting.read", company: true },
     { to: "/leases", label: "عقود الإيجار (حق الاستخدام)", perm: "accounting.read", company: true },
