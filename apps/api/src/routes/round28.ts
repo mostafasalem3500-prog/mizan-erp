@@ -8,6 +8,7 @@ import { authenticate, perm, cid, actor, p, can, subscriptionState } from "../li
 import { audit } from "./master";
 import * as pr from "../services/promotions";
 import * as ly from "../services/loyalty";
+import { RECORDS } from "../services/records";
 
 export const r28 = Router();
 r28.use(authenticate);
@@ -40,12 +41,15 @@ r28.get("/partners/:id/loyalty", perm("partners.read"), h(async (req) => tx((t) 
 r28.post("/partners/:id/loyalty/adjust", perm("settings.write"), h(async (req) => { const r = await tx((t) => ly.adjustPoints(t, req.company, p(req).id, req.body?.points, req.body?.note, actor(req))); await audit(req, "LOYALTY_ADJUST", "partner", p(req).id, { points: r.points, note: r.note }); return r; }));
 
 // ─── attachments ─────────────────────────────────────────────────────────
-const ENTITY_DOMAINS: Record<string, string[]> = { invoice: ["sales", "purchases"], payment: ["payments"], expense: ["expenses"], journal: ["accounting"], partner: ["partners"], asset: ["assets"], product: ["products"], ai: ["dashboard"], archive: ["accounting"], hr_doc: ["hr"], hr_leave: ["hr"], ch_disb: ["payments"], ch_rcpt: ["payments"], ch_req: ["payments"], audit: ["accounting"] };
-const TABLES: Record<string, string> = { hr_doc: "hr_documents", hr_leave: "employee_leaves", invoice: "invoices", payment: "payments", expense: "expenses", journal: "journal_entries", partner: "partners", asset: "fixed_assets", product: "products", ai: "ai_conversations", ch_disb: "charity_disbursements", ch_rcpt: "charity_receipts", ch_req: "charity_requests", audit: "audit_dismissals" };
+// the kinds of record that carry files are listed once, with the notes and activities that hang on the same records (3.66.0)
+const ENTITY_DOMAINS: Record<string, string[]> = Object.fromEntries(Object.entries(RECORDS).map(([k, v]) => [k, v.domains]));
+const TABLES: Record<string, string> = Object.fromEntries(Object.entries(RECORDS).filter(([, v]) => v.table).map(([k, v]) => [k, v.table]));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MIME_OK = /^(image\/(png|jpe?g|webp|gif)|application\/pdf|text\/plain|text\/csv|application\/(msword|vnd\.openxmlformats-officedocument\.[a-z.]+|vnd\.ms-excel|zip))$/;
 const MAX = 8 * 1024 * 1024;
-function allowed(req: Request, entity: string, write: boolean) {
+/** The small picture the browser made of an image file: kept only when it is what it claims to be and small. */
+const thumbOf = (b: any, mime: string) => (mime.startsWith("image/") && typeof b?.thumb === "string" && b.thumb.length <= 24000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.thumb) ? b.thumb : null);
+export function allowed(req: Request, entity: string, write: boolean) {
   const doms = ENTITY_DOMAINS[entity];
   if (!doms) throw bad("نوع المستند غير مدعوم");
   for (const v of Object.values(req.params)) if (v !== entity && !UUID.test(String(v))) throw notFound("المستند غير موجود");
@@ -54,7 +58,7 @@ function allowed(req: Request, entity: string, write: boolean) {
   if (!ok) throw new AppError(403, "لا تملك صلاحية على هذا المستند", "FORBIDDEN");
   if (write && subscriptionState(req.company).readOnly) throw new AppError(402, "النظام في وضع القراءة فقط", "SUBSCRIPTION");
 }
-async function owned(req: Request, entity: string, id: string) {
+export async function owned(req: Request, entity: string, id: string) {
   const ok = await db.maybe(`SELECT 1 FROM ${TABLES[entity]} WHERE id=$1 AND company_id=$2`, [id, cid(req)]);
   if (!ok) throw notFound("المستند غير موجود");
 }
@@ -76,9 +80,22 @@ r28.delete("/attachments/file/:fid", h(async (req) => {
   await audit(req, "DETACH", a.entity, a.entityId, { name: a.name });
   return { ok: true };
 }));
+/** A file's name is corrected without uploading it again; its extension stays. */
+r28.put("/attachments/file/:fid", h(async (req) => {
+  if (!UUID.test(p(req).fid)) throw notFound("المرفق غير موجود");
+  const a = await db.one(`SELECT id, entity, entity_id, name FROM attachments WHERE id=$1 AND company_id=$2`, [p(req).fid, cid(req)], "المرفق غير موجود");
+  allowed(req, a.entity, true);
+  const ext = (a.name.match(/\.[A-Za-z0-9]{1,6}$/) || [""])[0];
+  let name = String(req.body?.name || "").trim().replace(/[\/\\<>:"|?*\u0000-\u001f]/g, " ").slice(0, 150);
+  if (!name) throw bad("اسم الملف مطلوب");
+  if (ext && !name.toLowerCase().endsWith(ext.toLowerCase())) name = name.replace(/\.[A-Za-z0-9]{1,6}$/, "") + ext;
+  await db.exec(`UPDATE attachments SET name=$2 WHERE id=$1`, [a.id, name]);
+  await audit(req, "RENAME", a.entity, a.entityId, { name });
+  return { ok: true, name };
+}));
 r28.get("/attachments/:entity/:id", h(async (req) => {
   const { entity, id } = p(req); allowed(req, entity, false);
-  return db.rows(`SELECT id, name, mime, size, created_by, created_at FROM attachments WHERE company_id=$1 AND entity=$2 AND entity_id=$3 ORDER BY created_at`, [cid(req), entity, id]);
+  return db.rows(`SELECT id, name, mime, size, created_by, created_at, thumb FROM attachments WHERE company_id=$1 AND entity=$2 AND entity_id=$3 ORDER BY created_at`, [cid(req), entity, id]);
 }));
 r28.post("/attachments/:entity/:id", h(async (req) => {
   const { entity, id } = p(req); allowed(req, entity, true); await owned(req, entity, id);
@@ -95,7 +112,7 @@ r28.post("/attachments/:entity/:id", h(async (req) => {
   const c = await db.one(`SELECT COUNT(*)::int c FROM attachments WHERE company_id=$1 AND entity=$2 AND entity_id=$3`, [cid(req), entity, id]);
   if (c.c >= 20) throw bad("الحد الأقصى 20 مرفقاً للمستند");
   const sha = sha256(buf); const duplicate = await sameFile(cid(req), sha);
-  const r = await db.one(`INSERT INTO attachments (company_id, entity, entity_id, name, mime, size, data, created_by, sha256) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, name, mime, size, created_by, created_at`, [cid(req), entity, id, name, mime, buf.length, buf, actor(req), sha]);
+  const r = await db.one(`INSERT INTO attachments (company_id, entity, entity_id, name, mime, size, data, created_by, sha256, thumb) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, name, mime, size, created_by, created_at, thumb`, [cid(req), entity, id, name, mime, buf.length, buf, actor(req), sha, thumbOf(b, mime)]);
   await audit(req, "ATTACH", entity, id, { name, size: buf.length });
   return { ...r, duplicate };
 }));
@@ -152,7 +169,7 @@ async function sameFile(companyId: string, sha: string) {
 }
 // archive: every attached file in one searchable place, plus stand-alone company documents with expiry dates
 export const ARCHIVE_CATEGORIES = ["فاتورة مورد", "فاتورة مبيعات", "إيصال / سند", "عقد", "سجل تجاري", "رخصة / تصريح", "شهادة ضريبية أو زكوية", "كشف بنكي", "مستند حكومي", "مستند موظف", "مراسلات", "أخرى"];
-const ARCH_SELECT = `SELECT a.id, a.entity, a.entity_id, a.name, a.mime, a.size, a.category, a.title, a.tags, a.notes, a.doc_date, a.expires_at, a.created_by, a.created_at,
+const ARCH_SELECT = `SELECT a.id, a.entity, a.entity_id, a.name, a.mime, a.size, a.category, a.title, a.tags, a.notes, a.doc_date, a.expires_at, a.created_by, a.created_at, a.folder_id,
     COALESCE(i.number, e.number, pm.number, j.number, pr.name, pd.name, fa.name, cd.number, cr.number, cq.number) ref, i.direction, i.kind doc_kind, COALESCE(i.partner_name, cd.beneficiary_name, cr.payer_name) partner_name, COALESCE(i.total, e.total, pm.amount, cd.amount, cr.amount, cq.amount) amount, pm.direction pay_dir, pr.is_customer
   FROM attachments a
   LEFT JOIN invoices i ON a.entity='invoice' AND i.id=a.entity_id LEFT JOIN expenses e ON a.entity='expense' AND e.id=a.entity_id
@@ -167,9 +184,13 @@ r28.get("/archive", perm("reports.read"), h(async (req) => {
   if (/^\d{4}-\d{2}-\d{2}$/.test(q.from || "")) add("COALESCE(a.doc_date, a.created_at::date) >= ?", q.from);
   if (/^\d{4}-\d{2}-\d{2}$/.test(q.to || "")) add("COALESCE(a.doc_date, a.created_at::date) <= ?", q.to);
   if (q.tab === "expiring") w.push("a.expires_at IS NOT NULL AND a.expires_at <= CURRENT_DATE + 60");
+  // 3.66.0: the establishment's own documents by folder («none» = not filed yet), and any document by tag
+  if (q.folderId === "none") w.push("a.entity='archive' AND a.folder_id IS NULL");
+  else if (UUID.test(String(q.folderId || ""))) add("a.folder_id=?", q.folderId);
+  if (q.tag) add("(',' || replace(replace(COALESCE(a.tags,''), '،', ','), ' ', '') || ',') LIKE ?", `%,${String(q.tag).replace(/[%_\s]/g, "")},%`);
   if (q.q) { params.push(`%${q.q}%`); const n = `$${params.length}`; w.push(`(${["a.name", "a.title", "a.tags", "a.notes", "i.number", "i.partner_name", "e.number", "e.description", "pr.name", "pm.number", "j.number", "cd.number", "cd.beneficiary_name", "cr.number", "cq.number"].map((c) => `${c} ILIKE ${n}`).join(" OR ")})`); }
   const sql = `${ARCH_SELECT} WHERE ${w.join(" AND ")} ORDER BY ${q.tab === "expiring" ? "a.expires_at" : "a.created_at DESC"} LIMIT 500`;
-  const rows = await db.rows(sql, params);
+  const rows = await db.rows(q.thumbs ? sql.replace("a.folder_id,", "a.folder_id, a.thumb,") : sql, params);
   const stats = await db.one(`SELECT COUNT(*)::int files, COALESCE(SUM(size),0)::bigint bytes, COUNT(*) FILTER (WHERE entity='invoice')::int invoices, COUNT(*) FILTER (WHERE entity='expense')::int expenses, COUNT(*) FILTER (WHERE entity='archive')::int general,
       COUNT(*) FILTER (WHERE expires_at IS NOT NULL AND expires_at <= CURRENT_DATE + 60)::int expiring, COUNT(*) FILTER (WHERE expires_at < CURRENT_DATE)::int expired FROM attachments WHERE company_id=$1 AND entity<>'ai'`, [cid(req)]);
   const byKind = await db.rows(`SELECT CASE WHEN entity='archive' THEN COALESCE(category,'أخرى') ELSE entity END k, entity='archive' general, COUNT(*)::int n, COALESCE(SUM(size),0)::bigint bytes FROM attachments WHERE company_id=$1 AND entity<>'ai' GROUP BY 1,2 ORDER BY 3 DESC`, [cid(req)]);
@@ -224,6 +245,12 @@ const archMeta = (b: any) => ({
   tags: b.tags === undefined ? undefined : String(b.tags || "").trim().slice(0, 200) || null, notes: b.notes === undefined ? undefined : String(b.notes || "").trim().slice(0, 1000) || null,
   docDate: b.docDate === undefined ? undefined : /^\d{4}-\d{2}-\d{2}$/.test(b.docDate || "") ? b.docDate : null, expiresAt: b.expiresAt === undefined ? undefined : /^\d{4}-\d{2}-\d{2}$/.test(b.expiresAt || "") ? b.expiresAt : null,
 });
+/** The folder a document is filed in must be one of this establishment's. */
+async function folderOf(req: Request, v: any) {
+  if (v === undefined) return undefined;
+  if (!v) return null;
+  return (await db.one(`SELECT id FROM archive_folders WHERE id=$1 AND company_id=$2`, [UUID.test(String(v)) ? v : null, cid(req)], "المجلد غير موجود")).id as string;
+}
 r28.post("/archive/upload", perm("accounting.write"), h(async (req) => {
   const b = req.body || {};
   const name = String(b.name || "").trim().slice(0, 160), mime = String(b.mime || "").toLowerCase();
@@ -236,13 +263,13 @@ r28.post("/archive/upload", perm("accounting.write"), h(async (req) => {
   const meta = archMeta(b);
   const sha = sha256(buf); const duplicate = await sameFile(cid(req), sha);
   if (duplicate && !b.allowDuplicate) throw new AppError(409, `هذا الملف مؤرشف من قبل في: ${duplicate.where} (باسم ${duplicate.name}). إن أردت نسخة ثانية فأكّد الحفظ.`, "DUPLICATE");
-  const r = await db.one(`INSERT INTO attachments (company_id, entity, entity_id, name, mime, size, data, created_by, category, title, tags, notes, doc_date, expires_at, sha256) VALUES ($1,'archive',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, name`,
-    [cid(req), name, mime, buf.length, buf, actor(req), meta.category ?? "أخرى", meta.title ?? null, meta.tags ?? null, meta.notes ?? null, meta.docDate ?? null, meta.expiresAt ?? null, sha]);
+  const r = await db.one(`INSERT INTO attachments (company_id, entity, entity_id, name, mime, size, data, created_by, category, title, tags, notes, doc_date, expires_at, sha256, folder_id, thumb) VALUES ($1,'archive',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id, name`,
+    [cid(req), name, mime, buf.length, buf, actor(req), meta.category ?? "أخرى", meta.title ?? null, meta.tags ?? null, meta.notes ?? null, meta.docDate ?? null, meta.expiresAt ?? null, sha, (await folderOf(req, b.folderId)) ?? null, thumbOf(b, mime)]);
   await audit(req, "ARCHIVE", "attachment", r.id, { name });
   return { ...r, duplicate };
 }));
 r28.put("/archive/:id", perm("accounting.write"), h(async (req) => {
-  const r = await db.update("attachments", { id: p(req).id, companyId: cid(req) }, archMeta(req.body || {}));
+  const r = await db.update("attachments", { id: p(req).id, companyId: cid(req) }, { ...archMeta(req.body || {}), folderId: await folderOf(req, req.body?.folderId) });
   if (!r) throw notFound("المستند غير موجود");
   return { ok: true };
 }));
@@ -251,6 +278,7 @@ r28.put("/archive/:id", perm("accounting.write"), h(async (req) => {
 r28.get("/tasks", perm("dashboard.read"), h(async (req) => {
   const q: any = req.query; const params: any[] = [cid(req)]; const w = ["t.company_id=$1"];
   if (q.status === "OPEN" || q.status === "DONE") { params.push(q.status); w.push(`t.status=$${params.length}`); }
+  if (q.kind && /^[A-Z]{3,10}$/.test(q.kind)) { params.push(q.kind); w.push(`t.kind=$${params.length}`); }
   if (q.mine === "1") { params.push(req.auth.userId); w.push(`(t.assigned_to=$${params.length} OR (t.assigned_to IS NULL AND t.created_by=$${params.length}))`); }
   const rows = await db.rows(`SELECT t.* FROM tasks t WHERE ${w.join(" AND ")} ORDER BY (t.status='DONE'), t.due_date NULLS LAST, (t.priority='HIGH') DESC, t.created_at DESC LIMIT 500`, params);
   const mine = await db.one(`SELECT COUNT(*) FILTER (WHERE due_date <= CURRENT_DATE)::int due, COUNT(*)::int open FROM tasks WHERE company_id=$1 AND status='OPEN' AND (assigned_to=$2 OR (assigned_to IS NULL AND created_by=$2))`, [cid(req), req.auth.userId]);

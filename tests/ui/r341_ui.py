@@ -10,7 +10,9 @@ K = {x.get('systemKey'): x for x in call('/accounts')['rows'] if x.get('systemKe
 import datetime
 D = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()
 call('/journals', {'date': D(-70), 'memo': 'رأس المال', 'lines': [{'accountId': K['BANK']['id'], 'debit': 200000, 'credit': 0}, {'accountId': K['CAPITAL']['id'], 'debit': 0, 'credit': 200000}]})
-for n in (60, 30, 5): call('/expenses', {'date': D(-n), 'accountId': K['RENT']['id'], 'amount': 4000, 'taxCode': 'S', 'payAccountId': K['BANK']['id'], 'payee': 'المالك', 'description': 'إيجار'})
+# one rent in each of three different months (60 and 30 days back can fall in the same month, which doubles that month's rent)
+_d3 = datetime.date.today() - datetime.timedelta(days=5); _d2 = _d3.replace(day=1) - datetime.timedelta(days=1); _d1 = _d2.replace(day=1) - datetime.timedelta(days=1)
+for dd in (_d1, _d2, _d3): call('/expenses', {'date': dd.isoformat(), 'accountId': K['RENT']['id'], 'amount': 4000, 'taxCode': 'S', 'payAccountId': K['BANK']['id'], 'payee': 'المالك', 'description': 'إيجار'})
 with sync_playwright() as pw:
     b = pw.chromium.launch()
     pg, errs = signed_in(b, t)

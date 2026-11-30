@@ -8,6 +8,7 @@ import { api, q, useFetch, useAction, useToast, useCompanyContext, Loading, Empt
 import { CUR } from "../shared/country";
 import { CalcCard, CompareCard, FromEmployeesModal } from "./Commission365";
 import { Tabs, qty } from "../lib";
+import { RecordPanel } from "./RecordPanel";
 
 // ───────────────────────── password links (before signing in) ─────────────────────────
 const Shell = ({ title, children }: { title: string; children: React.ReactNode }) => (
@@ -226,6 +227,7 @@ function Statement({ path, own }: { path: string; own?: boolean }) {
         <Field label="من صندوق أو بنك"><Select data-run-pay-acc value={accId} onChange={(e) => setAccId(e.target.value)}><option value="">— اختر —</option>{(cash.data || []).map((a: any) => <option key={a.id} value={a.id}>{a.code} — {a.nameAr}</option>)}</Select></Field>
         <div className="hint">القيد: من ح/ عمولات مستحقة للمندوبين إلى ح/ الصندوق أو البنك.</div>
       </Modal>}
+      {!own && <RecordPanel entity="sales_rep" id={d.rep.id} label={`المندوب ${d.rep.name}`} canWrite={can("accounting.write")} start="notes" />}
     </div>
   );
 }

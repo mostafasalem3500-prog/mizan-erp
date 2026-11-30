@@ -158,6 +158,7 @@ const RepStatementPage = lz(() => import("./pages/Round363"), "RepStatementPage"
 const MyCommissionPage = lz(() => import("./pages/Round363"), "MyCommissionPage");
 const CommissionsPage = lz(() => import("./pages/Round363"), "CommissionsPage");
 const CommissionPlansPage = lz(() => import("./pages/Commission365"), "CommissionPlansPage");
+const CalendarPage = lz(() => import("./pages/Calendar366"), "CalendarPage");
 const OperationsPage = lz(() => import("./pages/OpsBoard"), "OperationsPage");
 const NetworkPage = lz(() => import("./pages/OpsBoard"), "NetworkPage");
 
@@ -368,6 +369,7 @@ export function App() {
                 <Route path="/cost-allocations" element={<CostAllocationsPage />} />
                 <Route path="/cvp" element={<CvpPage />} />
                 <Route path="/tasks" element={<TasksPage />} />
+                <Route path="/calendar" element={<CalendarPage />} />
                 <Route path="/loyalty" element={<LoyaltyPage />} />
                 <Route path="/collections" element={<CollectionsPage />} />
                 <Route path="/budgets" element={<BudgetsPage />} />

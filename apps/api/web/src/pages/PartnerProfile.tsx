@@ -8,6 +8,7 @@ import { DocEditor } from "./Documents";
 import { PartnerEditor } from "./Master";
 import { PaymentEditor } from "./Money";
 import { PartnerStatement } from "./Statements";
+import { RecordPanel } from "./RecordPanel";
 
 export function PartnerProfilePage({ role }: { role: "CUSTOMER" | "SUPPLIER" }) {
   const { id } = useParams();
@@ -103,7 +104,7 @@ export function PartnerProfilePage({ role }: { role: "CUSTOMER" | "SUPPLIER" }) 
         </div>
       </div>
       {isC && <CustomerLoyaltyCard partnerId={p.id} />}
-      <Attachments entity="partner" id={p.id} />
+      <RecordPanel entity="partner" id={p.id} label={p.name} canWrite={can("partners.write")} />
 
       {editor && <DocEditor direction={dir} kind={editor.kind} id={editor.id} originId={editor.originId} prefill={editor.prefill} onClose={(s) => { setEditor(null); if (s) reload(); }} />}
       {pay && <PaymentEditor direction={isC ? "IN" : "OUT"} partner={p} onClose={(s) => { setPay(false); if (s) reload(); }} />}

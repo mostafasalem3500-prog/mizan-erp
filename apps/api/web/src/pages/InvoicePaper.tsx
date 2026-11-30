@@ -1,19 +1,21 @@
 /** @jsxImportSource react */
 // Printed documents keep the language of their print template (Arabic, with English beside it when the template asks),
 // whatever the interface language: a tax invoice must carry Arabic. So this file uses React's own JSX factory.
-/** One invoice drawn with a print template: a sheet (A4 / A5) or a roll receipt (80mm / 58mm). */
+/** One invoice drawn with a print template: a sheet (A4, A5, A6, Letter — upright or sideways) or a roll receipt (112 / 80 / 76 / 58mm). */
 import React from "react";
 import { CUR, CFG } from "../shared/country";
 import { amountToArabicWords } from "../shared/tafqeet";
 import { money, fmtDate, fmtDT, METHOD_AR } from "../lib";
-import { Tpl, TplOpts, lbl, enOf, isRoll } from "../shared/printTemplates";
+import { Tpl, TplOpts, lbl, enOf, isRoll, SIZES } from "../shared/printTemplates";
 import { hijri } from "../shared/hijri";
 /** Hijri beside the Gregorian date: the Saudi edition, unless the template turns it off. */
 const showHijri = (o: TplOpts) => o.hijri !== false && CFG.country === "SA";
 
 const ID_AR: Record<string, string> = { CRN: "السجل التجاري", NAT: "الهوية الوطنية", IQA: "الإقامة", "700": "الرقم الموحد", PAS: "جواز السفر", GCC: "هوية خليجية" };
 const FS: Record<string, number> = { S: 11.5, M: 13, L: 14.5 };
-const pageCss = (o: TplOpts) => (o.size === "A5" ? "@page{size:A5;margin:8mm}" : o.size === "A4" ? "@page{size:A4;margin:12mm}" : `@page{size:${o.size === "T58" ? "58mm" : "80mm"} auto;margin:0}`);
+const pageCss = (o: TplOpts) => (SIZES[o.size] || SIZES.A4).page;
+/** Half sheets and smaller take the smaller QR and totals box. */
+const small = (o: TplOpts) => (o.size === "A6" ? 2 : o.size === "A5" || o.size === "A5L" ? 1 : 0);
 
 export function InvoicePaper({ d, qr, tpl, docTitle }: { d: any; qr: string; tpl: Tpl; docTitle: string }) {
   const o = tpl.opts;
@@ -44,7 +46,7 @@ export function InvoicePaper({ d, qr, tpl, docTitle }: { d: any; qr: string; tpl
       {o.companyContact && <div className="small">{c.phone && <>هاتف: <span className="num">{c.phone}</span></>}{c.email && <> · {c.email}</>}</div>}
     </div>);
   return (
-    <div className={`card print-doc tp tp-${o.style} tp-${o.size} tp-b-${o.borders}${o.striped ? " tp-striped" : ""}`} style={{ ["--tp" as any]: o.accent, fontSize: FS[o.font] * (o.size === "A5" ? 0.92 : 1), paddingTop: o.topMargin ? `${o.topMargin}mm` : undefined }} data-tpl={tpl.id}>
+    <div className={`card print-doc tp tp-${o.style} tp-${o.size} tp-b-${o.borders}${o.striped ? " tp-striped" : ""}`} style={{ ["--tp" as any]: o.accent, fontSize: FS[o.font] * (SIZES[o.size]?.scale || 1), paddingTop: o.topMargin ? `${o.topMargin}mm` : undefined }} data-tpl={tpl.id}>
       <style>{pageCss(o)}</style>
       {o.watermark && d.status === "DRAFT" && <div className="tp-wm" aria-hidden>مسودة</div>}
       <div className="head">
@@ -53,7 +55,7 @@ export function InvoicePaper({ d, qr, tpl, docTitle }: { d: any; qr: string; tpl
           <h2 style={{ color: "var(--tp)" }}>{title}</h2>{titleEn && !o.title && <div className="tp-en">{titleEn}</div>}
           <table style={{ border: "none", marginTop: 6 }}><tbody>{meta.map(([k, v], i) => <tr key={i}><td style={{ border: "none" }} className="muted">{k}</td><td style={{ border: "none" }}>{v}</td></tr>)}</tbody></table>
         </div>
-        {qr && <div style={{ textAlign: "center" }}><img src={qr} alt="QR" style={{ width: o.size === "A5" ? 92 : 120, height: o.size === "A5" ? 92 : 120 }} />{d.etaUuid && <div className="small num" dir="ltr" style={{ fontSize: 9, maxWidth: 140, wordBreak: "break-all" }}>{d.etaUuid}</div>}</div>}
+        {qr && <div style={{ textAlign: "center" }}><img src={qr} alt="QR" style={{ width: [120, 92, 68][small(o)], height: [120, 92, 68][small(o)] }} />{d.etaUuid && <div className="small num" dir="ltr" style={{ fontSize: 9, maxWidth: 140, wordBreak: "break-all" }}>{d.etaUuid}</div>}</div>}
       </div>
       {o.headerNote && <div className="tp-note">{o.headerNote}</div>}
       <div className="grid c2 mb tp-party">
@@ -81,7 +83,7 @@ export function InvoicePaper({ d, qr, tpl, docTitle }: { d: any; qr: string; tpl
           {d.tenders?.length > 0 && <div>طريقة الدفع: {d.tenders.map((t: any) => `${METHOD_AR[t.method] || t.method} ${money(t.amount)}`).join(" + ")}</div>}
           {o.bank && o.bankText && <div className="tp-bank"><b>{L("بيانات التحويل البنكي")}</b><div style={{ whiteSpace: "pre-wrap" }} dir="auto">{o.bankText}</div></div>}
         </div>
-        <table className="tp-totals" style={{ width: o.size === "A5" ? 230 : 300 }}><tbody>
+        <table className="tp-totals" style={{ width: [300, 230, 190][small(o)] }}><tbody>
           <tr><td>{L("الإجمالي قبل الخصم")}</td><td className="num">{money(d.subtotal)}</td></tr>
           {Number(d.discountTotal) > 0 && <tr><td>{L("الخصم")}</td><td className="num">{money(d.discountTotal)}</td></tr>}
           <tr><td>{L("الإجمالي الخاضع للضريبة")}</td><td className="num">{money(d.taxable)}</td></tr>
@@ -100,10 +102,10 @@ export function InvoicePaper({ d, qr, tpl, docTitle }: { d: any; qr: string; tpl
 }
 
 function RollPaper({ d, qr, tpl, docTitle }: { d: any; qr: string; tpl: Tpl; docTitle: string }) {
-  const o = tpl.opts, c = d.company || {}, narrow = o.size === "T58";
-  const fs = (narrow ? 10.5 : 12) * (o.font === "S" ? 0.92 : o.font === "L" ? 1.15 : 1);
+  const o = tpl.opts, c = d.company || {}, narrow = o.size === "T58", mm = SIZES[o.size]?.roll || 80;
+  const fs = 12 * (SIZES[o.size]?.scale || 1) * (o.font === "S" ? 0.92 : o.font === "L" ? 1.15 : 1);
   return (
-    <div className={"thermal card tp-roll" + (narrow ? " t58" : "")} style={{ fontSize: fs, width: narrow ? "58mm" : "80mm" }} data-tpl={tpl.id}>
+    <div className={"thermal card tp-roll" + (narrow ? " t58" : "")} style={{ fontSize: fs, width: `${mm}mm` }} data-tpl={tpl.id} data-roll={mm}>
       <style>{pageCss(o)}</style>
       <div className="c">{o.logo && c.logo && <img src={c.logo} style={{ height: Math.min(o.logoSize, narrow ? 34 : 60) }} alt="" />}<div style={{ fontWeight: 700, fontSize: "1.15em" }}>{c.nameAr}</div>{c.nameEn && <div>{c.nameEn}</div>}{o.companyAddress && <div>{[c.street, c.city].filter(Boolean).join("، ")}</div>}{o.companyContact && c.phone && <div className="num">{c.phone}</div>}{c.vatNumber && <div>الرقم الضريبي: <span className="num">{c.vatNumber}</span></div>}{o.companyCr && c.crNumber && <div>س.ت: <span className="num">{c.crNumber}</span></div>}</div>
       <div className="c" style={{ margin: "6px 0", fontWeight: 700 }}>{o.title || docTitle}{d.kind === "CREDIT_NOTE" ? " — إشعار دائن" : ""}</div>

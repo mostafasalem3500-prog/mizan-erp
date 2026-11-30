@@ -15,6 +15,7 @@ import { PartnerStatement } from "./Statements";
 import { InvoicePaper } from "./InvoicePaper";
 import { ReverseReturnModal } from "./Round340";
 import { resolveTpl, allTemplates, isRoll, SIZE_AR } from "../shared/printTemplates";
+import { RecordPanel } from "./RecordPanel";
 
 const KIND_TITLE: Record<string, Record<string, string>> = {
   SALE: { QUOTATION: "عرض سعر", ORDER: "أمر بيع", INVOICE: "فاتورة ضريبية", CREDIT_NOTE: "إشعار دائن", DEBIT_NOTE: "إشعار مدين" },
@@ -378,7 +379,7 @@ export function DocumentView() {
         {etaOpen && <EtaDocModal id={d.id} onClose={(ch) => { setEtaOpen(false); if (ch) reload(); }} />}
         {d.partnerId && can("reports.read") && <button className="btn sm" onClick={() => setPstmt(true)}>📄 كشف حساب {isSale ? "العميل" : "المورد"}</button>}
         {isSale && d.xml && <DownloadBtn path={`/zatca/xml/${d.id}`} name={`${d.number || d.id}.xml`}>XML</DownloadBtn>}
-        <Select value={layout} onChange={(e) => setLayout(e.target.value)} style={{ width: 190 }} title="قالب الطباعة" aria-label="قالب الطباعة"><option value="">القالب الافتراضي</option>{(["A4", "A5", "T80", "T58"] as const).map((sz) => <optgroup key={sz} label={SIZE_AR[sz]}>{allTemplates(d.company?.invoiceTemplate).filter((t) => t.opts.size === sz).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>)}</Select>
+        <Select value={layout} onChange={(e) => setLayout(e.target.value)} style={{ width: 190 }} title="قالب الطباعة" aria-label="قالب الطباعة"><option value="">القالب الافتراضي</option>{(Object.keys(SIZE_AR) as (keyof typeof SIZE_AR)[]).filter((sz) => allTemplates(d.company?.invoiceTemplate).some((t) => t.opts.size === sz)).map((sz) => <optgroup key={sz} label={SIZE_AR[sz]}>{allTemplates(d.company?.invoiceTemplate).filter((t) => t.opts.size === sz).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>)}</Select>
         {can("settings.write") && <Link className="btn sm ghost" to="/settings/templates" title="تصميم قوالب الطباعة">🎨</Link>}
         <PrintBtn />
         {isSale && (d.status === "POSTED" || d.kind === "QUOTATION" || d.kind === "ORDER") && <ShareBtn d={d} />}
@@ -409,7 +410,7 @@ export function DocumentView() {
           {isSale && d.zatcaResponse && <div className="card"><div className="card-h"><h3>استجابة هيئة الزكاة والضريبة</h3></div><div className="card-b small" dir="ltr" style={{ fontFamily: "monospace", whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto" }}>{JSON.stringify(d.zatcaResponse, null, 1)}</div></div>}
         </div>
       </div>
-      <Attachments entity="invoice" id={d.id} canWrite={can(d.direction === "SALE" ? "sales.write" : "purchases.write")} />
+      <RecordPanel entity="invoice" id={d.id} label={`${d.number}${d.partnerName ? ` — ${d.partnerName}` : ""}`} canWrite={can(d.direction === "SALE" ? "sales.write" : "purchases.write")} />
       {revRet && <ReverseReturnModal doc={d} onClose={(dn) => { setRevRet(false); if (dn) { reload(); nav(`${base}/doc/${dn.id}`); } }} />}
       {d.reversal && <div className="alert warn small no-print">أُلغي هذا المرتجع بالإشعار المدين <Link to={`${base}/doc/${d.reversal.id}`}>{d.reversal.number}</Link> بتاريخ {fmtDate(d.reversal.date)} — {d.reversal.createdBy}</div>}
       {cn && <DocEditor direction={d.direction} kind="CREDIT_NOTE" id={cn.id} originId={d.id} onClose={(s) => { setCn(null); if (s) reload(); }} />}

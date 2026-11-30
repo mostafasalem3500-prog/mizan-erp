@@ -154,6 +154,7 @@ export function TasksBadge() {
   return <Link to="/tasks" className="btn sm ghost tasks-badge" title={n?.due ? `${n.due} مهمة مستحقة` : "المهام والمتابعات"}>☑{n?.due ? <span className="dot">{n.due}</span> : null}</Link>;
 }
 
+const ACT_AR: Record<string, string> = { CALL: "اتصال", MEETING: "اجتماع", EMAIL: "بريد أو رسالة", FOLLOWUP: "متابعة", DOCUMENT: "طلب مستند" };
 export function TasksPage() {
   const { me } = useCompanyContext();
   const toast = useToast();
@@ -178,6 +179,7 @@ export function TasksPage() {
         <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> مهامي فقط</label>
         <div className="grow" />
         {data?.mine && <span className="small muted">لك {data.mine.open} مفتوحة{data.mine.due ? <> · <b className="neg-val">{data.mine.due} مستحقة</b></> : null}</span>}
+        <Link to="/calendar" className="btn sm" data-tasks-calendar>📅 التقويم</Link>
         <button className="btn primary sm" onClick={() => setEdit({ title: "", dueDate: t0, priority: "NORMAL", assignedTo: "" })}>＋ مهمة جديدة</button>
       </div></div>
       <div className="card"><div className="card-b" style={{ padding: 0 }}>
@@ -185,12 +187,13 @@ export function TasksPage() {
           <div key={t.id} className={"task-row" + (t.status === "DONE" ? " done" : "")}>
             <input type="checkbox" aria-label="منجزة" checked={t.status === "DONE"} disabled={busy} onChange={() => run(async () => { await api(`/tasks/${t.id}`, { method: "PUT", body: { status: t.status === "DONE" ? "OPEN" : "DONE" } }); changed(); })} />
             <div className="grow">
-              <div className="task-title">{t.title}{t.priority === "HIGH" && <span className="badge red" style={{ marginInlineStart: 6 }}>عاجلة</span>}</div>
+              <div className="task-title">{t.title}{t.kind && t.kind !== "TODO" && <span className="badge blue" style={{ marginInlineStart: 6 }} data-task-kind>{ACT_AR[t.kind] || t.kind}</span>}{t.priority === "HIGH" && <span className="badge red" style={{ marginInlineStart: 6 }}>عاجلة</span>}</div>
               {t.notes && <div className="small muted" style={{ whiteSpace: "pre-wrap" }}>{t.notes}</div>}
               <div className="small muted">
                 {t.dueDate && <span className={late ? "neg-val" : due ? "pos-val" : ""}>{late ? "متأخرة منذ " : due ? "اليوم " : "تستحق "}<span className="num">{fmtDate(t.dueDate)}</span> · </span>}
                 {t.assignedName ? `على ${t.assignedName}` : `أنشأها ${t.createdName || ""}`}
-                {t.link && <> · <Link to={t.link}>فتح الشاشة المرتبطة</Link></>}
+                {t.link && <> · <Link to={t.link} data-task-link>{t.recordLabel ? `فتح: ${t.recordLabel}` : "فتح الشاشة المرتبطة"}</Link></>}
+                {t.status === "DONE" && t.result && <div dir="auto">{t.result}</div>}
               </div>
             </div>
             <button className="btn sm ghost" onClick={() => setEdit({ ...t, dueDate: fmtDate(t.dueDate), assignedTo: t.assignedTo || "" })}>تعديل</button>

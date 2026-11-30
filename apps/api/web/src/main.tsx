@@ -13,6 +13,7 @@ import "@fontsource/ibm-plex-sans-arabic/latin-700.css";
 import "./styles.css";
 import { loadConfig, CFG } from "./shared/country";
 import { startA11y } from "./a11y";
+import { DatePickerHost } from "./datepicker";
 import { startI18n, tr } from "./i18n";
 import { startErrorReports } from "./monitor";
 startErrorReports();
@@ -43,6 +44,7 @@ loadConfig().finally(async () => {
     <BrowserRouter>
       <ToastProvider>
         <App />
+        <DatePickerHost />
       </ToastProvider>
     </BrowserRouter>
   </React.StrictMode>,
