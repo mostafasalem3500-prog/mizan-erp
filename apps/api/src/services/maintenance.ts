@@ -345,10 +345,11 @@ export async function cancelExternal(t: Db, C: string, user: string, id: string,
 export async function completeOrder(t: Db, C: string, user: string, id: string, b: any) {
   const o = await lockOrder(t, C, id);
   if (!["OPEN", "IN_PROGRESS", "ON_HOLD"].includes(o.status)) throw conflict("الأمر ليس مفتوحاً");
-  const finished = ts(b.finishedAt) || new Date();
+  let finished = ts(b.finishedAt) || new Date();
   if (finished.getTime() > Date.now() + 60000) throw bad("وقت الإنجاز في المستقبل");
   const started = o.startedAt ? new Date(o.startedAt) : ts(b.startedAt) || (o.failureAt ? new Date(o.failureAt) : new Date(o.reportedAt));
-  if (finished.getTime() < started.getTime()) throw bad("وقت الإنجاز قبل وقت البدء");
+  // a time typed to the minute may fall seconds before a start made in the same minute
+  if (finished.getTime() < started.getTime()) { if (started.getTime() - finished.getTime() < 120000) finished = started; else throw bad("وقت الإنجاز قبل وقت البدء"); }
   const resolution = text(b.resolution, 2000);
   if (!resolution) throw bad("اكتب ما تم عمله");
   if (b.failureCode && !FAILURE_CODES[b.failureCode]) throw bad("سبب العطل غير معروف");

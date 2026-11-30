@@ -33,7 +33,7 @@ export function AssetPolicyPage() {
   const dirty = JSON.stringify(f) !== JSON.stringify(data.policy);
   return (
     <div className="grid" data-asset-policy>
-      <div className="card"><div className="card-h"><h3>سياسة الإهلاك</h3><div className="row"><Link className="btn sm" to="/assets">الأصول الثابتة</Link><Link className="btn sm" to="/assets/movement">حركة الأصول والفحص</Link></div></div>
+      <div className="card"><div className="card-h"><h3>سياسة الإهلاك</h3><div className="row"><Link className="btn sm" to="/assets">الأصول الثابتة</Link><Link className="btn sm" to="/fixed-assets/movement">حركة الأصول والفحص</Link></div></div>
         <div className="card-b">
           <div className="form-grid">
             <Field label="متى يبدأ إهلاك الأصل الجديد" hint="تُطبَّق على ما يُسجَّل بعد الآن؛ ويمكن تغييرها لأصل بعينه عند تسجيله"><Select data-policy-convention disabled={!S} value={f.convention} onChange={(e: any) => setF({ ...f, convention: e.target.value })}>{Object.entries(data.conventions).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}</Select></Field>
@@ -323,7 +323,7 @@ export function AssetMovementPage() {
   const cols: [string, string][] = [["costOpen", "تكلفة أول الفترة"], ["additions", "إضافات"], ["costOut", "استبعادات"], ["costClose", "تكلفة آخر الفترة"], ["accOpen", "مجمع أول الفترة"], ["charge", "إهلاك الفترة"], ["impairment", "اضمحلال"], ["accOut", "مجمع المستبعد"], ["accClose", "مجمع آخر الفترة"], ["nbvClose", "القيمة الدفترية"]];
   return (
     <div className="grid" data-asset-movement>
-      <div className="toolbar"><DateRange from={r.from} to={r.to} onChange={(from, to) => setR({ from, to })} /><div className="grow" /><Link className="btn sm" to="/assets">الأصول الثابتة</Link><Link className="btn sm" to="/assets/policy">سياسة الإهلاك</Link>
+      <div className="toolbar"><DateRange from={r.from} to={r.to} onChange={(from, to) => setR({ from, to })} /><div className="grow" /><Link className="btn sm" to="/assets">الأصول الثابتة</Link><Link className="btn sm" to="/fixed-assets/policy">سياسة الإهلاك</Link>
         {data && <ExportBtn name="حركة الأصول الثابتة" rows={() => [...data.rows, data.total].map((g: any) => Object.fromEntries([["الفئة", g.name], ...cols.map(([k, l]) => [l, g[k]])]))} />}<PrintBtn pdfName="حركة-الأصول-الثابتة" /></div>
       <div className="card"><div className="card-h"><h3>حركة الممتلكات والمعدات حسب الفئة</h3><span className="small muted">تكلفة أول الفترة + الإضافات − الاستبعادات = تكلفة آخرها، ومثلها لمجمع الإهلاك</span></div>
         {!data ? <Loading /> : !data.rows.length ? <Empty text="لا أصول في الفترة" /> : <div className="table-wrap"><table className="tbl compact" data-movement-table><thead><tr><th>الفئة</th>{cols.map(([k, l]) => <th key={k} className="n">{l}</th>)}</tr></thead>

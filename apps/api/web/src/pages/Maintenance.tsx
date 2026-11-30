@@ -130,7 +130,7 @@ export function MaintAssetPage() {
         <div className="card-b"><div className="facts">
           <Fact label="النوع">{a.kindAr}</Fact><Fact label="الموقع">{a.location}</Fact><Fact label="الأهمية">{a.criticality}</Fact>{a.meterUnit && <Fact label="العدّاد">{nn(a.meter, 0)} {a.meterUnitAr}</Fact>}
           <Fact label="الصانع والموديل">{[a.manufacturer, a.model].filter(Boolean).join(" ") || "—"}</Fact><Fact label="الرقم التسلسلي">{a.serialNo}</Fact><Fact label="الضمان">{a.warrantyEnd ? <span className={a.underWarranty ? "pos-val" : ""}>{a.warrantyEnd}{a.underWarranty ? " (سارٍ)" : " (انتهى)"}</span> : "—"}</Fact>
-          {a.fixedAssetId && <Fact label="الأصل الثابت"><Link to={`/assets/${a.fixedAssetId}`}>{a.fixedAssetCode}</Link></Fact>}{a.workCenterName && <Fact label="مركز العمل">{a.workCenterName}</Fact>}{a.parentName && <Fact label="جزء من">{a.parentName}</Fact>}<Fact label="مركز التكلفة">{a.costCenterName}</Fact>
+          {a.fixedAssetId && <Fact label="الأصل الثابت"><Link to={`/fixed-assets/${a.fixedAssetId}`}>{a.fixedAssetCode}</Link></Fact>}{a.workCenterName && <Fact label="مركز العمل">{a.workCenterName}</Fact>}{a.parentName && <Fact label="جزء من">{a.parentName}</Fact>}<Fact label="مركز التكلفة">{a.costCenterName}</Fact>
         </div></div></div>
       <div className="fc-kpis" data-masset-kpis>
         <div className={"fc-kpi" + (R.failures ? " high" : " good")}><span>أعطال آخر 12 شهراً</span><b className="num">{R.failures}</b><small>توقف {nn(R.downtimeHours, 1)} ساعة</small></div>
@@ -378,14 +378,15 @@ function ExternalModal({ id, o, onClose }: { id: string; o: any; onClose: (s?: b
 }
 function CompleteModal({ o, codes, breakdown, onClose }: { o: any; codes: Record<string, string>; breakdown: boolean; onClose: (s?: boolean) => void }) {
   const [f, setF] = useState<any>({ finishedAt: local(), resolution: "", rootCause: "", failureCode: o.failureCode || "", downtimeMinutes: "", meterAt: "" });
+  const [timed, setTimed] = useState(false); // left as it was, the order closes at this very moment
   const { run, busy } = useAction();
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
   const pending = o.checklist.filter((x: any) => !x.done).length;
   return (
-    <Modal title={`إنجاز ${o.number}`} onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-complete-save disabled={busy || !f.resolution || (breakdown && !f.failureCode)} onClick={() => run(async () => { await api(`/maintenance/orders/${o.id}/complete`, { body: { ...f, finishedAt: new Date(f.finishedAt).toISOString(), downtimeMinutes: f.downtimeMinutes === "" ? undefined : Number(f.downtimeMinutes), meterAt: f.meterAt === "" ? undefined : Number(f.meterAt) } }); onClose(true); }, "أُنجز الأمر")}>إنجاز وإقفال</button></>}>
+    <Modal title={`إنجاز ${o.number}`} onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-complete-save disabled={busy || !f.resolution || (breakdown && !f.failureCode)} onClick={() => run(async () => { await api(`/maintenance/orders/${o.id}/complete`, { body: { ...f, finishedAt: timed ? new Date(f.finishedAt).toISOString() : undefined, downtimeMinutes: f.downtimeMinutes === "" ? undefined : Number(f.downtimeMinutes), meterAt: f.meterAt === "" ? undefined : Number(f.meterAt) } }); onClose(true); }, "أُنجز الأمر")}>إنجاز وإقفال</button></>}>
       {pending > 0 && <div className="alert warn">{pending} بند فحص لم يُؤشَّر عليه.</div>}
       <div className="form-grid">
-        <Field label="وقت الإنجاز"><Input type="datetime-local" value={f.finishedAt} max={local()} onChange={set("finishedAt")} /></Field>
+        <Field label="وقت الإنجاز"><Input type="datetime-local" value={f.finishedAt} max={local()} onChange={(e) => { setTimed(true); setF({ ...f, finishedAt: e.target.value }); }} /></Field>
         {breakdown && <Field label="سبب العطل"><Select data-complete-cause value={f.failureCode} onChange={set("failureCode")}><option value="">— اختر —</option>{Object.entries(codes).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>}
         {o.stopped && <Field label="زمن التوقف (دقيقة)" hint="يُحسب من وقت العطل إن تُرك فارغاً"><NumInput value={f.downtimeMinutes} onChange={set("downtimeMinutes")} /></Field>}
         {o.meterUnit && <Field label="قراءة العدّاد عند الإنجاز"><NumInput data-complete-meter value={f.meterAt} onChange={set("meterAt")} /></Field>}

@@ -401,9 +401,9 @@ export function App() {
                 <Route path="/accounts" element={<AccountsPage />} />
                 <Route path="/journals" element={<JournalsPage />} />
                 <Route path="/assets" element={<AssetsPage />} />
-                <Route path="/assets/policy" element={<AssetPolicyPage />} />
-                <Route path="/assets/movement" element={<AssetMovementPage />} />
-                <Route path="/assets/:id" element={<AssetPage />} />
+                <Route path="/fixed-assets/policy" element={<AssetPolicyPage />} />
+                <Route path="/fixed-assets/movement" element={<AssetMovementPage />} />
+                <Route path="/fixed-assets/:id" element={<AssetPage />} />
                 <Route path="/inventory/settings" element={<WarehouseSettingsPage />} />
                 <Route path="/maintenance" element={<MaintDashboard />} />
                 <Route path="/maintenance/assets" element={<MaintAssetsPage />} />
