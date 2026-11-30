@@ -1,6 +1,6 @@
 """3.67.0: every screen on a phone and on a desktop browser.
 
-Each screen of the side menu (and a detail page of each sector) is opened at a phone's width and at a desktop's, signed
+Each screen of the side menu (and a detail page of each sector — an asset, a piece of equipment and a vehicle among them) is opened at a phone's width and at a desktop's, signed
 in as the owner of an establishment with the demo data: the page draws something, raises no error, no request to the
 API fails, and nothing scrolls sideways. SCREENS_LIMIT=<n> opens only the first n screens (a quick run)."""
 import os
@@ -58,7 +58,8 @@ if __name__ == '__main__':
             return rows[0]['id'] if rows else None
         except Exception: return None
     details = []
-    for path, key, url in [('/mfg/orders', None, '/mfg/orders/{}'), ('/rentals/contracts', None, '/rentals/contracts/{}'), ('/subs', None, '/subs/{}'), ('/sales-reps', None, '/sales-reps/{}'), ('/payroll/employees', None, '/hr/employees/{}')]:
+    for path, key, url in [('/mfg/orders', None, '/mfg/orders/{}'), ('/rentals/contracts', None, '/rentals/contracts/{}'), ('/subs', None, '/subs/{}'), ('/sales-reps', None, '/sales-reps/{}'), ('/payroll/employees', None, '/hr/employees/{}'),
+                           ('/assets', None, '/fixed-assets/{}'), ('/maintenance/assets', None, '/maintenance/assets/{}'), ('/fleet/vehicles', None, '/fleet/vehicles/{}')]:
         i = first(path, key)
         if i: details.append(url.format(i))
     with sync_playwright() as pw:
