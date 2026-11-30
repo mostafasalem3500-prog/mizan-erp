@@ -233,7 +233,7 @@ export async function createAsset(t: Db, companyId: string, user: string, a: Ass
   const method = a.method || cat?.method || "SL";
   const life = Math.max(1, Math.round(num(a.usefulLifeMonths, cat?.lifeMonths || 60)));
   const dbRate = a.dbRate ?? (cat?.dbRate === null || cat?.dbRate === undefined ? null : num(cat.dbRate));
-  checkMethod(method, life, dbRate, method === "UOP" ? a.totalUnits : undefined);
+  checkMethod(method, life, dbRate, method === "UOP" ? num(a.totalUnits) : undefined);
   const salvage = method === "NONE" ? 0 : a.salvageValue !== undefined && a.salvageValue !== null && (a.salvageValue as any) !== "" ? r2(num(a.salvageValue)) : cat ? r2((cost * num(cat.salvagePct)) / 100) : 0;
   if (salvage < 0) throw bad("القيمة التخريدية لا تكون سالبة");
   if (salvage >= cost && method !== "NONE") throw bad("القيمة التخريدية يجب أن تكون أقل من التكلفة");

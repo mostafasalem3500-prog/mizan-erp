@@ -148,6 +148,22 @@ const PromotionsPage = lz(() => import("./pages/Round28"), "PromotionsPage");
 const LoyaltyPage = lz(() => import("./pages/Round28"), "LoyaltyPage");
 
 const RolesPage = lz(() => import("./pages/Roles"), "RolesPage");
+const AssetPolicyPage = lz(() => import("./pages/Round368"), "AssetPolicyPage");
+const AssetMovementPage = lz(() => import("./pages/Round368"), "AssetMovementPage");
+const AssetPage = lz(() => import("./pages/Round368"), "AssetPage");
+const WarehouseSettingsPage = lz(() => import("./pages/Round368"), "WarehouseSettingsPage");
+const MaintDashboard = lz(() => import("./pages/Maintenance"), "MaintDashboard");
+const MaintAssetsPage = lz(() => import("./pages/Maintenance"), "MaintAssetsPage");
+const MaintAssetPage = lz(() => import("./pages/Maintenance"), "MaintAssetPage");
+const MaintOrdersPage = lz(() => import("./pages/Maintenance"), "MaintOrdersPage");
+const MaintPlansPage = lz(() => import("./pages/Maintenance"), "MaintPlansPage");
+const FleetDashboard = lz(() => import("./pages/Fleet"), "FleetDashboard");
+const VehiclesPage = lz(() => import("./pages/Fleet"), "VehiclesPage");
+const VehiclePage = lz(() => import("./pages/Fleet"), "VehiclePage");
+const FuelPage = lz(() => import("./pages/Fleet"), "FuelPage");
+const TripsPage = lz(() => import("./pages/Fleet"), "TripsPage");
+const IncidentsPage = lz(() => import("./pages/Fleet"), "IncidentsPage");
+const FleetDocumentsPage = lz(() => import("./pages/Fleet"), "FleetDocumentsPage");
 const KpiPage = lz(() => import("./pages/Round367"), "KpiPage");
 const MfgKpiPage = lz(() => import("./pages/Round367"), "MfgKpiPage");
 const SubsKpiPage = lz(() => import("./pages/Round367"), "SubsKpiPage");
@@ -170,11 +186,12 @@ const NetworkPage = lz(() => import("./pages/OpsBoard"), "NetworkPage");
 
 const ROLE_PERMS: Record<string, string[]> = {
   OWNER: ["*"], ADMIN: ["*"],
-  ACCOUNTANT: ["*.read", "sales.write", "purchases.write", "payments.write", "expenses.write", "accounting.write", "inventory.write", "assets.write", "vat.write", "pos.use", "partners.write", "products.write", "mfg.write"],
+  ACCOUNTANT: ["*.read", "sales.write", "purchases.write", "payments.write", "expenses.write", "accounting.write", "inventory.write", "assets.write", "vat.write", "pos.use", "partners.write", "products.write", "mfg.write", "maint.write"],
   SALES: ["sales.read", "sales.write", "partners.read", "partners.write", "products.read", "inventory.read", "payments.read", "payments.write", "dashboard.read", "reports.sales"],
   CASHIER: ["pos.use", "products.read", "partners.read", "partners.write", "sales.read", "dashboard.read"],
-  STOREKEEPER: ["products.read", "products.write", "inventory.read", "inventory.write", "purchases.read", "partners.read", "dashboard.read", "mfg.read", "mfg.write"],
-  PRODUCTION: ["mfg.read", "mfg.write", "products.read", "inventory.read", "inventory.write", "purchases.read", "partners.read", "dashboard.read"],
+  STOREKEEPER: ["products.read", "products.write", "inventory.read", "inventory.write", "purchases.read", "partners.read", "dashboard.read", "mfg.read", "mfg.write", "maint.read"],
+  PRODUCTION: ["mfg.read", "mfg.write", "products.read", "inventory.read", "inventory.write", "purchases.read", "partners.read", "dashboard.read", "maint.read", "maint.write"],
+  MAINTENANCE: ["maint.read", "maint.write", "assets.read", "products.read", "inventory.read", "inventory.write", "partners.read", "dashboard.read"],
   HR: ["hr.read", "hr.write", "dashboard.read"],
   VIEWER: ["*.read"],
 };
@@ -384,6 +401,22 @@ export function App() {
                 <Route path="/accounts" element={<AccountsPage />} />
                 <Route path="/journals" element={<JournalsPage />} />
                 <Route path="/assets" element={<AssetsPage />} />
+                <Route path="/assets/policy" element={<AssetPolicyPage />} />
+                <Route path="/assets/movement" element={<AssetMovementPage />} />
+                <Route path="/assets/:id" element={<AssetPage />} />
+                <Route path="/inventory/settings" element={<WarehouseSettingsPage />} />
+                <Route path="/maintenance" element={<MaintDashboard />} />
+                <Route path="/maintenance/assets" element={<MaintAssetsPage />} />
+                <Route path="/maintenance/assets/:id" element={<MaintAssetPage />} />
+                <Route path="/maintenance/orders" element={<MaintOrdersPage />} />
+                <Route path="/maintenance/plans" element={<MaintPlansPage />} />
+                <Route path="/fleet" element={<FleetDashboard />} />
+                <Route path="/fleet/vehicles" element={<VehiclesPage />} />
+                <Route path="/fleet/vehicles/:id" element={<VehiclePage />} />
+                <Route path="/fleet/fuel" element={<FuelPage />} />
+                <Route path="/fleet/trips" element={<TripsPage />} />
+                <Route path="/fleet/incidents" element={<IncidentsPage />} />
+                <Route path="/fleet/documents" element={<FleetDocumentsPage />} />
                 <Route path="/amortizations" element={<AmortizationPage />} />
                 <Route path="/ecl" element={<EclPage />} />
                 <Route path="/leases" element={<LeasesPage />} />

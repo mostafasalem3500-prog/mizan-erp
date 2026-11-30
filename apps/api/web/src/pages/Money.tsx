@@ -1,4 +1,6 @@
 import { AccountSuggest } from "./Round338";
+import { AssetEditor } from "./Round368";
+import { Link } from "react-router-dom";
 import { CUR, CFG, VATF } from "../shared/country";
 import { Attachments } from "./Round28";
 import React, { useEffect, useState } from "react";
@@ -285,7 +287,6 @@ export function AssetsPage() {
   const { can } = useCompanyContext();
   const { data, loading, reload } = useFetch("/assets");
   const [edit, setEdit] = useState(false);
-  const [view, setView] = useState<any>(null);
   const [ledger, setLedger] = useState<any>(null);
   const { run, busy } = useAction();
   const toast = useToast();
@@ -299,71 +300,22 @@ export function AssetsPage() {
   const active = !!(text || cat || st);
   return (
     <div className="card">
-      <div className="card-h"><h3>الأصول الثابتة</h3><div className="row">{can("assets.write") && <><button className="btn sm" disabled={busy} onClick={() => run(async () => { const r = await api("/assets/depreciate", { body: { through: today() } }); toast(r.length ? `تم ترحيل ${r.length} قيد إهلاك` : "لا يوجد إهلاك مستحق", "ok"); reload(); })}>تشغيل الإهلاك الشهري حتى اليوم</button><button className="btn primary sm" onClick={() => setEdit(true)}>＋ أصل جديد</button></>}</div></div>
+      <div className="card-h"><h3>الأصول الثابتة</h3><div className="row">{can("assets.write") && <><button className="btn sm" disabled={busy} onClick={() => run(async () => { const r = await api("/assets/depreciate", { body: { through: today() } }); toast(r.length ? `تم ترحيل ${r.length} قيد إهلاك` : "لا يوجد إهلاك مستحق", "ok"); reload(); })}>تشغيل الإهلاك الشهري حتى اليوم</button><button className="btn primary sm" data-asset-new onClick={() => setEdit(true)}>＋ أصل جديد</button></>}<Link className="btn sm" to="/assets/policy">سياسة الإهلاك والفئات</Link><Link className="btn sm" to="/assets/movement">الحركة والفحص</Link></div></div>
       <div className="card-b">
         <div className="toolbar">
           <SearchBox value={text} onChange={setText} placeholder="بحث بالكود / الاسم / الفئة" />
           {cats.length > 0 && <Select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">كل الفئات</option>{cats.map((c) => <option key={c} value={c}>{c}</option>)}</Select>}
           <Select value={st} onChange={(e) => setSt(e.target.value)}><option value="">كل الحالات</option>{Object.entries(CAT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
           <FilterInfo shown={rows.length} total={data?.length || 0} active={active} onClear={() => { setText(""); setCat(""); setSt(""); }} />
-          <div className="grow" />{data && <ExportBtn name="الأصول الثابتة" rows={() => srt.sorted.map((a: any) => ({ الكود: a.code, الأصل: a.name, الفئة: a.category, "تاريخ الشراء": a.acquisitionDate, التكلفة: a.cost, "القيمة التخريدية": a.salvageValue, "العمر بالأشهر": a.usefulLifeMonths, "إهلاك شهري": a.monthly, "مجمع الإهلاك": a.accumulated, "القيمة الدفترية": a.nbv, الحالة: CAT[a.status] }))} />}
+          <div className="grow" />{data && <ExportBtn name="الأصول الثابتة" rows={() => srt.sorted.map((a: any) => ({ الكود: a.code, الأصل: a.name, الفئة: a.category, الطريقة: a.methodAr, "تاريخ الشراء": a.acquisitionDate, التكلفة: a.cost, "القيمة التخريدية": a.salvageValue, "العمر بالأشهر": a.usefulLifeMonths, "إهلاك شهري": a.monthly, "مجمع الإهلاك": a.accumulated, "القيمة الدفترية": a.nbv, الحالة: CAT[a.status] }))} />}
         </div>
-        {loading && !data ? <Loading /> : !rows.length ? <Empty text={active ? "لا نتائج مطابقة" : "لا توجد أصول مسجلة"} /> : <div className="table-wrap"><table className="tbl"><thead><tr><Th k="code" s={srt}>الكود</Th><Th k="name" s={srt}>الأصل</Th><Th k="category" s={srt}>الفئة</Th><Th k="acquisitionDate" s={srt}>تاريخ الشراء</Th><Th k="cost" s={srt} n>التكلفة</Th><th className="n">القيمة التخريدية</th><th>العمر (شهر)</th><th className="n">إهلاك شهري</th><Th k="accumulated" s={srt} n>مجمع الإهلاك</Th><Th k="nbv" s={srt} n>القيمة الدفترية</Th><th>الحالة</th><th /></tr></thead>
-          <tbody>{srt.sorted.map((a: any) => <tr key={a.id}><td>{a.code}</td><td><b>{a.name}</b></td><td>{a.category}</td><td className="dt">{fmtDate(a.acquisitionDate)}</td><td className="n"><Money v={a.cost} /></td><td className="n"><Money v={a.salvageValue} /></td><td className="num">{a.usefulLifeMonths}</td><td className="n"><Money v={a.monthly} /></td><td className="n"><Money v={a.accumulated} /></td><td className="n"><b><Money v={a.nbv} /></b></td><td><Badge s={a.status} map={CAT} /></td><td className="row" style={{ gap: 4 }}><button className="btn sm" onClick={() => setView(a)}>تفاصيل</button>{can("reports.read") && <button className="btn sm ghost" title="كشف حساب الأصل في الدفاتر" onClick={() => setLedger({ id: a.assetAccountId, code: a.assetAccountCode, nameAr: a.assetAccount })}>كشف حساب</button>}</td></tr>)}</tbody>
-          <tfoot><tr><td colSpan={4}>الإجمالي ({rows.length})</td><td className="n"><Money v={rows.filter((a: any) => a.status !== "DISPOSED").reduce((x: number, a: any) => x + Number(a.cost), 0)} /></td><td colSpan={3} /><td className="n"><Money v={rows.filter((a: any) => a.status !== "DISPOSED").reduce((x: number, a: any) => x + Number(a.accumulated), 0)} /></td><td className="n"><Money v={rows.filter((a: any) => a.status !== "DISPOSED").reduce((x: number, a: any) => x + Number(a.nbv), 0)} /></td><td colSpan={2} /></tr></tfoot></table></div>}
+        {loading && !data ? <Loading /> : !rows.length ? <Empty text={active ? "لا نتائج مطابقة" : "لا توجد أصول مسجلة"} /> : <div className="table-wrap"><table className="tbl"><thead><tr><Th k="code" s={srt}>الكود</Th><Th k="name" s={srt}>الأصل</Th><Th k="category" s={srt}>الفئة</Th><th>الطريقة</th><Th k="acquisitionDate" s={srt}>تاريخ الشراء</Th><Th k="cost" s={srt} n>التكلفة</Th><th className="n">القيمة التخريدية</th><th>العمر (شهر)</th><th className="n">إهلاك شهري</th><Th k="accumulated" s={srt} n>مجمع الإهلاك</Th><Th k="nbv" s={srt} n>القيمة الدفترية</Th><th>الحالة</th><th /></tr></thead>
+          <tbody>{srt.sorted.map((a: any) => <tr key={a.id}><td>{a.code}</td><td><b>{a.name}</b></td><td>{a.category}</td><td className="small">{a.methodAr}</td><td className="dt">{fmtDate(a.acquisitionDate)}</td><td className="n"><Money v={a.cost} /></td><td className="n"><Money v={a.salvageValue} /></td><td className="num">{a.usefulLifeMonths}</td><td className="n"><Money v={a.monthly} /></td><td className="n"><Money v={a.accumulated} /></td><td className="n"><b><Money v={a.nbv} /></b></td><td><Badge s={a.status} map={CAT} /></td><td className="row" style={{ gap: 4 }}><Link className="btn sm" data-asset-open to={`/assets/${a.id}`}>صفحة الأصل</Link>{can("reports.read") && <button className="btn sm ghost" title="كشف حساب الأصل في الدفاتر" onClick={() => setLedger({ id: a.assetAccountId, code: a.assetAccountCode, nameAr: a.assetAccount })}>كشف حساب</button>}</td></tr>)}</tbody>
+          <tfoot><tr><td colSpan={5}>الإجمالي ({rows.length})</td><td className="n"><Money v={rows.filter((a: any) => a.status !== "DISPOSED").reduce((x: number, a: any) => x + Number(a.cost), 0)} /></td><td colSpan={3} /><td className="n"><Money v={rows.filter((a: any) => a.status !== "DISPOSED").reduce((x: number, a: any) => x + Number(a.accumulated), 0)} /></td><td className="n"><Money v={rows.filter((a: any) => a.status !== "DISPOSED").reduce((x: number, a: any) => x + Number(a.nbv), 0)} /></td><td colSpan={2} /></tr></tfoot></table></div>}
       </div>
       {edit && <AssetEditor onClose={(s) => { setEdit(false); if (s) reload(); }} />}
-      {view && <AssetView a={view} onClose={(s) => { setView(null); if (s) reload(); }} />}
       {ledger && <AccountLedger account={ledger} onClose={() => setLedger(null)} />}
     </div>
   );
 }
 
-function AssetEditor({ onClose }: { onClose: (s?: boolean) => void }) {
-  const { run, busy } = useAction();
-  const [f, setF] = useState<any>({ name: "", category: "", acquisitionDate: today(), cost: "", vatAmount: "", salvageValue: 0, usefulLifeMonths: 60, noJournal: false, accumulated: 0 });
-  const [assetAcc, setAssetAcc] = useState<any>(null);
-  const [depAcc, setDepAcc] = useState<any>(null);
-  const [expAcc, setExpAcc] = useState<any>(null);
-  const [pay, setPay] = useState<any>(null);
-  const [partner, setPartner] = useState<any>(null);
-  const [credit, setCredit] = useState(false);
-  const s = (k: string) => (e: any) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
-  useEffect(() => { if (f.cost && !f.vatAmount && !f.noJournal) setF((x: any) => ({ ...x, vatAmount: (Number(x.cost) * VATF()).toFixed(2) })); }, [f.cost]);
-  return (
-    <Modal title="تسجيل أصل ثابت" onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" disabled={busy || !f.name || !f.cost} onClick={() => run(async () => { await api("/assets", { body: { ...f, cost: Number(f.cost), vatAmount: Number(f.vatAmount || 0), salvageValue: Number(f.salvageValue || 0), usefulLifeMonths: Number(f.usefulLifeMonths), accumulated: Number(f.accumulated || 0), assetAccountId: assetAcc?.id, accDepAccountId: depAcc?.id, depExpAccountId: expAcc?.id, payAccountId: credit || f.noJournal ? null : pay?.id, partnerId: credit ? partner?.id : null } }); onClose(true); }, "تم تسجيل الأصل")}>حفظ</button></>}>
-      <div className="form-grid">
-        <Field label="اسم الأصل" span2><Input autoFocus value={f.name} onChange={s("name")} /></Field>
-        <Field label="الفئة"><Input value={f.category} onChange={s("category")} list="acat" /><datalist id="acat"><option value="سيارات" /><option value="أثاث" /><option value="أجهزة ومعدات" /><option value="حاسب آلي" /><option value="مباني" /></datalist></Field>
-        <Field label="تاريخ الشراء / بدء الاستخدام"><Input type="date" value={f.acquisitionDate} onChange={s("acquisitionDate")} /></Field>
-        <Field label="التكلفة (بدون ضريبة)"><NumInput value={f.cost} onChange={s("cost")} /></Field>
-        <Field label="القيمة التخريدية"><NumInput value={f.salvageValue} onChange={s("salvageValue")} /></Field>
-        <Field label="العمر الإنتاجي (بالأشهر)"><NumInput value={f.usefulLifeMonths} onChange={s("usefulLifeMonths")} /></Field>
-        <Field label="حساب الأصل"><Picker value={assetAcc} onChange={setAssetAcc} fetcher={accountFetcher((a) => a.subtype === "FIXED_ASSET")} label={(a: any) => `${a.code} ${a.nameAr}`} placeholder="افتراضي: الأجهزة والمعدات" /></Field>
-        <Field label="حساب مجمع الإهلاك"><Picker value={depAcc} onChange={setDepAcc} fetcher={accountFetcher((a) => a.subtype === "ACC_DEPRECIATION")} label={(a: any) => `${a.code} ${a.nameAr}`} placeholder="افتراضي" /></Field>
-        <Field label="حساب مصروف الإهلاك"><Picker value={expAcc} onChange={setExpAcc} fetcher={accountFetcher((a) => a.type === "EXPENSE")} label={(a: any) => `${a.code} ${a.nameAr}`} placeholder="افتراضي: مصروف الإهلاك" /></Field>
-        <Field label=" " span3><label className="check"><input type="checkbox" checked={f.noJournal} onChange={s("noJournal")} /> أصل قائم قبل بدء النظام (بدون قيد شراء — يُدرج ضمن الأرصدة الافتتاحية)</label></Field>
-        {f.noJournal ? <Field label="مجمع الإهلاك السابق"><NumInput value={f.accumulated} onChange={s("accumulated")} /></Field> : <>
-          <Field label="ضريبة المدخلات على الشراء"><NumInput value={f.vatAmount} onChange={s("vatAmount")} /></Field>
-          <Field label="السداد"><Select value={credit ? "CREDIT" : "NOW"} onChange={(e) => setCredit(e.target.value === "CREDIT")}><option value="NOW">نقدي / بنك</option><option value="CREDIT">آجل على مورد</option></Select></Field>
-          {credit ? <Field label="المورد"><Picker value={partner} onChange={setPartner} fetcher={partnerFetcher("SUPPLIER")} label={(p: any) => p.name} /></Field> : <Field label="من حساب"><Picker value={pay} onChange={setPay} fetcher={accountFetcher((a) => a.isCashBank)} label={(a: any) => `${a.code} ${a.nameAr}`} /></Field>}
-        </>}
-      </div>
-    </Modal>
-  );
-}
-
-function AssetView({ a, onClose }: { a: any; onClose: (s?: boolean) => void }) {
-  const { data } = useFetch(`/assets/${a.id}`);
-  const { run, busy } = useAction();
-  const [proceeds, setProceeds] = useState("");
-  const [acc, setAcc] = useState<any>(null);
-  return (
-    <Modal title={`${a.code} — ${a.name}`} onClose={() => onClose()}>
-      <div className="stat-list mb"><div className="item"><span>التكلفة</span><b><Money v={a.cost} /></b></div><div className="item"><span>مجمع الإهلاك</span><b><Money v={a.accumulated} /></b></div><div className="item"><span>القيمة الدفترية</span><b><Money v={a.nbv} /></b></div></div>
-      <h3>جدول الإهلاك المرحّل</h3>
-      {!data ? <Loading /> : <table className="tbl compact"><thead><tr><th>الفترة</th><th className="n">المبلغ</th><th>القيد</th></tr></thead><tbody>{data.depreciations.map((d: any) => <tr key={d.id}><td>{d.periodEnd.slice(0, 7)}</td><td className="n"><Money v={d.amount} /></td><td>{d.number}</td></tr>)}{!data.depreciations.length && <tr><td colSpan={3} className="muted">لم يُرحّل إهلاك بعد</td></tr>}</tbody></table>}
-      {a.status !== "DISPOSED" && <div className="card mt"><div className="card-b"><h3>استبعاد / بيع الأصل</h3><div className="form-grid mt"><Field label="متحصلات البيع"><NumInput value={proceeds} onChange={(e) => setProceeds(e.target.value)} /></Field><Field label="إلى حساب"><Picker value={acc} onChange={setAcc} fetcher={accountFetcher((x) => x.isCashBank)} label={(x: any) => `${x.code} ${x.nameAr}`} /></Field></div><button className="btn danger sm mt" disabled={busy} onClick={() => run(async () => { if (!confirmDlg("استبعاد الأصل وترحيل الربح/الخسارة؟")) return; await api(`/assets/${a.id}/dispose`, { body: { proceeds: Number(proceeds || 0), accountId: acc?.id, date: today() } }); onClose(true); }, "تم الاستبعاد")}>استبعاد الأصل</button></div></div>}
-    </Modal>
-  );
-}
