@@ -20,6 +20,17 @@ def wait_until(fn, secs=30):
         except Exception: pass
         time.sleep(0.2)
     return False
+def last30(pg):
+    """the boards open on «this month», which holds little on the first days of a month: look at the last 30 days instead"""
+    pg.click('[data-date-range] [data-range-from]'); pg.wait_for_selector('.dp', timeout=10000)
+    pg.click('[data-dp-preset="last30"]'); pg.wait_for_selector('.dp', state='hidden', timeout=10000)
+def settle(pg, f, n=80):
+    for _ in range(n):
+        try:
+            if f(): return True
+        except Exception: pass
+        pg.wait_for_timeout(250)
+    return f()
 with sync_playwright() as pw:
     b = pw.chromium.launch()
     pg, errs = signed_in(b, t)
@@ -29,7 +40,12 @@ with sync_playwright() as pw:
     d0 = call('/crm/dashboard')
     ok(num(pg.inner_text('[data-kpi-open] b')) == d0['kpis']['open'] and d0['kpis']['open'] >= 5 and num(pg.inner_text('[data-kpi-weighted] b')) == d0['kpis']['weighted'], f"CRM board: {d0['kpis']['open']} open opportunities and their weighted value, as the server gives them")
     ok(pg.locator('[data-crm-funnel] .crm-funnel-row').count() >= 4 and 'فات موعد إغلاقها' in pg.inner_text('[data-crm-attention]') and 'لم يُتابَع' in pg.inner_text('[data-crm-attention]'), 'the pipeline by stage, and what needs attention: an opportunity past its date and a lead nobody followed up')
-    ok(pg.locator('[data-crm-reps] tbody tr').count() >= 2 and pg.locator('[data-crm-sources] tbody tr').count() >= 3 and 'السعر' in pg.inner_text('[data-crm-lost]'), 'by representative, by source, and why opportunities were lost')
+    last30(pg); settle(pg, lambda: pg.locator('[data-crm-sources] tbody tr').count() >= 3 and 'السعر' in pg.inner_text('[data-crm-lost]'))
+    ok(pg.locator('[data-crm-reps] tbody tr').count() >= 2 and pg.locator('[data-crm-sources] tbody tr').count() >= 3 and 'السعر' in pg.inner_text('[data-crm-lost]'), 'by representative, by source, and why opportunities were lost (last 30 days)')
+    import datetime as _dt
+    _f = _dt.date.today().replace(day=1); _pe = _f - _dt.timedelta(days=1); _ps = _pe.replace(day=1)
+    pg.locator('[data-date-range] button', has_text='الشهر السابق').first.click()
+    ok(settle(pg, lambda: pg.input_value('[data-date-range] [data-range-from]') == _ps.isoformat() and pg.input_value('[data-date-range] [data-range-to]') == _pe.isoformat()), f'«الشهر السابق» beside the period is the whole previous month, {_ps} → {_pe} (it used to end on the 1st of this month)')
     # ═════════ a lead, from entry to conversion ═════════
     pg.goto(B + '/crm/leads'); pg.wait_for_selector('[data-leads-table] tbody tr', timeout=60000)
     n0 = pg.locator('[data-leads-table] tbody tr').count(); ok(n0 >= 4, f'leads in hand are listed ({n0})')

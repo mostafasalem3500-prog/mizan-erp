@@ -25,7 +25,13 @@ with sync_playwright() as pw:
     pg.goto(B + '/')
     try: pg.wait_for_selector('[data-pulse] [data-kpi="sales"]', timeout=45000)
     except Exception: pg.reload(); pg.wait_for_selector('[data-pulse] [data-kpi="sales"]', timeout=90000)
-    ok(pg.locator('[data-pulse] [data-kpi]').count() == 8 and pg.locator('[data-kpi="sales"] .spark').count() == 1, 'pulse: eight indicators, the sales one with its line')
+    eight = pg.locator('[data-pulse] [data-kpi]').count() == 8
+    # the line needs two points: «الشهر حتى اليوم» has one on the first of a month, the last seven days always have seven
+    pg.click('[data-pulse-period="week"]')
+    for _ in range(60):
+        if pg.locator('[data-kpi="sales"] .spark').count() == 1: break
+        pg.wait_for_timeout(250)
+    ok(eight and pg.locator('[data-kpi="sales"] .spark').count() == 1, 'pulse: eight indicators, the sales one with its line')
     pg.click('[data-pulse-period="today"]'); pg.wait_for_timeout(1200)
     ok('اليوم' in pg.inner_text('[data-pulse]') and 'نفس اليوم الأسبوع الماضي' in pg.inner_text('[data-pulse]'), 'switching to «اليوم» compares with the same day last week')
     ok(pg.locator('[data-insights]').count() == 1 and pg.locator('[data-peak] [data-heat] .hc').count() >= 7 * 15, 'smart observations and the peak-hours grid are on the home screen')

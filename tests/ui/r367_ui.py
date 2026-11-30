@@ -8,6 +8,17 @@ EG = PORT == '3200'
 t = demo_token('r367ui')
 call = lambda p, body=None, m=None: api.call(p, body, m, tok=t)
 D = lambda n=0: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()
+def last30(pg):
+    """the boards open on «this month», which holds little on the first days of a month: look at the last 30 days instead"""
+    pg.click('[data-date-range] [data-range-from]'); pg.wait_for_selector('.dp', timeout=10000)
+    pg.click('[data-dp-preset="last30"]'); pg.wait_for_selector('.dp', state='hidden', timeout=10000)
+def settle(pg, f, n=80):
+    for _ in range(n):
+        try:
+            if f(): return True
+        except Exception: pass
+        pg.wait_for_timeout(250)
+    return f()
 with sync_playwright() as pw:
     b = pw.chromium.launch()
     pg, errs = signed_in(b, t)
@@ -31,8 +42,9 @@ with sync_playwright() as pw:
     # ── manufacturing ──
     pg.goto(B + '/mfg/kpi'); pg.wait_for_selector('[data-mfg-kpis]', timeout=90000)
     ok('%' in pg.inner_text('[data-mfg-oee]') and pg.locator('[data-mfg-centers] tbody tr').count() >= 4, 'manufacturing: OEE and the work centres')
+    last30(pg); settle(pg, lambda: pg.locator('[data-downtime-log] tbody tr').count() >= 3 and pg.locator('[data-mfg-reasons] tbody tr').count() >= 3)
     r0 = pg.locator('[data-downtime-log] tbody tr').count()
-    ok(r0 >= 3 and pg.locator('[data-mfg-reasons] tbody tr').count() >= 3, 'the example brings stoppages and their reasons')
+    ok(r0 >= 3 and pg.locator('[data-mfg-reasons] tbody tr').count() >= 3, 'the example brings stoppages and their reasons (last 30 days)')
     pg.click('[data-downtime-new]'); pg.wait_for_selector('[data-downtime-minutes]')
     pg.fill('[data-downtime-minutes]', '35'); pg.select_option('[data-downtime-reason]', 'POWER'); pg.click('[data-downtime-save]')
     pg.wait_for_timeout(2500)

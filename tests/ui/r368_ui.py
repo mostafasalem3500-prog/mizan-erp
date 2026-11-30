@@ -19,6 +19,17 @@ def choose_first(pg, sel):
         if v: break
         pg.wait_for_timeout(200)
     pg.select_option(sel, v); return v
+def last30(pg):
+    """the boards open on «this month», which holds little on the first days of a month: look at the last 30 days instead"""
+    pg.click('[data-date-range] [data-range-from]'); pg.wait_for_selector('.dp', timeout=10000)
+    pg.click('[data-dp-preset="last30"]'); pg.wait_for_selector('.dp', state='hidden', timeout=10000)
+def settle(pg, f, n=80):
+    for _ in range(n):
+        try:
+            if f(): return True
+        except Exception: pass
+        pg.wait_for_timeout(250)
+    return f()
 with sync_playwright() as pw:
     b = pw.chromium.launch()
     pg, errs = signed_in(b, t)
@@ -89,7 +100,8 @@ with sync_playwright() as pw:
     # ═════════ maintenance ═════════
     pg.goto(B + '/maintenance'); pg.wait_for_selector('[data-maint-kpis]', timeout=90000)
     ok(num(pg.inner_text('[data-kpi-down] b')) >= 1 and pg.locator('[data-maint-open] tbody tr').count() >= 3, 'maintenance board: the forklift is down, and the open orders are listed')
-    ok(pg.locator('[data-maint-trend] > div').count() == 6 and pg.locator('[data-maint-causes] tbody tr').count() >= 1, 'six months of history and the causes of failures')
+    last30(pg); settle(pg, lambda: pg.locator('[data-maint-causes] tbody tr').count() >= 1)
+    ok(pg.locator('[data-maint-trend] > div').count() == 6 and pg.locator('[data-maint-causes] tbody tr').count() >= 1, 'six months of history and the causes of failures (last 30 days)')
     pg.goto(B + '/maintenance/assets'); pg.wait_for_selector('[data-masset-table] tbody tr', timeout=90000)
     ok(pg.locator('[data-masset-table] tbody tr').count() >= 7 and 'متوقف' in pg.inner_text('[data-masset="MX-FRK"]'), 'the register: equipment, buildings and the two vehicles; the forklift marked down')
     pg.click('[data-masset-new]'); pg.wait_for_selector('[data-masset-name]')

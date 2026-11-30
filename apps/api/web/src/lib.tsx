@@ -246,7 +246,7 @@ export function DateRange({ from, to, onChange, optional }: { from: string; to: 
       <span className="muted">إلى</span>
       <Input type="date" {...need} data-range-to value={to} onChange={(e) => set(from, e.target.value)} style={{ width: 150 }} />
       <button className="btn sm ghost" onClick={() => set(monthStart(), td)}>هذا الشهر</button>
-      <button className="btn sm ghost" onClick={() => set(addMonths(monthStart(), -1), addMonths(monthStart(), 0).slice(0, 8) + "01" > td ? td : addMonths(monthStart(), 0))}>الشهر السابق</button>
+      <button className="btn sm ghost" onClick={() => set(addMonths(monthStart(), -1), new Date(Date.parse(monthStart() + "T00:00:00Z") - 864e5).toISOString().slice(0, 10))}>الشهر السابق</button>
       <button className="btn sm ghost" onClick={() => set(yearStart(), td)}>هذه السنة</button>
     </div>
   );
