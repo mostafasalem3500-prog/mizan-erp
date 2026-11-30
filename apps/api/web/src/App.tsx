@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Routes, Route, NavLink, Link, useNavigate, useLocation, Navigate } from "react-router-dom";
-import { api, session, AppCtx, useToast, Input, Field, useAction, Modal, Select, useFetch } from "./lib";
+import { api, session, AppCtx, useToast, Input, Field, useAction, Modal, Select, useFetch, DEMO_MODE } from "./lib";
 import { GlobalSearch } from "./pages/Search";
 const CharityApp = React.lazy(() => import("./charity/CharityApp").then((m) => ({ default: m.CharityApp })));
 const charityDefault = async () => (CFG.charity ? (await import("./charity/CharityApp")).charityDefault() : false);
@@ -148,6 +148,12 @@ const PromotionsPage = lz(() => import("./pages/Round28"), "PromotionsPage");
 const LoyaltyPage = lz(() => import("./pages/Round28"), "LoyaltyPage");
 
 const RolesPage = lz(() => import("./pages/Roles"), "RolesPage");
+const KpiPage = lz(() => import("./pages/Round367"), "KpiPage");
+const MfgKpiPage = lz(() => import("./pages/Round367"), "MfgKpiPage");
+const SubsKpiPage = lz(() => import("./pages/Round367"), "SubsKpiPage");
+const SubsRenewalsPage = lz(() => import("./pages/Round367"), "SubsRenewalsPage");
+const RentalsKpiPage = lz(() => import("./pages/Round367"), "RentalsKpiPage");
+const UsersMatrixPage = lz(() => import("./pages/Round367"), "UsersMatrixPage");
 const CompaniesPage = lz(() => import("./pages/Roles"), "CompaniesPage");
 const TerminalsPage = lz(() => import("./pages/Terminals"), "TerminalsPage");
 const ForgotPage = lz(() => import("./pages/Round363"), "ForgotPage");
@@ -209,6 +215,61 @@ function VersionLink() {
   return <Link to="/whats-new" className="small" data-version-link style={{ opacity: .75, color: "inherit", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }} title="ما الجديد في هذا الإصدار">الإصدار {(window as any).MIZAN_VERSION}{unseen && <span data-version-dot style={{ width: 7, height: 7, borderRadius: 7, background: "var(--accent)", display: "inline-block" }} />}<span style={{ textDecoration: "underline" }}>ما الجديد</span></Link>;
 }
 
+/**
+ * 3.67.0 — the demo edition. /demo asks the server for a view-only token on the showcase establishment and opens the
+ * program with it: no account, no sign-in, and nothing can be added or changed. The token lasts a few hours; when it
+ * ends this page simply asks for another.
+ */
+function DemoEntry({ onDone }: { onDone: () => void }) {
+  const nav = useNavigate(); const loc = useLocation();
+  const [err, setErr] = useState<{ status: number; message: string } | null>(null);
+  const start = () => { setErr(null); api("/public/demo", { body: {} }).then((r: any) => { session.token = r.token; if (loc.pathname === "/login") nav("/", { replace: true }); onDone(); }).catch((e: any) => setErr({ status: e?.status || 0, message: e?.message || "" })); };
+  useEffect(start, []);
+  return (
+    <div className="empty" style={{ paddingTop: 110, maxWidth: 520, margin: "0 auto" }} data-demo-entry>
+      <img src="/favicon.svg" alt="" width={56} height={56} />
+      <h2 style={{ margin: "14px 0 6px" }}>نسخة الديمو — {CFG.appName}</h2>
+      {!err ? <><span className="spinner" /><div className="muted" style={{ marginTop: 12 }}>نفتح لك نسخة للاطلاع ببيانات وهمية…</div></> : err.status === 404 ? <>
+        <p data-demo-off>نسخة الديمو غير مفعّلة على هذا الخادم.</p>
+        <a className="btn primary" href="/login">الانتقال إلى صفحة الدخول</a>
+      </> : <>
+        <p data-demo-error>{err.message || "تعذّر فتح نسخة الديمو الآن"}</p>
+        <button className="btn primary" onClick={start}>إعادة المحاولة</button> <a className="btn" href="/login">صفحة الدخول</a>
+      </>}
+    </div>
+  );
+}
+/** The strip that tells a demo visitor what he is looking at, with the way to an account of his own. */
+function DemoBar() {
+  const toast = useToast();
+  const link = window.location.origin + "/demo";
+  const copy = () => { navigator.clipboard?.writeText(link).then(() => toast("نُسخ رابط نسخة الديمو"), () => toast(link)); };
+  return (
+    <div className="demo-bar" data-demo-bar role="note">
+      <span><b>👁 نسخة الديمو</b> — للاطلاع فقط: البيانات وهمية، ولا يمكن الإضافة أو التعديل هنا.</span>
+      <span className="demo-bar-act">
+        <button className="btn sm" onClick={copy} data-demo-copy title={link}>نسخ رابط الديمو</button>
+        <a className="btn sm primary" href="/register" data-demo-register>أنشئ حسابك لتجربة الإدخال</a>
+      </span>
+    </div>
+  );
+}
+/** A member whose temporary access ended, or who came outside his hours: what happened, and the way out. */
+function AccessBlocked({ me, onSwitched }: { me: any; onSwitched: () => void }) {
+  const others = (me.companies || []).filter((c: any) => c.id !== me.company.id);
+  const out = () => { api("/auth/logout", { body: {} }).catch(() => undefined).finally(() => { session.token = null; window.location.href = "/login"; }); };
+  const go = async (id: string) => { const r = await api("/auth/switch", { body: { companyId: id } }); session.token = r.token; onSwitched(); };
+  return (
+    <div className="empty" style={{ paddingTop: 110, maxWidth: 560, margin: "0 auto" }} data-access-blocked>
+      <div style={{ fontSize: 44 }} aria-hidden>🔒</div>
+      <h2 style={{ margin: "10px 0 6px" }}>{me.company.nameAr}</h2>
+      <p>{me.blocked}</p>
+      {others.length > 0 && <div className="mb">{others.map((c: any) => <button key={c.id} className="btn" style={{ margin: 4 }} onClick={() => go(c.id).catch(() => undefined)}>الانتقال إلى {c.nameAr}</button>)}</div>}
+      <button className="btn primary" onClick={out}>تسجيل الخروج</button>
+    </div>
+  );
+}
+
 export function App() {
   const [me, setMe] = useState<any>(null);
   const [loading, setLoading] = useState(!!session.token);
@@ -238,6 +299,7 @@ export function App() {
   if (loc.pathname.startsWith("/reset/")) return <React.Suspense fallback={Wait}><Routes><Route path="/reset/:token" element={<ResetPage />} /></Routes></React.Suspense>;
   if (loading) return <div className="empty" style={{ paddingTop: 120 }}><span className="spinner" /></div>;
   if (!me && down && session.token) return <div className="empty" style={{ paddingTop: 120 }} data-server-wait><span className="spinner" /><div style={{ marginTop: 14 }}>تعذّر الوصول إلى الخادم الآن — نعيد المحاولة تلقائياً، وجلستك محفوظة.</div><button className="btn mt" onClick={() => { tries.current = 0; reload(); }}>إعادة المحاولة الآن</button></div>;
+  if (!me && DEMO_MODE) return <DemoEntry onDone={reload} />;
   if (!me) return <React.Suspense fallback={null}><Routes><Route path="/privacy" element={<LegalPage kind="privacy" />} /><Route path="/terms" element={<LegalPage kind="terms" />} /><Route path="/register" element={<AuthPage mode="register" onDone={reload} />} /><Route path="/forgot" element={<ForgotPage />} /><Route path="*" element={<AuthPage mode="login" onDone={reload} />} /></Routes></React.Suspense>;
   const can = (p: string) => canRole(me.role, p, me.superAdmin, me.access?.perms);
   const access = me.superAdmin ? null : me.access;
@@ -245,7 +307,10 @@ export function App() {
   navAccess.rep = !!me.salesRep;
   setSheetMeta(me.company ? { company: me.company.nameAr, taxId: me.company.vatNumber, taxLabel: CFG.taxIdLabel } : {});
   if (!me.company) return <AppCtx.Provider value={{ me, reload, can }}><NoCompany /></AppCtx.Provider>;
-  const logout = () => { if (session.token) api("/auth/logout", { body: {} }).catch(() => undefined); session.token = null; setMe(null); nav(loc.pathname.startsWith("/charity") || CFG.assoc ? "/charity" : "/login"); };
+  // 3.67.0: temporary access that ended, or a visit outside the member's hours
+  if (me.blocked) return <AccessBlocked me={me} onSwitched={reload} />;
+  const leaveDemo = () => { session.token = null; window.location.href = "/login"; };
+  const logout = () => { if (me.demo) return leaveDemo(); if (session.token) api("/auth/logout", { body: {} }).catch(() => undefined); session.token = null; setMe(null); nav(loc.pathname.startsWith("/charity") || CFG.assoc ? "/charity" : "/login"); };
   if (loc.pathname === "/charity" || loc.pathname.startsWith("/charity/")) return CFG.charity ? <AppCtx.Provider value={{ me, reload, can }}><React.Suspense fallback={<div className="empty" style={{ paddingTop: 120 }}><span className="spinner" /></div>}><CharityApp onLogout={logout} /></React.Suspense></AppCtx.Provider> : <Navigate to="/" replace />;
   const isPos = loc.pathname === "/pos";
   // 3.61.0: a cashier whose role is «the selling screen only» sees the point of sale and nothing else
@@ -260,15 +325,15 @@ export function App() {
           <a className="skip-link" href="#content">تخطَّ إلى المحتوى</a>
           <aside className={"sidebar" + (menu ? " open" : "")}>
             {CFG.assoc ? <AssocBrand /> : <div className="brand"><img src="/favicon.svg" alt="" /> {CFG.appName}{CFG.desktop && <span className="badge" title="قاعدة البيانات على هذا الجهاز" style={{ marginInlineStart: 6, fontSize: 11 }}>💻 محلي</span>}</div>}
-            <div className="company"><b>{me.company.nameAr}</b><span>{me.roles?.[me.role] || me.role} · {me.user.fullName}</span>{me.branch && <span title={me.lockedBranch ? "صلاحيتك مقيدة بهذا الفرع" : "الفرع الافتراضي"}>{me.lockedBranch ? "🔒 " : "🏬 "}{me.branch.name}</span>}</div>
+            <div className="company"><b>{me.company.nameAr}</b><span>{me.demo ? "نسخة الديمو — للاطلاع فقط" : <>{me.roles?.[me.role] || me.role} · {me.user.fullName}</>}</span>{me.branch && <span title={me.lockedBranch ? "صلاحيتك مقيدة بهذا الفرع" : "الفرع الافتراضي"}>{me.lockedBranch ? "🔒 " : "🏬 "}{me.branch.name}</span>}</div>
             <SideNav can={can} lockedBranch={!!me.lockedBranch} extra={<>
               {CFG.charity && can("payments.read") && <NavLink to="/charity" className="nav-top" style={{ marginTop: 10, background: "rgba(183,134,43,.18)", color: "#f3e3bd" }}><span className="ic">💚</span>{CFG.assoc ? "↩ نظام الجمعية" : "واجهة الجمعيات الخيرية"}</NavLink>}
               {me.superAdmin && <NavLink to="/admin" className="nav-top"><span className="ic">🛡</span>إدارة النظام والتراخيص</NavLink>}
             </>} />
             <div className="foot">
-              <SubscriptionLine me={me} />
+              {!me.demo && <SubscriptionLine me={me} />}
               <VersionLink />
-              <button className="btn sm ghost" style={{ color: "#fff", marginTop: 6 }} onClick={logout}>تسجيل الخروج</button>
+              <button className="btn sm ghost" style={{ color: "#fff", marginTop: 6 }} onClick={logout} data-logout>{me.demo ? "الخروج من نسخة الديمو" : "تسجيل الخروج"}</button>
             </div>
           </aside>
           <div className="main">
@@ -279,14 +344,15 @@ export function App() {
               <div className="grow" />
               <GlobalSearch />
               <HelpButton />
-              <TasksBadge />
+              {!me.demo && <TasksBadge />}
               <ThemeToggle />
               <LangToggle />
-              <CompanySwitcher me={me} onSwitched={reload} />
-              <NavLink to="/quick" className="btn sm quick-btn" title="سجّل عملية بكلماتك دون معرفة المدين والدائن" aria-label="سجّل عملية">⚡<span className="quick-t"> سجّل عملية</span></NavLink>
+              {!me.demo && <CompanySwitcher me={me} onSwitched={reload} />}
+              {!me.demo && <NavLink to="/quick" className="btn sm quick-btn" title="سجّل عملية بكلماتك دون معرفة المدين والدائن" aria-label="سجّل عملية">⚡<span className="quick-t"> سجّل عملية</span></NavLink>}
               {can("pos.use") && <NavLink to="/pos" className="btn primary sm" title="نقطة البيع" aria-label="نقطة البيع">🛒<span className="pos-t"> نقطة البيع</span></NavLink>}
             </div>
             <NetBar /><OfflineNote />
+            {me.demo && <DemoBar />}
             <div className="content" id="content" role="main" tabIndex={-1}>
               <ScreenGuard resetKey={loc.pathname}>{blocked ? <div className="card" data-screen-hidden><div className="card-b"><h3>هذه الشاشة غير متاحة لدورك</h3><p className="muted">دورك «{me.roles?.[me.role] || me.role}» لا يعرض هذه الشاشة. إن احتجتها فاطلبها من مالك المنشأة أو مدير النظام.</p><NavLink to="/" className="btn primary sm">الرجوع إلى الرئيسية</NavLink></div></div> : <React.Suspense fallback={Wait}><Routes>
                 <Route path="/" element={<Dashboard />} />
@@ -388,6 +454,12 @@ export function App() {
                 <Route path="/combined" element={<CombinedPage />} />
                 <Route path="/account" element={<AccountPage />} />
                 <Route path="/roles" element={<RolesPage />} />
+                <Route path="/users/matrix" element={<UsersMatrixPage />} />
+                <Route path="/kpi" element={<KpiPage />} />
+                <Route path="/mfg/kpi" element={<MfgKpiPage />} />
+                <Route path="/subs/kpi" element={<SubsKpiPage />} />
+                <Route path="/subs/renewals" element={<SubsRenewalsPage />} />
+                <Route path="/rentals/kpi" element={<RentalsKpiPage />} />
                 <Route path="/companies" element={<CompaniesPage />} />
                 <Route path="/operations" element={<OperationsPage />} />
                 <Route path="/approvals" element={<ApprovalsPage />} />
@@ -526,6 +598,7 @@ function AuthPage({ mode, onDone }: { mode: "login" | "register"; onDone: () => 
               <button className="btn primary lg" disabled={busy}>{mode === "login" ? "دخول" : "إنشاء الحساب وبدء التجربة المجانية"}</button>
               {mode === "login" && <div className="small" style={{ textAlign: "center" }}><a href="/forgot" data-forgot-link onClick={(e) => { e.preventDefault(); nav("/forgot"); }}>نسيت كلمة المرور؟</a></div>}
               {demo?.email && mode === "login" && <button type="button" className="btn" onClick={() => setF({ ...f, email: demo.email, password: demo.password })}>تعبئة بيانات الحساب التجريبي</button>}
+              {CFG.demoView && !charity && <a className="btn" href="/demo" data-demo-link title="تصفّح البرنامج ببيانات وهمية دون تسجيل دخول — للاطلاع فقط">👁 نسخة الديمو (بدون تسجيل)</a>}
               <div className="muted small" style={{ textAlign: "center" }}><a href="/privacy">سياسة الخصوصية</a> · <a href="/terms">شروط الاستخدام</a> <LangToggle className="btn sm" /></div>
               <div className="muted small" style={{ textAlign: "center" }}>
                 {mode === "login" ? <>ليس لديك حساب؟ <a href="/register" onClick={(e) => { e.preventDefault(); nav("/register"); }}>سجّل منشأتك مجاناً</a></> : <>لديك حساب؟ <a href="/login" onClick={(e) => { e.preventDefault(); nav("/login"); }}>سجّل الدخول</a></>}

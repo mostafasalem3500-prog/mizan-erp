@@ -6,6 +6,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, useFetch, useAction, useCompanyContext, Modal, Field, Input, Select, NumInput, Money, money, Loading, Empty, DateRange, ExportBtn, PrintBtn, Picker, partnerFetcher, today, useNewParam, confirmDlg } from "../lib";
 import { RecordPanel } from "./RecordPanel";
+import { InspectionsCard } from "./Round367";
 
 export const RC_ST: Record<string, string> = { DRAFT: "مسودة", RESERVED: "محجوز", ACTIVE: "مؤجر الآن", RETURNED: "أُرجع — بانتظار التسوية", CLOSED: "مغلق", CANCELLED: "ملغى" };
 const RC_COLOR: Record<string, string> = { DRAFT: "gray", RESERVED: "blue", ACTIVE: "amber", RETURNED: "teal", CLOSED: "green", CANCELLED: "red" };
@@ -239,6 +240,7 @@ export function RentalContractPage() {
       {m === "return" && <ReturnModal c={c} onClose={() => setM(null)} onDone={() => { setM(null); reload(); }} />}
       {m === "extend" && <ExtendModal c={c} onClose={() => setM(null)} onDone={() => { setM(null); reload(); }} />}
       {(m === "deposit" || m === "settle") && <DepositModal c={c} settle={m === "settle"} onClose={() => setM(null)} onDone={() => { setM(null); reload(); }} />}
+      <InspectionsCard contractId={c.id} canWrite={can("sales.write")} />
       <RecordPanel entity="rental" id={c.id} label={`عقد تأجير ${c.number}`} canWrite={can("sales.write")} />
     </div>
   );

@@ -49,7 +49,7 @@ jobs:
         working-directory: apps/api
         run: |
           psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE mizan" -c "CREATE DATABASE mizan_eg"
-          DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/mizan PORT=3100 JWT_SECRET=ci-sa TERMINAL_TEST_HOST=127.0.0.1:3398 nohup node dist/server.js > ../../server-sa.log 2>&1 &
+          DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/mizan PORT=3100 JWT_SECRET=ci-sa TERMINAL_TEST_HOST=127.0.0.1:3398 DEMO_EMAIL=demo@ci.test DEMO_PASSWORD=ci-showcase-1 nohup node dist/server.js > ../../server-sa.log 2>&1 &
           DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/mizan_eg PORT=3200 JWT_SECRET=ci-eg MIZAN_COUNTRY=EG TERMINAL_TEST_HOST=127.0.0.1:3398 nohup node dist/server.js > ../../server-eg.log 2>&1 &
           for i in $(seq 1 90); do curl -sf http://127.0.0.1:3100/api/health > /dev/null && curl -sf http://127.0.0.1:3200/api/health > /dev/null && break; sleep 2; done
           curl -sf http://127.0.0.1:3100/api/health && curl -sf http://127.0.0.1:3200/api/health
@@ -103,7 +103,7 @@ jobs:
         working-directory: apps/api
         run: |
           psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE mizan" -c "CREATE DATABASE mizan_eg"
-          DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/mizan PORT=3100 JWT_SECRET=ci-sa TERMINAL_TEST_HOST=127.0.0.1:3398 nohup node dist/server.js > ../../server-sa.log 2>&1 &
+          DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/mizan PORT=3100 JWT_SECRET=ci-sa TERMINAL_TEST_HOST=127.0.0.1:3398 DEMO_EMAIL=demo@ci.test DEMO_PASSWORD=ci-showcase-1 nohup node dist/server.js > ../../server-sa.log 2>&1 &
           DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/mizan_eg PORT=3200 JWT_SECRET=ci-eg MIZAN_COUNTRY=EG TERMINAL_TEST_HOST=127.0.0.1:3398 nohup node dist/server.js > ../../server-eg.log 2>&1 &
           for i in $(seq 1 90); do curl -sf http://127.0.0.1:3100/api/health > /dev/null && curl -sf http://127.0.0.1:3200/api/health > /dev/null && break; sleep 2; done
           curl -sf http://127.0.0.1:3100/api/health && curl -sf http://127.0.0.1:3200/api/health

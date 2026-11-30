@@ -7,7 +7,7 @@ import crypto from "crypto";
 import { issueToken, mailLink, linkOf, cleanLimits, isShowcaseEmail } from "../services/round363";
 import { db, tx } from "../db/pool";
 import { h, bad, conflict, notFound, req as need, num, paging, TAX_CODES, AppError, today } from "../lib/core";
-import { authenticate, perm, cid, actor, p, ROLES, roleDef, can } from "../lib/auth";
+import { authenticate, perm, cid, actor, p, ROLES, roleDef, can, safeCompany } from "../lib/auth";
 import { TYPE_BY_CLASS, SUBTYPE_AR, SUBTYPES_BY_TYPE, normalizeSubtype } from "../accounting/coa";
 import { BASE_CURRENCY, IS_EG, COUNTRY } from "../lib/country";
 import { CAT_TREE } from "../services/round347";
@@ -443,7 +443,7 @@ master.get("/cost-centers", perm("dashboard.read"), h(async (req) => db.rows(`SE
 master.post("/cost-centers", perm("accounting.write"), h(async (req) => db.insert("cost_centers", { companyId: cid(req), code: String(need(req.body, "code", "الكود")), name: String(need(req.body, "name", "الاسم")) })));
 
 // ─── company settings & users ──────────────────────────────────────────────
-master.get("/settings", perm("settings.read"), h(async (req) => ({ ...(await db.one(`SELECT * FROM companies WHERE id=$1`, [cid(req)])), zatca: await db.maybe(`SELECT company_id, phase, environment, egs_serial, egs_uuid, branch_name, industry, onboarded_at, icv_counter, (compliance_cert IS NOT NULL) has_compliance, (production_cert IS NOT NULL) has_production, (csr IS NOT NULL) has_csr FROM zatca_configs WHERE company_id=$1`, [cid(req)]) })));
+master.get("/settings", perm("settings.read"), h(async (req) => ({ ...safeCompany(await db.one(`SELECT * FROM companies WHERE id=$1`, [cid(req)])), zatca: await db.maybe(`SELECT company_id, phase, environment, egs_serial, egs_uuid, branch_name, industry, onboarded_at, icv_counter, (compliance_cert IS NOT NULL) has_compliance, (production_cert IS NOT NULL) has_production, (csr IS NOT NULL) has_csr FROM zatca_configs WHERE company_id=$1`, [cid(req)]) })));
 
 master.put(
   "/settings",
@@ -498,7 +498,7 @@ function mayGrant(req: any, role: string, target?: string) {
   const perms = roleDef(role)?.perms || [];
   if (perms.some((x) => x === "*" || !can(req.auth.role, x))) throw new AppError(403, "لا تمنح دوراً فيه صلاحيات ليست لديك", "FORBIDDEN");
 }
-master.get("/users", perm("users.read"), h(async (req) => db.rows(`SELECT m.id, m.role, m.is_active, m.created_at, m.branch_id, m.restrict_branch, m.staff_no, m.amount_limits, (SELECT name FROM sales_reps sr WHERE sr.company_id=m.company_id AND sr.user_id=m.user_id) sales_rep, (SELECT name FROM branches b WHERE b.id=m.branch_id) branch_name, u.id AS user_id, u.email, u.full_name, u.phone, u.last_login_at FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.company_id=$1 ORDER BY m.created_at`, [cid(req)])));
+master.get("/users", perm("users.read"), h(async (req) => db.rows(`SELECT m.id, m.role, m.is_active, m.created_at, m.branch_id, m.restrict_branch, m.staff_no, m.amount_limits, m.expires_at, m.access_hours, (SELECT name FROM sales_reps sr WHERE sr.company_id=m.company_id AND sr.user_id=m.user_id) sales_rep, (SELECT name FROM branches b WHERE b.id=m.branch_id) branch_name, u.id AS user_id, u.email, u.full_name, u.phone, u.last_login_at FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.company_id=$1 ORDER BY m.created_at`, [cid(req)])));
 
 master.post(
   "/users",

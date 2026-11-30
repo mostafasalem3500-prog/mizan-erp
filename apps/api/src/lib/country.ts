@@ -39,7 +39,7 @@ export const CHARITY = (process.env.MIZAN_CHARITY === "1" || ASSOC) && !IS_EG &&
 export const ASSOC_BRAND = { name: process.env.ASSOC_NAME || "جمعية ريادة العطاء لخدمة الإنسان بالعسيلة", logo: "/charity/logo.png", icon512: "/charity/logo-512.png", icon192: "/charity/logo-192.png" };
 
 /** Public, non-secret configuration the web app loads before rendering. */
-export const publicConfig = () => ({ charity: CHARITY, assoc: ASSOC, assocBrand: ASSOC ? ASSOC_BRAND : null, desktop: IS_DESKTOP, country: CFG.code, countryAr: CFG.nameAr, appName: CFG.appName, vatRate: CFG.vatRate, currency: CFG.currency, currencyAr: CFG.currencyAr, currencySymbol: CFG.currencySymbol, words: CFG.words, taxAuthority: CFG.taxAuthority, taxIdLabel: CFG.taxIdLabel, taxIdPattern: CFG.taxIdPattern, taxIdHint: CFG.taxIdHint, modules: CFG.modules });
+export const publicConfig = () => ({ demoView: !!(process.env.DEMO_EMAIL || "").trim() && process.env.DEMO_VIEW !== "0" && !IS_DESKTOP, charity: CHARITY, assoc: ASSOC, assocBrand: ASSOC ? ASSOC_BRAND : null, desktop: IS_DESKTOP, country: CFG.code, countryAr: CFG.nameAr, appName: CFG.appName, vatRate: CFG.vatRate, currency: CFG.currency, currencyAr: CFG.currencyAr, currencySymbol: CFG.currencySymbol, words: CFG.words, taxAuthority: CFG.taxAuthority, taxIdLabel: CFG.taxIdLabel, taxIdPattern: CFG.taxIdPattern, taxIdHint: CFG.taxIdHint, modules: CFG.modules });
 
 /** Company / supplier tax ID check for the edition (SA: 15 digits 3…3; EG: 9-digit tax registration number). */
 export const validTaxId = (s: any) => new RegExp(CFG.taxIdPattern).test(String(s || ""));

@@ -17,7 +17,9 @@ export function ModifiersPage() {
   const groups = useFetch<any[]>("/modifiers");
   const cats = useFetch<any[]>("/categories");
   const products = useFetch<any[]>(`/products${q({ limit: 1000 })}`);
-  const rest = useFetch<any>("/pos/restaurant");
+  // the tables and service-charge settings belong to the point of sale: whoever only reads the items is not asked for them
+  const posUser = useCompanyContext().can("pos.use");
+  const rest = useFetch<any>(posUser ? "/pos/restaurant" : null);
   const [edit, setEdit] = useState<any>(null);
   const { run, busy } = useAction();
   const pname = (id: string) => (products.data || []).find((p: any) => p.id === id)?.name || "—";

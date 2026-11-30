@@ -24,7 +24,7 @@ try { const v = localStorage.getItem("mz_theme") || "auto"; document.documentEle
 loadConfig().finally(async () => {
   // English interface: the dictionary loads before the first screen is drawn (not for the associations edition)
   await startI18n(!CFG.assoc && !location.pathname.startsWith("/charity")).catch(() => undefined);
-  const [{ App }, { ToastProvider }] = await Promise.all([import("./App"), import("./lib")]);
+  const [{ App }, { ToastProvider, DEMO_MODE }] = await Promise.all([import("./App"), import("./lib")]);
   document.documentElement.dataset.country = CFG.country;
   if (CFG.country !== "SA" && !location.pathname.startsWith("/charity")) document.title = CFG.appName;
   if (CFG.assoc && CFG.assocBrand) {
@@ -41,7 +41,7 @@ loadConfig().finally(async () => {
   startA11y();
   createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={DEMO_MODE ? "/demo" : undefined}>
       <ToastProvider>
         <App />
         <DatePickerHost />

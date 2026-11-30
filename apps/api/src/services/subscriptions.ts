@@ -93,12 +93,15 @@ export async function createSubscription(t: Db, company: any, user: string, b: a
   const discountPct = Math.max(0, Math.min(100, num(b.discountPct)));
   const endDate = isDate(b.endDate) ? String(b.endDate) : null; if (endDate && endDate < start) throw bad("نهاية الاشتراك قبل بدايته");
   const trial = b.trial === false ? 0 : n(plan.trialDays);
+  // 3.67.0: a coupon lowers the price of its first billing periods
+  const coupon = txt(b.couponCode, 40) ? await takeCoupon(t, C, String(b.couponCode), plan.id) : null;
   const number = await nextNumber(t, C, "SUB", start);
   const trialEnd = trial > 0 ? addDays(start, trial - 1) : null;
   const s = await t.insert("subscriptions", { companyId: C, number, partnerId: partner.id, planId: plan.id, status: trial > 0 ? "TRIAL" : "ACTIVE", price, qty, discountPct, startDate: start, trialEnd,
     currentFrom: trial > 0 ? start : null, currentTo: trialEnd, nextBillDate: trial > 0 ? addDays(trialEnd!, 1) : start, endDate, autoRenew: b.autoRenew === undefined ? true : !!b.autoRenew,
-    setupBilled: n(plan.setupFee) <= 0 || b.waiveSetup === true, costCenterId: uid(b.costCenterId), notes: txt(b.notes, 1000), createdBy: user, isDemo: !!opts.isDemo });
-  await move(t, C, s, "START", start, user, { notes: trial > 0 ? `تجربة مجانية ${trial} يوماً حتى ${trialEnd}` : `خطة ${plan.name}` });
+    setupBilled: n(plan.setupFee) <= 0 || b.waiveSetup === true, costCenterId: uid(b.costCenterId), notes: txt(b.notes, 1000), createdBy: user, isDemo: !!opts.isDemo,
+    couponId: coupon?.id || null, couponPct: coupon ? n(coupon.pct) : null, couponLeft: coupon ? coupon.periods : 0 });
+  await move(t, C, s, "START", start, user, { notes: (trial > 0 ? `تجربة مجانية ${trial} يوماً حتى ${trialEnd}` : `خطة ${plan.name}`) + (coupon ? ` — كوبون ${coupon.code} (خصم ${n(coupon.pct)}% لـ${coupon.periods} فترة)` : "") });
   if (b.bill !== false) await billDue(t, company, user, today(), s.id);
   return s;
 }
@@ -110,9 +113,11 @@ async function billPeriod(t: Db, company: any, user: string, s: any, from: strin
   const to = periodEnd(from, s.period);
   const deferred = deferredPeriod(s.period);
   const lines: any[] = [];
-  const disc = n(s.discountPct);
+  // 3.67.0: while the coupon has periods left it is taken off the period's price, on top of the subscriber's own discount
+  const couponPct = !overageOnly && n(s.couponLeft) > 0 && n(s.price) > 0 ? n(s.couponPct) : 0;
+  const disc = couponPct ? r2((1 - (1 - n(s.discountPct) / 100) * (1 - couponPct / 100)) * 100) : n(s.discountPct);
   const label = `${s.planName} — ${PERIODS[s.period].ar} من ${from} إلى ${to}`;
-  if (!overageOnly && n(s.price) > 0) lines.push({ accountId: deferred ? A.deferred : A.revenue, description: `اشتراك ${label}${n(s.qty) !== 1 ? ` × ${n(s.qty)}` : ""}`, qty: n(s.qty), unitPrice: n(s.price), discountPct: disc, taxCode: s.taxCode });
+  if (!overageOnly && n(s.price) > 0) lines.push({ accountId: deferred ? A.deferred : A.revenue, description: `اشتراك ${label}${n(s.qty) !== 1 ? ` × ${n(s.qty)}` : ""}${couponPct ? ` — كوبون خصم ${couponPct}%` : ""}`, qty: n(s.qty), unitPrice: n(s.price), discountPct: disc, taxCode: s.taxCode });
   if (!overageOnly && !s.setupBilled && n(s.setupFee) > 0) lines.push({ accountId: A.revenue, description: `رسوم التأسيس والاشتراك — ${s.planName}`, qty: 1, unitPrice: n(s.setupFee), taxCode: s.taxCode });
   const over = await t.rows(`SELECT id, qty, price FROM sub_usage WHERE subscription_id=$1 AND overage AND NOT billed AND price > 0`, [s.id]);
   const byPrice = new Map<number, number>(); for (const u of over) byPrice.set(n(u.price), (byPrice.get(n(u.price)) || 0) + n(u.qty));
@@ -134,6 +139,7 @@ async function billPeriod(t: Db, company: any, user: string, s: any, from: strin
   if (overageOnly && !inv) return { to, inv };
   await move(t, C, s, "INVOICE", date, user, { amount: n(inv?.net), periodFrom: overageOnly ? null : from, periodTo: overageOnly ? null : to, invoiceId: inv?.id || null, amortizationId: amort?.id || null, detail: { periodNet: overageOnly ? 0 : periodNet, deferred, overage: overQty, setup: !overageOnly && !s.setupBilled && n(s.setupFee) > 0 ? n(s.setupFee) : 0 }, notes: inv ? `${overageOnly ? "استخدام فوق الحد — " : ""}فاتورة ${inv.number}` : "فترة بلا مبلغ" });
   if (!overageOnly) s.setupBilled = true;
+  if (couponPct && inv) { s.couponLeft = n(s.couponLeft) - 1; await t.update("subscriptions", { id: s.id }, { couponLeft: s.couponLeft }); }
   return { to, inv };
 }
 
@@ -261,6 +267,8 @@ export async function cancel(t: Db, company: any, user: string, id: string, b: a
   const s = await lockSub(t, C, id);
   if (!LIVE.includes(s.status)) throw conflict("الاشتراك منتهٍ من قبل");
   const reason = txt(b.reason, 200);
+  // 3.67.0: why the subscriber leaves, from a short list — the churn analysis groups by it
+  if (b.code !== undefined && b.code !== null && b.code !== "") { if (!CANCEL_CODES[String(b.code)]) throw bad("سبب الإلغاء غير معروف"); await t.update("subscriptions", { id: s.id }, { cancelCode: String(b.code) }); }
   if (b.when !== "NOW" && s.status !== "TRIAL" && s.status !== "PAUSED") {
     await t.update("subscriptions", { id: s.id }, { cancelAtPeriodEnd: true, cancelReason: reason, updatedAt: new Date() });
     await move(t, C, s, "CANCEL", today(), user, { notes: `يُلغى في نهاية الفترة (${s.currentTo})${reason ? ` — ${reason}` : ""}`, detail: { atPeriodEnd: true } });
@@ -360,7 +368,7 @@ function shapeSub(s: any, td: string) {
   const renewSoon = ["ACTIVE"].includes(s.status) && !!s.currentTo && s.currentTo >= td && s.currentTo <= addDays(td, 7);
   return { id: s.id, number: s.number, partnerId: s.partnerId, partnerName: s.partnerName, partnerPhone: s.partnerPhone, planId: s.planId, planName: s.planName, period: s.period, periodAr: PERIODS[s.period]?.ar, status: s.status,
     price: n(s.price), qty: n(s.qty), discountPct: n(s.discountPct), value, mrr: s.status === "ACTIVE" ? r2(monthlyOf(value, s.period)) : 0, startDate: s.startDate, trialEnd: s.trialEnd, currentFrom: s.currentFrom, currentTo: s.currentTo, nextBillDate: s.nextBillDate, endDate: s.endDate,
-    autoRenew: s.autoRenew, cancelAtPeriodEnd: s.cancelAtPeriodEnd, cancelledDate: s.cancelledDate, cancelReason: s.cancelReason, pausedFrom: s.pausedFrom, pausedUntil: s.pausedUntil, pendingPlanId: s.pendingPlanId, pendingPlanName: s.pendingPlanName || null, pendingQty: s.pendingQty === null ? null : n(s.pendingQty),
+    autoRenew: s.autoRenew, cancelAtPeriodEnd: s.cancelAtPeriodEnd, cancelledDate: s.cancelledDate, cancelReason: s.cancelReason, cancelCode: s.cancelCode || null, couponPct: n(s.couponLeft) > 0 ? n(s.couponPct) : null, couponLeft: n(s.couponLeft), pausedFrom: s.pausedFrom, pausedUntil: s.pausedUntil, pendingPlanId: s.pendingPlanId, pendingPlanName: s.pendingPlanName || null, pendingQty: s.pendingQty === null ? null : n(s.pendingQty),
     quota: s.quota === null || s.quota === undefined ? null : n(s.quota), quotaUnit: s.quotaUnit, used: n(s.used), due: r2(n(s.due)), dueSince: iso(s.dueSince), pastDue: n(s.due) > 0.004 && !!s.dueSince && iso(s.dueSince)! < addDays(td, -n(s.graceDays)),
     renewSoon, ending: renewSoon && (s.cancelAtPeriodEnd || !s.autoRenew || (s.endDate && s.endDate <= s.currentTo)), isDemo: s.isDemo };
 }
@@ -445,4 +453,57 @@ export async function usageReport(t: Db, C: string, q: any = {}) {
 export async function subGuardOnReverse(t: Db, C: string, entryId: string) {
   const e = await t.maybe(`SELECT reference FROM journal_entries WHERE id=$1 AND company_id=$2 AND source_type='SUBSCRIPTION'`, [uid(entryId), C]);
   if (e) throw conflict(`هذا قيد اشتراك ${e.reference}: يُصحَّح من شاشة الاشتراك`);
+}
+
+// ───────────────────────── 3.67.0: coupons and cancellation codes ─────────────────────────
+export const CANCEL_CODES: Record<string, string> = { PRICE: "السعر مرتفع", NOT_USING: "لا يستخدم الخدمة", MOVED: "انتقل أو سافر", COMPETITOR: "ذهب إلى منافس", SERVICE: "غير راضٍ عن الخدمة", PAYMENT: "تعثّر في السداد", OTHER: "سبب آخر" };
+
+const shapeCoupon = (c: any, td: string) => ({ id: c.id, code: c.code, name: c.name, pct: n(c.pct), periods: c.periods, maxUses: c.maxUses, used: c.used, validUntil: iso(c.validUntil), planId: c.planId, planName: c.planName || null, isActive: c.isActive,
+  usable: c.isActive && !(c.validUntil && iso(c.validUntil)! < td) && !(c.maxUses !== null && c.maxUses !== undefined && c.used >= c.maxUses) });
+export async function listCoupons(t: Db, C: string) {
+  const td = today();
+  return (await t.rows(`SELECT c.*, p.name plan_name FROM sub_coupons c LEFT JOIN sub_plans p ON p.id=c.plan_id WHERE c.company_id=$1 ORDER BY c.is_active DESC, c.created_at DESC`, [C])).map((c: any) => shapeCoupon(c, td));
+}
+export async function saveCoupon(t: Db, C: string, b: any, id?: string, opts: { isDemo?: boolean } = {}) {
+  const code = String(b.code || "").trim().toUpperCase().replace(/\s+/g, "");
+  if (!/^[A-Z0-9_-]{3,24}$/.test(code)) throw bad("رمز الكوبون من 3 إلى 24 حرفاً لاتينياً أو رقماً");
+  const pct = r2(num(b.pct)); if (!(pct > 0 && pct <= 100)) throw bad("نسبة الخصم بين 0 و100");
+  const periods = b.periods === undefined || b.periods === null || b.periods === "" ? 1 : Math.round(num(b.periods)); if (!(periods >= 1 && periods <= 60)) throw bad("عدد الفترات بين 1 و60");
+  const maxUses = b.maxUses === undefined || b.maxUses === null || b.maxUses === "" ? null : Math.round(num(b.maxUses)); if (maxUses !== null && (maxUses < 1 || maxUses > 1000000)) throw bad("حد الاستخدام غير صحيح");
+  const validUntil = isDate(b.validUntil) ? String(b.validUntil) : null;
+  const planId = uid(b.planId) ? (await t.one(`SELECT id FROM sub_plans WHERE id=$1 AND company_id=$2`, [b.planId, C], "الخطة غير موجودة")).id : null;
+  const dup = await t.maybe(`SELECT id FROM sub_coupons WHERE company_id=$1 AND code=$2 AND id <> COALESCE($3::uuid,'00000000-0000-0000-0000-000000000000')`, [C, code, uid(id)]);
+  if (dup) throw conflict(`الرمز ${code} مستخدم لكوبون آخر`);
+  const row = { code, name: txt(b.name, 120), pct, periods, maxUses, validUntil, planId, isActive: b.isActive === undefined ? true : !!b.isActive };
+  if (id) {
+    const cur = await t.one(`SELECT id FROM sub_coupons WHERE id=$1 AND company_id=$2`, [uid(id), C], "الكوبون غير موجود");
+    await t.update("sub_coupons", { id: cur.id }, row);
+    return (await listCoupons(t, C)).find((c) => c.id === cur.id);
+  }
+  const c = await t.insert("sub_coupons", { companyId: C, ...row, isDemo: !!opts.isDemo });
+  return (await listCoupons(t, C)).find((x) => x.id === c.id);
+}
+export async function deleteCoupon(t: Db, C: string, id: string) {
+  const c = await t.one(`SELECT id, used FROM sub_coupons WHERE id=$1 AND company_id=$2`, [uid(id), C], "الكوبون غير موجود");
+  if (c.used > 0) { await t.update("sub_coupons", { id: c.id }, { isActive: false }); return { ok: true, stopped: true }; } // used coupons stay for the record
+  await t.exec(`DELETE FROM sub_coupons WHERE id=$1`, [c.id]);
+  return { ok: true };
+}
+/** Whether a code can be used for the plan today (the subscription form checks before saving). */
+export async function checkCoupon(t: Db, C: string, code: string, planId?: string | null) {
+  const c = await t.maybe(`SELECT * FROM sub_coupons WHERE company_id=$1 AND code=$2`, [C, String(code || "").trim().toUpperCase()]);
+  if (!c) throw bad("الكوبون غير موجود");
+  const td = today();
+  if (!c.isActive) throw bad("الكوبون موقوف");
+  if (c.validUntil && iso(c.validUntil)! < td) throw bad(`انتهت صلاحية الكوبون في ${iso(c.validUntil)}`);
+  if (c.maxUses !== null && c.maxUses !== undefined && c.used >= c.maxUses) throw bad("استُنفد عدد مرات استخدام الكوبون");
+  if (c.planId && planId && c.planId !== planId) throw bad("الكوبون لخطة أخرى");
+  return c;
+}
+async function takeCoupon(t: Db, C: string, code: string, planId: string) {
+  const c = await checkCoupon(t, C, code, planId);
+  const locked = await t.one(`SELECT * FROM sub_coupons WHERE id=$1 FOR UPDATE`, [c.id]);
+  if (locked.maxUses !== null && locked.maxUses !== undefined && locked.used >= locked.maxUses) throw bad("استُنفد عدد مرات استخدام الكوبون");
+  await t.exec(`UPDATE sub_coupons SET used = used + 1 WHERE id=$1`, [c.id]);
+  return locked;
 }

@@ -10,6 +10,7 @@ import { conflict, today, addDays } from "../lib/core";
 import { saveDraft, postInvoice } from "./invoices";
 import { BASE } from "./currency";
 import { saveWorkCenter, saveBom, createOrder, issue, opAction, produce } from "./manufacturing";
+import { addDowntime, setCentreService } from "./sector367";
 
 export async function seedManufacturingExample(t: Db, company: any, user: string) {
   const C = company.id;
@@ -65,6 +66,11 @@ export async function seedManufacturingExample(t: Db, company: any, user: string
   await createOrder(t, company, user, { productId: table.id, qty: 8, confirm: true, plannedStart: addDays(td, 2), dueDate: addDays(td, 7), notes: "مثال: مواد ناقصة" }, D);
   // 6) a draft
   await createOrder(t, company, user, { productId: dish.id, qty: 300, plannedStart: addDays(td, 4), dueDate: addDays(td, 6), notes: "مثال: مسودة" }, D);
+  // 3.67.0: stoppages over the last weeks (for OEE and the reasons table) and a service interval on two centres
+  for (const [wc, back, minutes, reason, notes] of [[cnc, 9, 95, "BREAKDOWN", "كسر في ريشة القطع"], [cnc, 4, 40, "SETUP", "تغيير القالب"], [pnt, 6, 120, "NO_MATERIAL", "انتظار وصول الدهان"], [asm, 3, 30, "NO_OPERATOR", null], [mix, 12, 180, "MAINTENANCE", "تنظيف دوري للخلاط"], [fill, 2, 45, "QUALITY", "ضبط وزن العبوة"]] as any[])
+    await addDowntime(t, C, user, { workCenterId: wc.id, date: addDays(td, -back), minutes, reason, notes }, D);
+  await setCentreService(t, C, cnc.id, { everyDays: 30, lastDate: addDays(td, -27) });
+  await setCentreService(t, C, mix.id, { everyDays: 90 });
   // a customer order for tables, for requirements planning
   await saveDraft(t, company, user, { direction: "SALE", kind: "ORDER", date: td, partnerId: cust.id, isDemo: true, lines: [{ productId: table.id, qty: 10, unitPrice: 650, taxCode: "S" }] } as any);
   return { ok: true };

@@ -6,9 +6,15 @@ import { writeSheet } from "./shared/sheet";
 import { useLocation, useNavigate } from "react-router-dom";
 
 // ─── api ───────────────────────────────────────────────────────────────────
+/**
+ * 3.67.0 — the demo edition lives under /demo and keeps its own (view-only) token: opening it in a browser where a
+ * person is signed in to his own establishment leaves that session as it is.
+ */
+export const DEMO_MODE = /^\/demo(\/|$)/.test(window.location.pathname);
+const TOKEN_KEY = DEMO_MODE ? "mz_demo_token" : "mz_token";
 export const session = {
-  get token() { return localStorage.getItem("mz_token"); },
-  set token(v: string | null) { v ? localStorage.setItem("mz_token", v) : localStorage.removeItem("mz_token"); },
+  get token() { return localStorage.getItem(TOKEN_KEY); },
+  set token(v: string | null) { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); },
 };
 
 export class ApiError extends Error {

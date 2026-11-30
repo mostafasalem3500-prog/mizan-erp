@@ -6,6 +6,8 @@ export const CFG = {
   taxAuthority: "هيئة الزكاة والضريبة والجمارك", taxIdLabel: "الرقم الضريبي", taxIdPattern: "^3\\d{13}3$", taxIdHint: "15 رقماً يبدأ وينتهي بـ 3",
   /** charity-association interface enabled on this server; desktop = the embedded server of the desktop app (data on this PC) */
   charity: false, desktop: false,
+  /** 3.67.0: this server offers the demo edition (/demo) — the showcase establishment, viewing only, with no sign-in */
+  demoView: false,
   /** associations edition: the association system is the front, the accounting program sits inside it */
   assoc: false, assocBrand: null as null | { name: string; logo: string; icon512: string; icon192: string },
   modules: { zatca: true, zakat: true, saWht: true, egWht: false, eta: false, egPayroll: false, incomeTax: false, salla: true, wps: true } as Record<string, boolean>,

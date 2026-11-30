@@ -47,10 +47,10 @@ export function Pulse() {
 }
 
 export function AskBox() {
-  const { can } = useCompanyContext();
+  const { can, me } = useCompanyContext();
   const nav = useNavigate();
   const [q, setQ] = useState("");
-  if (!can("dashboard.read")) return null;
+  if (!can("dashboard.read") || me?.demo) return null; // the demo edition only reads: the assistant is not offered there
   const go = (t: string) => { const v = t.trim(); if (v) nav(`/ai?q=${encodeURIComponent(v)}`); };
   return (
     <form className="card ask-box" data-ask-box onSubmit={(e) => { e.preventDefault(); go(q); }}>

@@ -61,6 +61,8 @@ export async function seedDemoAccount() {
       .then(() => (stale || c.demoJob?.error ? resetShowcaseCompany(companyId) : Promise.resolve()))
       .then(() => loadDemo(companyId, userId, "مستخدم تجريبي"))
       .then(() => (IS_EG ? Promise.resolve() : showcaseSalla(companyId)).catch((e) => console.error("[demo-account] salla sample", e)))
+      // 3.67.0: the showcase scorecard shows what targets look like (a visitor of the demo edition cannot set them)
+      .then(() => db.exec(`UPDATE companies SET targets = jsonb_set(COALESCE(targets,'{}'::jsonb), '{kpi}', $2::jsonb) WHERE id=$1 AND NOT (COALESCE(targets,'{}'::jsonb) ? 'kpi')`, [companyId, JSON.stringify(IS_EG ? { grossMargin: 40, netMargin: 12, opexRatio: 32, dso: 30, returnRate: 2, repeatRate: 60, newCustomers: 5 } : { revenue: 220000, grossMargin: 45, netMargin: 15, opexRatio: 30, dso: 30, current: 2, returnRate: 1, repeatRate: 60, newCustomers: 5, invoices: 70 })]).catch((e) => console.error("[demo-account] kpi targets", e)))
       .then(() => console.log("[demo-account] demo dataset loaded"))
       .catch(async (e) => {
         console.error("[demo-account] failed", e);
