@@ -110,7 +110,8 @@ export function startFor(acq: string, convention: string): { start: string; ff: 
   const day = Number(acq.slice(8, 10)), dim = Number(monthEnd(acq).slice(8, 10));
   if (convention === "NEXT_MONTH") return { start: nextMonthStart(acq), ff: 1 };
   if (convention === "MID_MONTH") return day <= 15 ? { start: firstOf(acq), ff: 1 } : { start: nextMonthStart(acq), ff: 1 };
-  if (convention === "DAYS" && day > 1) return { start: firstOf(acq), ff: Math.round(((dim - day + 1) / dim) * 1e6) / 1e6 };
+  // the share is kept whole, not rounded: on a large asset a rounded share moves the first month by a few halalas from the hand calculation
+  if (convention === "DAYS" && day > 1) return { start: firstOf(acq), ff: (dim - day + 1) / dim };
   return { start: firstOf(acq), ff: 1 };
 }
 /** The charge of each month of the asset's (remaining) life, in order. */
@@ -258,7 +259,7 @@ export async function createAsset(t: Db, companyId: string, user: string, a: Ass
     const lines: any[] = [{ account: assetAcc.id, debit: cost, description: `شراء أصل ${name}` }];
     if (vat) lines.push({ key: "VAT_IN", debit: vat, description: `ضريبة مدخلات ${code}` });
     if (a.payAccountId) lines.push({ account: a.payAccountId, credit: r2(cost + vat), description: `سداد ${name}` });
-    else if (a.partnerId) lines.push({ key: "AP", credit: r2(cost + vat), partnerId: a.partnerId, description: `شراء أصل ${name}` });
+    else if (a.partnerId) { await t.one(`SELECT id FROM partners WHERE id=$1 AND company_id=$2`, [a.partnerId, companyId], "المورد غير موجود"); lines.push({ key: "AP", credit: r2(cost + vat), partnerId: a.partnerId, description: `شراء أصل ${name}` }); }
     else throw bad("حدد طريقة السداد (نقدي/بنك) أو المورد");
     const e = await post(t, companyId, { date: a.acquisitionDate, type: "ASSET", sourceType: "ASSET", reference: code, memo: `شراء أصل ثابت ${code} — ${name}`, branchId: a.branchId || null, isDemo: a.isDemo, createdBy: user, lines });
     journalId = e!.id;
@@ -352,12 +353,19 @@ export async function runDepreciation(t: Db, companyId: string, user: string, th
   }
   return results;
 }
+/**
+ * SQL: an asset with a month of depreciation waiting at the month end given as parameter `p`. One wording for every list
+ * that says «depreciation is behind» — land and assets depreciated by use are never behind, and neither is an asset
+ * whose depreciation (re)starts later than that month.
+ */
+export const depBehindSql = (p: string, f = "") =>
+  `${f}status='ACTIVE' AND COALESCE(${f}method,'SL') NOT IN ('NONE','UOP') AND COALESCE(${f}dep_start, ${f}acquisition_date) <= ${p} AND COALESCE((${f}basis->>'start')::date, ${f}acquisition_date) <= ${p}
+   AND (${f}last_depreciation IS NULL OR ${f}last_depreciation < ${p}) AND COALESCE(${f}accumulated,0) < ${f}cost - COALESCE(${f}salvage_value,0) - 0.001`;
 /** Establishments that asked for the monthly run to post by itself and have a month waiting. */
 export async function companiesWithDueDepreciation(db: Db, loading = "") {
   const end = prevMonthEnd(today());
   const rows = await db.rows(`SELECT DISTINCT c.id FROM companies c JOIN fixed_assets f ON f.company_id=c.id
-    WHERE (c.accounting->'depreciation'->>'auto')='true' AND f.status='ACTIVE' AND f.method NOT IN ('NONE','UOP') AND COALESCE(f.dep_start, f.acquisition_date) <= $1
-      AND (f.last_depreciation IS NULL OR f.last_depreciation < $1) AND f.accumulated < f.cost - f.salvage_value ${loading ? `AND NOT ${loading}` : ""}`, [end]);
+    WHERE (c.accounting->'depreciation'->>'auto')='true' AND ${depBehindSql("$1", "f.")} ${loading ? `AND NOT ${loading}` : ""}`, [end]);
   return rows.map((r: any) => r.id as string);
 }
 export const autoDepreciate = (t: Db, C: string) => runDepreciation(t, C, "النظام (الإهلاك الشهري)", prevMonthEnd(today()));
@@ -376,14 +384,17 @@ async function catchUp(t: Db, C: string, user: string, a: any, date: string) {
   return t.one(`SELECT * FROM fixed_assets WHERE id=$1`, [a.id]);
 }
 /** A new basis from the next month to depreciate: what is left of the cost over what is left of the life. */
-async function rebase(t: Db, C: string, a: any, o: { months?: number; salvage?: number; method?: string; dbRate?: number | null; totalUnits?: number } = {}) {
+async function rebase(t: Db, C: string, a: any, o: { months?: number; salvage?: number; method?: string; dbRate?: number | null; totalUnits?: number; date?: string } = {}) {
   const policy = await getPolicy(t, C), old = basisOf(a);
   const method = o.method || a.method, salvage = o.salvage !== undefined ? o.salvage : num(a.salvageValue);
   const left = monthsLeft(a), months = o.months !== undefined ? o.months : left;
   const carrying = r2(num(a.cost) - num(a.accumulated));
   if (method !== "NONE" && method !== "UOP" && carrying - salvage > 0.001 && !(months >= 1)) throw bad("حدد عدد الأشهر الباقية من عمر الأصل");
-  const start = a.lastDepreciation ? nextMonthStart(ds(a.lastDepreciation)) : old.start;
-  const basis: Basis = { start, ff: a.lastDepreciation ? 1 : old.ff, carrying, salvage, months: Math.max(1, Math.round(months || 1)), method, dbRate: method === "DB" ? num(o.dbRate ?? a.dbRate) : null, switchToSl: policy.switchToSl };
+  // from the month after the last one posted — but never before the month of the change itself: an asset that finished its life
+  // years ago and is overhauled today, or one that was «not depreciated» until now, starts now, not in months long closed
+  const natural = a.lastDepreciation ? nextMonthStart(ds(a.lastDepreciation)) : old.start;
+  const start = o.date && firstOf(o.date) > natural ? firstOf(o.date) : natural;
+  const basis: Basis = { start, ff: a.lastDepreciation || start !== old.start ? 1 : old.ff, carrying, salvage, months: Math.max(1, Math.round(months || 1)), method, dbRate: method === "DB" ? num(o.dbRate ?? a.dbRate) : null, switchToSl: policy.switchToSl };
   const totalUnits = o.totalUnits !== undefined ? o.totalUnits : num(a.totalUnits);
   if (method === "UOP") { basis.unitsAtStart = num(a.unitsUsed); basis.unitsLeft = r3(totalUnits - num(a.unitsUsed)); basis.accAtStart = num(a.accumulated); if (!(basis.unitsLeft > 0) && carrying - salvage > 0.001) throw bad("لم يبقَ من وحدات الأصل شيء — زد إجمالي الوحدات"); }
   const done = method !== "NONE" && carrying - salvage <= 0.001;
@@ -406,14 +417,14 @@ export async function addAddition(t: Db, C: string, user: string, id: string, b:
   const lines: any[] = [{ account: a.assetAccountId, debit: amount, description: `إضافة على أصل ${a.name}` }];
   if (vat) lines.push({ key: "VAT_IN", debit: vat, description: `ضريبة مدخلات ${a.code}` });
   if (b.payAccountId) { await t.one(`SELECT id FROM accounts WHERE id=$1 AND company_id=$2 AND is_cash_bank`, [b.payAccountId, C], "اختر حساب دفع صحيح"); lines.push({ account: b.payAccountId, credit: r2(amount + vat), description: `سداد إضافة ${a.name}` }); }
-  else if (b.partnerId) lines.push({ key: "AP", credit: r2(amount + vat), partnerId: b.partnerId, description: `إضافة على أصل ${a.name}` });
+  else if (b.partnerId) { await t.one(`SELECT id FROM partners WHERE id=$1 AND company_id=$2`, [b.partnerId, C], "المورد غير موجود"); lines.push({ key: "AP", credit: r2(amount + vat), partnerId: b.partnerId, description: `إضافة على أصل ${a.name}` }); }
   else throw bad("حدد طريقة السداد (نقدي/بنك) أو المورد");
   const e = await post(t, C, { date, type: "ASSET", sourceType: "ASSET", sourceId: a.id, reference: a.code, branchId: a.branchId || null, memo: `إضافة رأسمالية على ${a.code} — ${a.name}`, isDemo: a.isDemo, createdBy: user, lines });
   const left = monthsLeft(a);
   if (a.method !== "NONE" && a.method !== "UOP" && left + extend < 1) throw bad("الأصل مهلك بالكامل — حدد عدد الأشهر التي تمدّ بها عمره");
   await t.exec(`UPDATE fixed_assets SET cost = cost + $2 WHERE id=$1`, [a.id, amount]);
   a = await t.one(`SELECT * FROM fixed_assets WHERE id=$1`, [a.id]);
-  const basis = await rebase(t, C, a, { months: left + extend });
+  const basis = await rebase(t, C, a, { months: left + extend, date });
   await event(t, C, a, user, "ADDITION", date, amount, { vat, extendMonths: extend, monthsLeft: basis.months, description: text(b.description, 200) }, b.note || b.description, e!.id);
   return t.one(`SELECT * FROM fixed_assets WHERE id=$1`, [a.id]);
 }
@@ -431,7 +442,7 @@ export async function changeEstimate(t: Db, C: string, user: string, id: string,
   if (salvage < 0) throw bad("القيمة التخريدية لا تكون سالبة");
   if (method !== "NONE" && salvage > r2(num(a.cost) - num(a.accumulated)) + 0.001) throw bad("القيمة التخريدية أكبر من القيمة الدفترية الحالية");
   const before = { method: a.method, salvage: num(a.salvageValue), monthsLeft: monthsLeft(a), dbRate: a.dbRate === null ? null : num(a.dbRate), totalUnits: a.totalUnits === null ? null : num(a.totalUnits) };
-  const basis = await rebase(t, C, a, { months, salvage, method, dbRate, totalUnits });
+  const basis = await rebase(t, C, a, { months, salvage, method, dbRate, totalUnits, date });
   await event(t, C, a, user, "ESTIMATE", date, 0, { before, after: { method, salvage, monthsLeft: basis.months, dbRate: basis.dbRate ?? null, totalUnits: method === "UOP" ? totalUnits : null } }, b.note);
   return t.one(`SELECT * FROM fixed_assets WHERE id=$1`, [a.id]);
 }
@@ -450,7 +461,7 @@ export async function impairAsset(t: Db, C: string, user: string, id: string, b:
   await t.exec(`UPDATE fixed_assets SET accumulated = accumulated + $2, impairment = impairment + $2 WHERE id=$1`, [a.id, amount]);
   a = await t.one(`SELECT * FROM fixed_assets WHERE id=$1`, [a.id]);
   const left = r2(nbv - amount);
-  await rebase(t, C, a, { months: Math.max(1, months), salvage: Math.min(num(a.salvageValue), left) });
+  await rebase(t, C, a, { months: Math.max(1, months), salvage: Math.min(num(a.salvageValue), left), date });
   await event(t, C, a, user, "IMPAIRMENT", date, amount, { nbvBefore: nbv, nbvAfter: left }, b.note, e!.id);
   return t.one(`SELECT * FROM fixed_assets WHERE id=$1`, [a.id]);
 }
@@ -494,8 +505,11 @@ export async function disposeAsset(t: Db, companyId: string, user: string, id: s
   if (asset.status === "ACTIVE" && asset.method !== "NONE" && asset.method !== "UOP" && policy.disposalMonth !== "NONE" && (!asset.lastDepreciation || ds(asset.lastDepreciation) < me)) {
     const row = schedule(basisOf(asset)).find((r) => r.periodEnd === me);
     const remaining = r2(num(asset.cost) - num(asset.salvageValue) - num(asset.accumulated));
-    const day = Number(date.slice(8, 10)), dim = Number(me.slice(8, 10));
-    const amount = row ? Math.max(0, Math.min(remaining, policy.disposalMonth === "FULL" ? row.amount : r2((row.amount * (day - 1)) / dim))) : 0;
+    const day = Number(date.slice(8, 10)), dim = Number(me.slice(8, 10)), b0 = basisOf(asset);
+    // bought and disposed of inside the same part month: that month's amount already covers only the days from the purchase, so it is shared over those days
+    const from = b0.ff < 1 && me === monthEnd(b0.start) ? Number(ds(asset.acquisitionDate).slice(8, 10)) : 1;
+    const share = policy.disposalMonth === "FULL" ? 1 : Math.max(0, day - from) / (dim - from + 1);
+    const amount = row ? Math.max(0, Math.min(remaining, r2(row.amount * share))) : 0;
     if (amount > 0) {
       await postDep(t, companyId, user, asset, me, amount, false, date);
       await t.exec(`UPDATE fixed_assets SET accumulated = accumulated + $2, last_depreciation=$3 WHERE id=$1`, [asset.id, amount, me]);
@@ -546,6 +560,8 @@ function projection(f: any) {
   }
   return out;
 }
+/** The next month's charge of an asset as its own method gives it (0 when nothing is left, or it is not depreciated by months). */
+export const nextCharge = (f: any): number => projection(f)[0]?.amount ?? 0;
 export async function assetDetail(t: Db, C: string, id: string) {
   const f = await t.one(`SELECT f.*, b.name branch_name, cc.name cost_center_name, a.code||' '||a.name_ar asset_account, d.code||' '||d.name_ar acc_dep_account, x.code||' '||x.name_ar dep_exp_account
     FROM fixed_assets f LEFT JOIN branches b ON b.id=f.branch_id LEFT JOIN cost_centers cc ON cc.id=f.cost_center_id JOIN accounts a ON a.id=f.asset_account_id JOIN accounts d ON d.id=f.acc_dep_account_id JOIN accounts x ON x.id=f.dep_exp_account_id

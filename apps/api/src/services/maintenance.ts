@@ -245,7 +245,12 @@ export async function orderAction(t: Db, C: string, user: string, id: string, ac
     if ((o.external || []).length) throw conflict("على الأمر خدمات خارجية مسجلة — ألغِها أولاً");
     return to("CANCELLED", { resolution: text(b.reason, 500) || o.resolution });
   }
-  if (action === "reopen") { if (o.status !== "DONE") throw conflict("الأمر ليس منجزاً"); return to("IN_PROGRESS", { finishedAt: null }); }
+  if (action === "reopen") {
+    if (o.status !== "DONE") throw conflict("الأمر ليس منجزاً");
+    // the stoppage it gave the work centre goes with it: closing the order again records it afresh, once
+    await t.exec(`DELETE FROM mfg_downtime WHERE company_id=$1 AND notes=$2`, [C, `أمر الصيانة ${o.number}`]);
+    return to("IN_PROGRESS", { finishedAt: null });
+  }
   throw bad("إجراء غير معروف");
 }
 

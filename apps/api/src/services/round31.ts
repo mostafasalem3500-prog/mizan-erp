@@ -14,6 +14,7 @@ import { manualJournal } from "./misc";
 import { createExpense } from "./expenses";
 import { integrity } from "./reports";
 import { confirmMatch } from "./bankimport";
+import { depBehindSql } from "./assets";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NIL = "00000000-0000-0000-0000-000000000000";
@@ -200,7 +201,7 @@ export async function closeCockpit(t: Db, C: string, periodId?: string) {
   it("pos", "ورديات نقاط البيع مغلقة", pos.c ? "block" : "ok", pos.c ? `${pos.c} وردية مفتوحة` : undefined, "/pos");
   const rec = await t.rows(`SELECT name, next_date FROM recurring_templates WHERE company_id=$1 AND is_active AND next_date <= $2 AND (end_date IS NULL OR end_date >= next_date)`, [C, to]);
   it("recurring", "القيود والمصروفات الدورية المستحقة نُفّذت", rec.length ? "warn" : "ok", rec.length ? rec.slice(0, 4).map((r) => r.name).join("، ") + (rec.length > 4 ? ` و${rec.length - 4} أخرى` : "") : undefined, "/recurring");
-  const dep = await t.rows(`SELECT code FROM fixed_assets WHERE company_id=$1 AND status='ACTIVE' AND acquisition_date <= $2 AND (last_depreciation IS NULL OR last_depreciation < $3) AND accumulated < cost - COALESCE(salvage_value,0)`, [C, to, monthEnd(to)]);
+  const dep = await t.rows(`SELECT code FROM fixed_assets WHERE company_id=$1 AND ${depBehindSql("$2")} ORDER BY code`, [C, monthEnd(to)]);
   it("depreciation", "إهلاك الأصول الثابتة محسوب حتى نهاية الشهر", dep.length ? "warn" : "ok", dep.length ? `${dep.length} أصل لم يُهلك لهذا الشهر` : undefined, "/assets");
   // amortisation schedules: every month up to this month's end posted
   const am = await t.rows(`SELECT number, name, months, posted_months, start_date FROM amortizations WHERE company_id=$1 AND status='ACTIVE' AND start_date <= $2`, [C, to]);

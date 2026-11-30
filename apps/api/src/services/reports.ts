@@ -11,6 +11,7 @@ import { fleetAlerts } from "./fleet";
 import { stockSettingAlerts } from "./whsettings";
 import { debitNature, SUBTYPE_AR, normalizeSubtype } from "../accounting/coa";
 import { VAT_F, VAT_RATE, IS_EG, CFG } from "../lib/country";
+import { depBehindSql } from "./assets";
 
 const dateRange = (q: any) => {
   const from = q.from && isDate(q.from) ? q.from : "1900-01-01";
@@ -667,7 +668,7 @@ export async function accountantAlerts(t: Db, companyId: string, td: string) {
   if (prob.c) items.push({ level: "info", text: `${prob.c} موظف تنتهي فترة تجربته خلال 14 يوماً — ثبّته أو أنهِ التجربة قبل انتهائها`, to: "/hr", count: prob.c });
   // fixed assets not depreciated up to the end of last month; bank statement lines imported and left unmatched for over two weeks
   const lastMonthEnd = new Date(Date.UTC(Number(td.slice(0, 4)), Number(td.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10);
-  const depLate = await n(`SELECT COUNT(*)::int c FROM fixed_assets WHERE company_id=$1 AND status='ACTIVE' AND acquisition_date <= $2 AND (last_depreciation IS NULL OR last_depreciation < $2) AND accumulated < cost - COALESCE(salvage_value,0) AND method NOT IN ('NONE','UOP') AND COALESCE(dep_start, acquisition_date) <= $2`, [companyId, lastMonthEnd]);
+  const depLate = await n(`SELECT COUNT(*)::int c FROM fixed_assets WHERE company_id=$1 AND ${depBehindSql("$2")}`, [companyId, lastMonthEnd]);
   if (depLate.c) items.push({ level: "info", text: `${depLate.c} أصل ثابت لم يُحتسب إهلاكه حتى نهاية الشهر الماضي`, to: "/assets", count: depLate.c });
   const bankOpen = await n(`SELECT COUNT(*)::int c FROM bank_statement_lines WHERE company_id=$1 AND status='OPEN' AND date < ($2::date - 14)`, [companyId, td]);
   if (bankOpen.c) items.push({ level: "info", text: `${bankOpen.c} سطر في كشف البنك لم يُطابَق منذ أكثر من أسبوعين`, to: "/bank", count: bankOpen.c });
