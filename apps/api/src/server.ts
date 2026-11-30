@@ -40,7 +40,8 @@ import path from "path";
 import fs from "fs";
 import { migrate } from "./db/migrate";
 import { pool } from "./db/pool";
-import { AppError } from "./lib/core";
+import { Client } from "pg";
+import { AppError, today } from "./lib/core";
 import * as monitor from "./services/monitor";
 import { auth, admin } from "./routes/auth";
 import { master } from "./routes/master";
@@ -268,6 +269,14 @@ migrate()
   .then(() => {
     app.listen(port, process.env.HOST || "0.0.0.0", () => console.log(`Mizan ERP v2 listening on :${port}`));
     seedDemoAccount().catch((e) => console.error("[demo-account]", e));
+    // the database's day and the program's day must be the same day (see the pool's timezone option)
+    (async () => {
+      const r = (await pool.query(`SELECT CURRENT_DATE::text d, current_setting('TimeZone') tz`)).rows[0];
+      // what the server would have used had the pool not pinned the zone — worth knowing when reading old figures
+      const plain = new Client({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSL === "true" ? { rejectUnauthorized: false } : undefined });
+      const dflt = await plain.connect().then(() => plain.query(`SELECT current_setting('TimeZone') tz`)).then((x) => x.rows[0].tz).catch(() => "?").finally(() => plain.end().catch(() => {}));
+      console.log(`[clock] database day ${r.d} (${r.tz}; server default ${dflt}) · program day ${today()}${r.d === today() ? "" : " ✘ MISMATCH"}`);
+    })().catch((e) => console.error("[clock]", e));
     // every boot re-proves the accounting engine on a throw-away company (rolled back, nothing stored)
     // on the desktop the check waits until the user has started working, so the first screen opens at full speed
     const selfCheck = () => runAccountingSelfCheck().then((r) => {

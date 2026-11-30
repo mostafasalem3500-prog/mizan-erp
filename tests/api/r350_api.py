@@ -69,7 +69,7 @@ apt=c('/rentals/assets',{'name':'شقة 12','kind':'UNIT','rateMonth':3000,'depo
 refused(400,lambda: c('/rentals/assets',{'name':'بلا سعر'}),'an asset without any rate')
 q=lambda a,f,t_,u='AUTO': c('/rentals/quote',{'startDate':f,'endDate':t_,'lines':[{'assetId':a['id'],'unit':u}]})
 ok(near(q(gen,D(0),D(9))['subtotal'],900),'10 days: 1 week + 3 days = 900, cheaper than 10 days (1,000) or 2 weeks (1,200)')
-ok(near(q(gen,D(0),D(34))['subtotal'],2500),'35 days: 1 month + 5 days = 2,500')
+ok(near(q(gen,'2031-11-01','2031-12-05')['subtotal'],2500) and near(q(gen,'2031-10-01','2031-11-04')['subtotal'],2400),'35 days from 1 November: the month + 5 days = 2,500; from 1 October the month has 31 days, so the month + 4 days = 2,400')
 ok(near(q(car,D(0),D(12))['subtotal'],2000),'13 days of the car: 2 weeks (2,000) beat 1 week + 6 days (2,200)')
 ok(near(q(gen,D(0),D(9),'DAY')['subtotal'],1000),'a fixed daily rate when asked: 1,000')
 # A: generator up front, 10% off, deposit, extension, late return with a damage charge, deposit settled
@@ -98,6 +98,11 @@ cB=c('/rentals/contracts',{'partnerId':cu['id'],'startDate':startB,'endDate':D(3
 c(f"/rentals/contracts/{cB['id']}/deposit",{'amount':3000,'accountId':cash['id'],'date':startB})
 cB=c(f"/rentals/contracts/{cB['id']}/deliver",{'date':startB})
 ok(len(cB['invoices'])==1 and near(cB['invoices'][0]['net'],3000) and cB['nextBillDate']>startB,'monthly lease: the first month invoiced on delivery (3,000)')
+# 3.69.0 — a month is a calendar month whatever its length: 31 days are not «two months» (the first month above is such a month in some runs)
+qm=lambda a,b,unit='MONTH': c('/rentals/quote',{'startDate':a,'endDate':b,'lines':[{'assetId':apt['id'],'unit':unit}]})['lines'][0]
+ok(near(qm('2031-10-01','2031-10-31')['gross'],3000) and near(qm('2031-07-01','2031-08-31')['gross'],6000) and near(qm('2031-02-01','2031-02-28')['gross'],3000),'a calendar month is one month: October (31 days) 3,000; July and August together 6,000; February 3,000')
+ok(near(qm('2031-10-01','2031-11-05')['gross'],6000) and near(qm('2031-07-01','2031-08-30')['gross'],6000) and near(qm('2031-02-10','2031-03-10')['gross'],3000),'a month and five days is two; a day short of two months is two, not three; 29 days from February stay one')
+ok(near(qm('2031-10-01','2031-10-31','AUTO')['gross'],3000) and near(qm('2031-12-01','2032-01-31','AUTO')['gross'],6000),'and the cheapest mix reads October as one month too (the flat has a monthly rate only)')
 r_=c('/rentals/bill-due',{}); cB=c(f"/rentals/contracts/{cB['id']}")
 ok(r_['invoices']==2 and len(cB['invoices'])==3 and cB['nextBillDate']>d,f"billing run: the two months since then invoiced ({[i['from'] for i in cB['invoices']]})")
 ok(c('/rentals/bill-due',{})['invoices']==0,'running it again bills nothing more')

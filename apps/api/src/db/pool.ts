@@ -10,6 +10,9 @@ export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: Number(process.env.PG_POOL_MAX || 10),
   ssl: process.env.PGSSL === "true" ? { rejectUnauthorized: false } : undefined,
+  // the program's clock is UTC+3 (today() in lib/core.ts). The session must agree wherever the database is hosted:
+  // on a server whose default is UTC, CURRENT_DATE and created_at::date would stay on yesterday until 03:00.
+  options: "-c timezone=Asia/Riyadh",
 });
 
 const camel = (s: string) => s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());

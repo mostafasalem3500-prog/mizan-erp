@@ -42,10 +42,13 @@ export function priceOf(a: any, unit: string, from: string, to: string, hours?: 
   const d = days(from, to);
   const R: Record<string, number> = { HOUR: n(a.rateHour), DAY: n(a.rateDay), WEEK: n(a.rateWeek), MONTH: n(a.rateMonth) };
   if (unit === "HOUR") { const h = num(hours); if (!(h > 0)) throw bad(`اكتب عدد الساعات لـ«${a.name}»`); if (!R.HOUR) throw bad(`لا سعر بالساعة لـ«${a.name}»`); return { days: d, amount: r2(h * R.HOUR), parts: [{ unit: "HOUR", qty: h, rate: R.HOUR }] }; }
+  // 3.69.0 — a month is a calendar month: 1 October → 31 October is one month, not «31 days ÷ 30 = two». The months a span
+  // holds are counted by the calendar, and what is left over by days; the older count by thirty days stands where it is less.
+  const cal = (() => { let m = 0; while (m < 600 && addDays(addMonths(from, m + 1), -1) <= to) m++; const next = addMonths(from, m); return { m, rest: next > to ? 0 : days(next, to) }; })();
   if (unit !== "AUTO") {
     const size = unit === "MONTH" ? 30 : unit === "WEEK" ? 7 : 1;
     if (!R[unit]) throw bad(`لا سعر لكل ${UNIT_AR[unit]} لـ«${a.name}»`);
-    const q = Math.ceil(d / size);
+    const q = unit === "MONTH" ? Math.max(1, Math.min(Math.ceil(d / size), cal.m + (cal.rest > 0 ? 1 : 0))) : Math.ceil(d / size);
     return { days: d, amount: r2(q * R[unit]), parts: [{ unit, qty: q, rate: R[unit] }] };
   }
   // cheapest mix: months, then weeks, then days — or rounding up a unit when that is cheaper
@@ -64,7 +67,14 @@ export function priceOf(a: any, unit: string, from: string, to: string, hours?: 
     const skip = best(rest, more); if (skip) opts.push(skip);
     return opts.sort((x, y) => x.amount - y.amount)[0] || null;
   };
-  const p = best(d, ["MONTH", "WEEK", "DAY"]);
+  let p = best(d, ["MONTH", "WEEK", "DAY"]);
+  // the same span read by the calendar: its whole months, then the cheapest way to cover the days left (or one more month)
+  if (R.MONTH > 0 && cal.m > 0) {
+    const tail = best(cal.rest, ["WEEK", "DAY"]), opts: P[] = [];
+    if (tail) opts.push({ amount: cal.m * R.MONTH + tail.amount, parts: [{ unit: "MONTH", qty: cal.m, rate: R.MONTH }, ...tail.parts] });
+    if (cal.rest > 0) opts.push({ amount: (cal.m + 1) * R.MONTH, parts: [{ unit: "MONTH", qty: cal.m + 1, rate: R.MONTH }] });
+    for (const o of opts) if (!p || o.amount < p.amount - 0.005) p = o;
+  }
   if (!p) throw bad(`لا أسعار يومية أو أسبوعية أو شهرية لـ«${a.name}»`);
   return { days: d, amount: r2(p.amount), parts: p.parts };
 }
