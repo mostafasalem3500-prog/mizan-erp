@@ -83,7 +83,10 @@ export function numberWords(n: string): string {
   while (i < toks.length) {
     let j = i, total = 0, cur = 0, big = false, used = 0, any = false;
     for (; j < toks.length; j++) {
-      const raw = toks[j].replace(/[؟?،,.!:؛]+$/g, ""), w = j > i ? strip(raw) : raw;
+      const raw = toks[j].replace(/[؟?،,.!:؛]+$/g, "");
+      // «و» joined to a number word is the conjunction («وخمسمية»، «والفين») — unless the word is a number as it stands («واحد»)
+      const isNum = (x: string) => smallWord(x) !== null || FRACTION[x] !== undefined || /^(الف|الاف|الفا|الفين|مليون|ملايين|مليونا|مليونين)$/.test(x) || /^\d+(\.\d+)?$/.test(x);
+      const w = isNum(raw) ? raw : strip(raw);
       const digit = /^\d+(\.\d+)?$/.test(w) ? parseFloat(w) : null;
       if (digit !== null && !any) { cur = digit; any = true; used = j + 1; continue; }
       const sv = smallWord(w), fr = FRACTION[w];
@@ -101,6 +104,11 @@ export function numberWords(n: string): string {
     if (big && total === 1000 && used === i + 1 && cur === 0) {
       const before = (toks[i - 1] || ""), after = (toks[i + 1] || "").replace(/[؟?،,.!:؛]+$/g, "");
       if (!/^(بمبلغ|مبلغ|بقيمه|قيمه|المبلغ|قدره|وقدره|ب|بـ)$/.test(before) && !/^(ريال|ريالا|جنيه|جنيها|ر\.س|ج\.م|درهم|دينار|دولار)$/.test(after)) big = false;
+    }
+    // with no thousand in it, words are an amount only where money is being spoken of: «خمسمية ريال»، «بمبلغ خمسين»
+    if (!big && any && cur > 0 && j > i && !/^\d/.test(toks[i])) {
+      const before = (toks[i - 1] || ""), after = (toks[j] || "").replace(/[؟?،,.!:؛]+$/g, "");
+      if (/^(بمبلغ|مبلغ|بقيمه|قيمه|المبلغ|قدره|وقدره)$/.test(before) || /^(ريال|ريالا|جنيه|جنيها|درهم|دينار|دولار)$/.test(after)) { out.push(String(Math.round(cur * 100) / 100)); i = j; continue; }
     }
     if (big) {
       // hundreds and units said after the last thousand belong to the amount («ألف وخمسمية»)

@@ -50,6 +50,7 @@ r,v=ask('كم صافي الربح هذا الشهر؟'); ok('-140.00' in v['text
 r,v=ask('لماذا؟', r['id']); ok('لماذا تغيّر الربح' in v['text'] and '−840.00' in v['text'],'«لماذا؟» right after the figure explains it for the same period')
 r,v=ask('قارن هذا الشهر بالشهر الماضي'); r,v=ask('ما السبب؟', r['id']); ok('لماذا تغيّر الربح' in v['text'] and '−520.00' in v['text'],'and «ما السبب؟» after a comparison explains the two periods compared')
 
+r,v=ask('لماذا تغيّرت المبيعات اليوم؟'); ok('لا مبيعات في فترة المقارنة' in v['text'] and '960.00' in v['text'] and 'متوسط الفاتورة' not in v['text'],'against a day with no sales at all there is nothing to split: it says so instead of inventing a cause')
 # a second establishment: 1,000 sold yesterday in one invoice, 400 today in one → today is 60% down on the day before
 t2=register('r369ai2'); c2=lambda *a,**k: call(*a,tok=t2,**k); Y=(T-datetime.timedelta(days=1)).isoformat()
 s2=c2('/partners',{'name':'مورد','isSupplier':True,'kind':'COMPANY','vatNumber':'300000000000003' if not EG else '200000001',**ADDR}); k2=c2('/partners',{'name':'عميل اليوم','isCustomer':True,'kind':'INDIVIDUAL','phone':'0507770009'})
@@ -73,6 +74,8 @@ r,v=ask('فاتورة كهرباء بمبلغ خمسة آلاف ريال شام�
 ok(p and near(p['preview'][0]['total'],5000),'an amount said in words («خمسة آلاف») is understood: a plan for 5,000')
 r,v=ask('إيجار ألفين وخمسمية ريال غير شامل الضريبة من البنك'); p=v.get('plan')
 ok(p and near(p['preview'][0]['total'],round(2500*(1+R),2)),'«ألفين وخمسمية» is 2,500 before tax')
+r,v=ask('قرطاسية خمسمية ريال شامل الضريبة نقداً'); p=v.get('plan'); ok(p and near(p['preview'][0]['total'],500),'hundreds said beside the currency («خمسمية ريال») are an amount too')
+r,v=ask('كم حققت المبيعات هذا الشهر؟'); ok('960.00' in v['text'] and 'غير مربوط' not in v['text'],'«كم حققت المبيعات» is about sales, not about one\'s own target')
 r,v=ask('ألف شكر لك'); ok(not v.get('plan') and not r['pending'],'«ألف شكر» is not an amount')
 r,v=ask('هل تجاوزنا الهدف'); ok(v.get('suggest') and 'ما نسبة تحقيق الأهداف؟' in v['suggest'],'a question it has no rule for is answered with the nearest things it can answer')
 r,v=ask('ماذا تستطيع؟'); ok('العملاء والتحصيل' in v['text'] and 'الأصول والصيانة' in v['text'] and 'الموظفون والحوافز' in v['text'],'«ماذا تستطيع؟» lists what it answers, area by area')
@@ -123,4 +126,11 @@ r,v=ask('كم عمولتي؟',tok=ts); ok('غير مربوط' in v['text'] and '
 r,v=ask('ما حالة فرص البيع؟',tok=ts); ok('30,000.00' in v['text'],'the opportunities he may see, he sees')
 c('/crm/settings',{'ownOnly':True},m='PUT')
 r,v=ask('ما حالة فرص البيع؟',tok=ts); ok('30,000.00' not in v['text'],'and once the establishment limits each to his own, the assistant obeys the same limit')
+# the establishment-wide counts follow the same limit: the alerts and the operations board
+c('/crm/opportunities',{'title':'فرصة فات موعدها','partnerId':cA['id'],'amount':4000,'expectedClose':(T-datetime.timedelta(days=3)).isoformat()})
+al=lambda tok: [a for a in call('/alerts',tok=tok)['items'] if str(a.get('to','')).startswith('/crm')]
+ok(len(al(t))>=1 and al(ts)==[],'an opportunity past its date alerts whoever sees them all — not the representative limited to his own')
+ob=lambda tok: [s['key'] for s in call(f'/dashboard/operations?from={d}&to={d}',tok=tok)['sections']]
+ok('crm' in ob(t) and 'crm' not in ob(ts) and 'sales' in ob(ts),'and the operations board shows him sales, not everyone\'s pipeline')
+c('/crm/settings',{'ownOnly':False},m='PUT'); ok('crm' in ob(ts) and len(al(ts))>=1,'with the limit off he sees them again')
 print('FAILS', lib.fails); sys.exit(1 if lib.fails else 0)

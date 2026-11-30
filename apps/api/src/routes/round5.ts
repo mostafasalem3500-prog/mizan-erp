@@ -1,5 +1,6 @@
 /** Round 5 routes: HR (leaves, loans, provisions, settlements), budgets, comparative & cost-center reports. */
 import { listRequests } from "../services/round363";
+import { crmSettings } from "../services/crm";
 import { Router } from "express";
 import { db, tx } from "../db/pool";
 import { h, req as need, isDate, today, monthEnd } from "../lib/core";
@@ -67,7 +68,9 @@ r5.get("/alerts", perm("dashboard.read"), h(async (req) => {
   const waiting = (await listRequests(db, req.auth, "PENDING")).toDecide;
   const mine = waiting ? [{ level: "warn", text: `${waiting} مستند بانتظار اعتمادك (تجاوز حد مُدخله)`, to: "/approvals", count: waiting }] : [];
   if (req.auth.superAdmin) return { ...r, items: [...mine, ...(r.items || [])] };
-  return { ...r, items: [...mine, ...(r.items || []).filter((a: any) => can(req.auth.role, alertPerm(a.to)))] };
+  // 3.69.0: where each representative sees only his own leads and opportunities, the establishment-wide CRM counts are not his to see
+  const ownCrm = !can(req.auth.role, "reports.read") && (await crmSettings(db, cid(req))).ownOnly;
+  return { ...r, items: [...mine, ...(r.items || []).filter((a: any) => can(req.auth.role, alertPerm(a.to)) && !(ownCrm && /^\/crm\b/.test(String(a.to || ""))))] };
 }));
 r5.get("/hr/employees/:id/statement", perm("hr.read"), h(async (req) => {
   const e = await db.one(`SELECT * FROM employees WHERE id=$1 AND company_id=$2`, [p(req).id, cid(req)], "الموظف غير موجود");

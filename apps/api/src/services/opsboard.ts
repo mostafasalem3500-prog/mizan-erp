@@ -11,7 +11,7 @@ import { dashboard as mfgDashboard } from "./manufacturing";
 import { dashboard as rentDashboard } from "./rentals";
 import { dashboard as subsDashboard } from "./subscriptions";
 import { hrDashboard } from "./hrcore";
-import { crmDashboard } from "./crm";
+import { crmDashboard, crmSettings } from "./crm";
 import { dashboard as maintDashboard } from "./maintenance";
 import { dashboard as fleetDashboard } from "./fleet";
 
@@ -176,6 +176,8 @@ export async function operationsBoard(t: Db, C: string, q: { from?: string; to?:
 
   // 3.69.0 — the relationship with customers, maintenance and the fleet, each beside the period before it
   add("sales.read", async () => {
+    // the board is the establishment's: a representative limited to his own does not get everyone's pipeline here
+    if (!can("reports.read") && (await crmSettings(t, C)).ownOnly) return null as any;
     const [c, p, ever] = await Promise.all([crmDashboard(t, C, { from: P.from, to: P.to }), crmDashboard(t, C, { from: P.pFrom, to: P.pTo }),
       t.one(`SELECT (SELECT COUNT(*) FROM crm_leads WHERE company_id=$1)::int + (SELECT COUNT(*) FROM crm_opportunities WHERE company_id=$1)::int n`, [C])]);
     const k = c.kpis, late = c.attention.overdue.length;

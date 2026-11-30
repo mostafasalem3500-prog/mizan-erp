@@ -13,7 +13,7 @@
  */
 import { randomUUID } from "crypto";
 import { Db } from "../db/pool";
-import { bad, conflict, num, r2, isDate, today, addDays } from "../lib/core";
+import { AppError, bad, conflict, num, r2, isDate, today, addDays } from "../lib/core";
 import { nextNumber } from "../accounting/engine";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -199,6 +199,8 @@ export async function publicLead(t: Db, token: string, b: any) {
   const info = await publicLeadInfo(t, token);
   if (!info) throw bad("النموذج غير متاح");
   if (b.website) return { ok: true }; // a field people never see: whoever fills it is not a person
+  // a flood through the public address stops at a day's worth: beyond it the form answers «try later» and nothing is stored
+  if (n((await t.one(`SELECT COUNT(*) c FROM crm_leads WHERE company_id=$1 AND via='FORM' AND created_at > now() - interval '24 hours'`, [info.companyId])).c) >= 300) throw new AppError(429, "محاولات كثيرة — حاول بعد قليل", "RATE_LIMIT");
   if (!text(b.phone, 30) && !text(b.email, 120)) throw bad("اكتب رقم الجوال أو البريد للتواصل معك");
   const lead = await saveLead(t, info.companyId, "نموذج الموقع", { name: b.name, companyName: b.companyName, phone: b.phone, email: b.email, city: b.city, interest: b.message || b.interest, source: "WEBSITE" }, undefined, { via: "FORM" });
   return { ok: true, number: lead.number };

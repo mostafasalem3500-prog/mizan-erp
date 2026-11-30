@@ -149,6 +149,8 @@ export function explainAnswer(r: any, cur: string): string {
   // two calendar months of 30 and 31 days are a fair comparison; a week against a month is not
   const uneven = Math.abs(a.days - b.days) / Math.max(a.days, b.days, 1) > 0.1 ? `\nتنبيه: الفترتان غير متساويتين (${a.days} يوماً مقابل ${b.days})، فجزء من الفرق سببه طول الفترة.` : "";
   if (Math.abs(a.sales) < 0.005 && Math.abs(b.sales) < 0.005 && !a.expenses && !b.expenses) return `لا مبيعات ولا مصروفات في الفترتين (${head})، فلا تغيّر أفسّره.`;
+  // with nothing sold in the period compared against there is no margin or average invoice to set this one against
+  const fromNothing = Math.abs(b.sales) < 0.005 && Math.abs(a.sales) >= 0.005;
   const list = (title: string, rows: any[], more = (x: any) => "") => (rows?.length ? `**${title}:** ${rows.map((x: any) => `${x.name} ${signed(x.diff)}${more(x)}`).join("، ")}` : "");
   if (r.metric === "expenses") {
     if (!has(a.expenses) || !has(b.expenses)) return "تعذّر قراءة المصروفات من الدفاتر لهاتين الفترتين.";
@@ -164,6 +166,8 @@ export function explainAnswer(r: any, cur: string): string {
     `- متوسط الفاتورة: ${money(a.avgTicket)} ← ${money(b.avgTicket)} — أثره ${signed(br.byTicket)}`,
     Math.abs(a.returns - b.returns) >= 0.01 ? `- المرتجعات: ${money(a.returns)} ← ${money(b.returns)}` : "", Math.abs(a.discounts - b.discounts) >= 0.01 ? `- الخصومات: ${money(a.discounts)} ← ${money(b.discounts)}` : "",
   ]);
+  if (r.metric !== "expenses" && fromNothing) return lines([`**لماذا تغيّر${r.metric === "sales" ? "ت المبيعات" : " الربح"}؟** ${head}`, `لا مبيعات في فترة المقارنة، فكل ما في هذه الفترة جديد: المبيعات **${money(a.sales)}** ${cur} من ${a.invoices} فاتورة، ومجمل الربح ${money(a.grossProfit)} (هامش ${a.marginPct}%)${has(a.netProfit) ? `، وصافي الربح التشغيلي **${money(a.netProfit)}**` : ""}.`,
+    list("الأصناف الأكثر بيعاً", r.products.up), list("أكبر العملاء", r.customers.up), has(br.expenses) && Math.abs(br.expenses) >= 0.01 ? `المصروفات التشغيلية ${up(br.expenses, "زادت", "نقصت")} بـ ${money(Math.abs(br.expenses))}.` : "", "اسألني عن فترة أخرى للمقارنة، مثل: «لماذا تغيّر الربح هذا الشهر مقارنة بشهر …؟»."]);
   if (r.metric === "sales") {
     const main = Math.abs(br.byCount) >= Math.abs(br.byTicket) ? `عدد الفواتير (${a.invoices} بدل ${b.invoices})` : `متوسط قيمة الفاتورة (${money(a.avgTicket)} بدل ${money(b.avgTicket)})`;
     return lines([`**لماذا تغيّرت المبيعات؟** ${head}`, salesPart,
