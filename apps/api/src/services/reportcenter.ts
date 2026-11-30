@@ -13,6 +13,9 @@ import { bad, r2, D, isDate, today, addDays, addMonths, monthEnd } from "../lib/
 import { SUBTYPE_AR } from "../accounting/coa";
 import { incomeStatement, balanceSheet, aging } from "./reports";
 import { nextCharge, METHODS as ASSET_METHODS } from "./assets";
+import { listOpps, listLeads } from "./crm";
+import { board as incentiveBoard } from "./incentives";
+import { itemCosts } from "./costing";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type Col = { key: string; label: string; type?: "money" | "qty" | "int" | "pct" | "date" | "datetime" | "text" | "month"; sum?: boolean; avg?: boolean };
@@ -1146,4 +1149,78 @@ IMPL["hr.commissions"] = async (t, C, q) => {
      FROM commission_runs cr JOIN sales_reps r ON r.id=cr.rep_id JOIN employees e ON e.id=r.employee_id LEFT JOIN commission_plans cp ON cp.id=r.plan_id WHERE ${w.sql} AND cr.status<>'CANCELLED' GROUP BY e.id ORDER BY total DESC`, w.params);
   return { columns: [{ key: "code", label: "الرمز" }, { key: "name", label: "الموظف" }, { key: "department", label: "القسم" }, { key: "plan", label: "خطة العمولة" }, { key: "runs", label: "التسويات", type: "int", sum: true }, { key: "payroll", label: "مع الراتب", type: "money", sum: true }, { key: "paid", label: "صُرف نقداً", type: "money", sum: true }, { key: "due", label: "مستحق لم يُصرف", type: "money", sum: true }, { key: "total", label: "إجمالي العمولات", type: "money", sum: true }],
     rows: rows.map((r: any) => ({ ...r, payroll: Number(r.payroll), paid: Number(r.paid), due: Number(r.due), total: Number(r.total) })) };
+};
+
+// ═════════ 3.69.0: customer relationship management, incentive schemes, and item costs ═════════
+MODULES.push({ key: "crm", label: "علاقات العملاء (CRM)" });
+CATALOG.push(
+  { key: "crm.opportunities", module: "crm", title: "فرص البيع", desc: "كل فرصة بمرحلتها وقيمتها واحتمالها وقيمتها الموزونة وتاريخ إقفالها المتوقع ومندوبها — تفصيلاً أو مجمّعة", filters: ["period", "q", "groupBy"], groupBy: [{ key: "none", label: "تفصيلي" }, { key: "stage", label: "حسب المرحلة" }, { key: "rep", label: "حسب المندوب" }, { key: "source", label: "حسب المصدر" }, { key: "status", label: "حسب الحالة" }], companyOnly: true },
+  { key: "crm.leads", module: "crm", title: "العملاء المحتملون", desc: "من أين جاء كل عميل محتمل، حالته، مندوبه، وكم مضى على آخر متابعة — تفصيلاً أو حسب المصدر", filters: ["period", "q", "groupBy"], groupBy: [{ key: "none", label: "تفصيلي" }, { key: "source", label: "حسب المصدر" }, { key: "status", label: "حسب الحالة" }, { key: "rep", label: "حسب المندوب" }], companyOnly: true },
+  { key: "crm.lost", module: "crm", title: "الفرص الخاسرة وأسبابها", desc: "ما خُسر في الفترة بسببه والمنافس وقيمته — لمعرفة أين تضيع الصفقات", filters: ["period", "q"], companyOnly: true },
+  { key: "crm.activities", module: "crm", title: "أنشطة متابعة العملاء", desc: "الاتصالات والاجتماعات والمتابعات على العملاء المحتملين والفرص: المنجز منها والمفتوح والمتأخر، لكل مسؤول", filters: ["period", "q"], companyOnly: true },
+  { key: "hr.incentives", module: "hr", title: "حوافز الموظفين المسوّاة", desc: "كل عضو في كل تسوية حوافز: درجته، نسبة الصرف، المبلغ والتعديل، وحالة التسوية", filters: ["period", "q"], companyOnly: true },
+  { key: "hr.targets", module: "hr", title: "الأهداف والمتحقق للفترة الحالية", desc: "كل مؤشر لكل عضو في برامج الحوافز: الهدف والمتحقق ونسبة التحقيق حتى اليوم", filters: ["q"], companyOnly: true },
+  { key: "inventory.costs", module: "inventory", title: "تكلفة وهامش الأصناف", desc: "متوسط التكلفة وآخر شراء وتغيّره، سعر البيع وهامشه، ما بيع في الفترة بهامشه، وما خرج بأقل من تكلفته", filters: ["period", "q"], companyOnly: true },
+);
+IMPL["crm.opportunities"] = async (t, C, q) => {
+  const { from, to } = period(q); const g = q.groupBy || "none";
+  const hit = (o: any) => !q.q || [o.number, o.title, o.customer, o.repName].some((x) => String(x || "").includes(String(q.q)));
+  const all = (await listOpps(t, C, {})).filter((o) => (o.status === "OPEN" || ((o.closedAt || "") >= from && (o.closedAt || "") <= to)) && hit(o));
+  const ST: Record<string, string> = { OPEN: "مفتوحة", WON: "مكسوبة", LOST: "خاسرة" };
+  if (g === "none") return { columns: [{ key: "number", label: "الرقم" }, { key: "title", label: "الفرصة" }, { key: "customer", label: "العميل" }, { key: "stageName", label: "المرحلة" }, { key: "statusAr", label: "الحالة" }, { key: "repName", label: "المندوب" }, { key: "sourceName", label: "المصدر" }, { key: "amount", label: "القيمة", type: "money", sum: true }, { key: "probability", label: "الاحتمال %", type: "pct" }, { key: "weighted", label: "الموزونة", type: "money", sum: true }, { key: "expectedClose", label: "الإقفال المتوقع", type: "date" }, { key: "closedAt", label: "أُقفلت", type: "date" }, { key: "wonAmount", label: "قيمة الفوز", type: "money", sum: true }, { key: "idleDays", label: "أيام بلا متابعة", type: "int" }],
+    rows: all.map((o) => ({ ...o, statusAr: ST[o.status], _link: `/crm/opportunities/${o.id}` })) };
+  const key = (o: any) => (g === "stage" ? o.stageName : g === "rep" ? o.repName || "بلا مندوب" : g === "source" ? o.sourceName || "—" : ST[o.status]);
+  const m = new Map<string, any>();
+  for (const o of all) { const k = key(o), r = m.get(k) || { grp: k, count: 0, amount: 0, weighted: 0, won: 0, wonValue: 0, lost: 0 }; r.count++; if (o.status === "OPEN") { r.amount = r2(r.amount + o.amount); r.weighted = r2(r.weighted + o.weighted); } if (o.status === "WON") { r.won++; r.wonValue = r2(r.wonValue + Number(o.wonAmount ?? o.amount)); } if (o.status === "LOST") r.lost++; m.set(k, r); }
+  return { columns: [{ key: "grp", label: g === "stage" ? "المرحلة" : g === "rep" ? "المندوب" : g === "source" ? "المصدر" : "الحالة" }, { key: "count", label: "الفرص", type: "int", sum: true }, { key: "amount", label: "قيمة المفتوح", type: "money", sum: true }, { key: "weighted", label: "الموزونة", type: "money", sum: true }, { key: "won", label: "مكسوبة", type: "int", sum: true }, { key: "wonValue", label: "قيمة المكسوب", type: "money", sum: true }, { key: "lost", label: "خاسرة", type: "int", sum: true }, { key: "winRate", label: "نسبة الفوز %", type: "pct" }],
+    rows: [...m.values()].map((r) => ({ ...r, winRate: r.won + r.lost ? r2((r.won / (r.won + r.lost)) * 100) : null })) };
+};
+IMPL["crm.leads"] = async (t, C, q) => {
+  const { from, to } = period(q); const g = q.groupBy || "none";
+  const hit = (l: any) => !q.q || [l.number, l.name, l.companyName, l.phone, l.repName, l.campaign].some((x) => String(x || "").includes(String(q.q)));
+  const all = (await listLeads(t, C, {})).rows.filter((l) => (l.createdAt || "") >= from && (l.createdAt || "") <= to && hit(l));
+  if (g === "none") return { columns: [{ key: "number", label: "الرقم" }, { key: "createdAt", label: "التاريخ", type: "date" }, { key: "name", label: "الاسم" }, { key: "companyName", label: "الجهة" }, { key: "phone", label: "الجوال" }, { key: "sourceName", label: "المصدر" }, { key: "campaign", label: "الحملة" }, { key: "statusName", label: "الحالة" }, { key: "ratingName", label: "التقييم" }, { key: "repName", label: "المندوب" }, { key: "expectedValue", label: "القيمة المتوقعة", type: "money", sum: true }, { key: "idleDays", label: "أيام بلا متابعة", type: "int" }, { key: "oppNumber", label: "الفرصة" }],
+    rows: all.map((l) => ({ ...l, _link: `/crm/leads?open=${l.id}` })) };
+  const key = (l: any) => (g === "source" ? l.sourceName : g === "rep" ? l.repName || "بلا مندوب" : l.statusName);
+  const m = new Map<string, any>();
+  for (const l of all) { const k = key(l), r = m.get(k) || { grp: k, leads: 0, converted: 0, unqualified: 0, open: 0, value: 0 }; r.leads++; if (l.status === "CONVERTED") r.converted++; else if (l.status === "UNQUALIFIED") r.unqualified++; else r.open++; r.value = r2(r.value + l.expectedValue); m.set(k, r); }
+  return { columns: [{ key: "grp", label: g === "source" ? "المصدر" : g === "rep" ? "المندوب" : "الحالة" }, { key: "leads", label: "العملاء المحتملون", type: "int", sum: true }, { key: "open", label: "قيد المتابعة", type: "int", sum: true }, { key: "converted", label: "تحوّلوا", type: "int", sum: true }, { key: "unqualified", label: "استُبعدوا", type: "int", sum: true }, { key: "conversion", label: "نسبة التحويل %", type: "pct" }, { key: "value", label: "القيمة المتوقعة", type: "money", sum: true }],
+    rows: [...m.values()].map((r) => ({ ...r, conversion: r.leads ? r2((r.converted / r.leads) * 100) : null })) };
+};
+IMPL["crm.lost"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const rows = (await listOpps(t, C, { status: "LOST" })).filter((o) => (o.closedAt || "") >= from && (o.closedAt || "") <= to && (!q.q || [o.number, o.title, o.customer, o.competitor, o.repName].some((x) => String(x || "").includes(String(q.q)))));
+  return { columns: [{ key: "number", label: "الرقم" }, { key: "closedAt", label: "التاريخ", type: "date" }, { key: "title", label: "الفرصة" }, { key: "customer", label: "العميل" }, { key: "repName", label: "المندوب" }, { key: "lostReasonName", label: "السبب" }, { key: "competitor", label: "المنافس" }, { key: "lostNote", label: "ملاحظة" }, { key: "amount", label: "القيمة", type: "money", sum: true }, { key: "ageDays", label: "عمر الفرصة (يوم)", type: "int" }],
+    rows: rows.map((o) => ({ ...o, _link: `/crm/opportunities/${o.id}` })) };
+};
+IMPL["crm.activities"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const w = new W("tk.company_id=?", C); w.range("tk.created_at::date", from, to).like(["tk.title", "tk.assigned_name", "tk.record_label"], q.q);
+  const rows = await t.rows(`SELECT COALESCE(tk.assigned_name, tk.created_name, '—') who, COUNT(*)::int total, COUNT(*) FILTER (WHERE tk.status='DONE')::int done, COUNT(*) FILTER (WHERE tk.status='OPEN')::int open,
+       COUNT(*) FILTER (WHERE tk.status='OPEN' AND tk.due_date < CURRENT_DATE)::int late, COUNT(*) FILTER (WHERE tk.kind='CALL')::int calls, COUNT(*) FILTER (WHERE tk.kind='MEETING')::int meetings, COUNT(*) FILTER (WHERE tk.kind NOT IN ('CALL','MEETING'))::int others
+     FROM tasks tk WHERE ${w.sql} AND tk.entity IN ('crm_lead','crm_opp') GROUP BY 1 ORDER BY 2 DESC`, w.params);
+  return { columns: [{ key: "who", label: "المسؤول" }, { key: "total", label: "الأنشطة", type: "int", sum: true }, { key: "done", label: "منجزة", type: "int", sum: true }, { key: "open", label: "مفتوحة", type: "int", sum: true }, { key: "late", label: "متأخرة", type: "int", sum: true }, { key: "calls", label: "اتصالات", type: "int", sum: true }, { key: "meetings", label: "اجتماعات", type: "int", sum: true }, { key: "others", label: "أخرى", type: "int", sum: true }], rows };
+};
+const INC_ST: Record<string, string> = { DRAFT: "مسودة", APPROVED: "معتمدة", POSTED: "مستحقة", PAYROLL: "مع الراتب", PAID: "صُرفت", CANCELLED: "ملغاة" };
+IMPL["hr.incentives"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const runs = await t.rows(`SELECT number, scheme_name, period_from, period_to, status, lines FROM incentive_runs WHERE company_id=$1 AND status<>'CANCELLED' AND period_to BETWEEN $2 AND $3 ORDER BY period_from DESC, number`, [C, from, to]);
+  const rows: any[] = [];
+  for (const r of runs) for (const l of r.lines || []) { if (q.q && ![l.name, l.code, r.schemeName, r.number].some((x: any) => String(x || "").includes(String(q.q)))) continue;
+    rows.push({ number: r.number, scheme: r.schemeName, from: String(r.periodFrom instanceof Date ? r.periodFrom.toISOString() : r.periodFrom).slice(0, 10), to: String(r.periodTo instanceof Date ? r.periodTo.toISOString() : r.periodTo).slice(0, 10), code: l.code, name: l.name, department: l.department || "—", atFull: l.basis?.amount ?? 0, scorePct: l.scorePct, payPct: l.payPct, amount: l.amount, adjust: l.adjust || 0, final: l.final, note: l.note || "", state: INC_ST[r.status] || r.status }); }
+  return { columns: [{ key: "number", label: "التسوية" }, { key: "scheme", label: "البرنامج" }, { key: "from", label: "من", type: "date" }, { key: "to", label: "إلى", type: "date" }, { key: "code", label: "الرمز" }, { key: "name", label: "الموظف" }, { key: "department", label: "القسم" }, { key: "atFull", label: "قيمة الحافز عند 100%", type: "money", sum: true }, { key: "scorePct", label: "الدرجة %", type: "pct" }, { key: "payPct", label: "نسبة الصرف %", type: "pct" }, { key: "amount", label: "المحتسب", type: "money", sum: true }, { key: "adjust", label: "تعديل", type: "money", sum: true }, { key: "final", label: "المستحق", type: "money", sum: true }, { key: "note", label: "سبب التعديل" }, { key: "state", label: "الحالة" }], rows };
+};
+IMPL["hr.targets"] = async (t, C, q) => {
+  const b = await incentiveBoard(t, C, {}); const rows: any[] = [];
+  for (const s of b.schemes) for (const m of s.members) for (const k of m.kpis) { if (q.q && ![m.name, s.scheme.name, k.label].some((x: any) => String(x || "").includes(String(q.q)))) continue;
+    rows.push({ scheme: s.scheme.name, period: s.period.label, name: m.name, department: m.department || "—", kpi: k.label, target: k.target, actual: k.actual, achievedPct: k.achievedPct, scorePct: m.scorePct, expected: m.amount }); }
+  return { columns: [{ key: "scheme", label: "البرنامج" }, { key: "period", label: "الفترة" }, { key: "name", label: "الموظف" }, { key: "department", label: "القسم" }, { key: "kpi", label: "المؤشر" }, { key: "target", label: "الهدف", type: "qty" }, { key: "actual", label: "المتحقق", type: "qty" }, { key: "achievedPct", label: "التحقيق %", type: "pct" }, { key: "scorePct", label: "درجة العضو %", type: "pct" }, { key: "expected", label: "الحافز المتوقع", type: "money" }], rows };
+};
+IMPL["inventory.costs"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const r = await itemCosts(t, C, { from: from === "1900-01-01" ? undefined : from, to });
+  const FL: Record<string, string> = { BELOW_COST: "السعر تحت التكلفة", LOW_MARGIN: "هامش دون المستهدف", COST_UP: "ارتفعت تكلفته", SOLD_BELOW: "بيع بأقل من تكلفته", NO_COST: "بلا تكلفة معروفة", NO_PRICE: "بلا سعر بيع" };
+  const rows = r.rows.filter((x) => !q.q || [x.sku, x.name, x.category].some((y) => String(y || "").includes(String(q.q))));
+  return { columns: [{ key: "sku", label: "الرمز" }, { key: "name", label: "الصنف" }, { key: "category", label: "التصنيف" }, { key: "stockQty", label: "الرصيد", type: "qty" }, { key: "cost", label: "التكلفة", type: "money" }, { key: "lastCost", label: "آخر شراء", type: "money" }, { key: "risePct", label: "تغيّر الشراء %", type: "pct" }, { key: "price", label: "سعر البيع قبل الضريبة", type: "money" }, { key: "marginPct", label: "الهامش %", type: "pct" }, { key: "soldQty", label: "المباع", type: "qty", sum: true }, { key: "soldNet", label: "صافي المبيعات", type: "money", sum: true }, { key: "soldCost", label: "تكلفتها", type: "money", sum: true }, { key: "soldProfit", label: "مجمل الربح", type: "money", sum: true }, { key: "soldMarginPct", label: "هامش المباع %", type: "pct" }, { key: "belowLoss", label: "فرق البيع تحت التكلفة", type: "money", sum: true }, { key: "suggestNet", label: "السعر للهامش المستهدف", type: "money" }, { key: "notes", label: "ملاحظات" }],
+    rows: rows.map((x) => ({ ...x, notes: x.flags.map((f) => FL[f] || f).join("، "), _link: `/costs?open=${x.id}` })) };
 };

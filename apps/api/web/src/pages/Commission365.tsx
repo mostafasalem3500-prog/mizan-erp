@@ -7,7 +7,7 @@ import { Link } from "react-router-dom";
 import { api, q, useFetch, useAction, useCompanyContext, Loading, Empty, Modal, Field, Input, Select, NumInput, money, qty, confirmDlg } from "../lib";
 import { CUR } from "../shared/country";
 
-const MONEY = ["SALES", "PROFIT", "COLLECTED"];
+const MONEY = ["SALES", "PROFIT", "COLLECTED", "TEAM_SALES", "TEAM_PROFIT"]; // 3.69.0: what the rest of his team sold is money too
 const SCOPED = ["UNITS", "SALES", "PROFIT"];
 const isMoney = (m: string) => MONEY.includes(m);
 const shown = (m: string, v: number) => (isMoney(m) ? money(v) : qty(v));

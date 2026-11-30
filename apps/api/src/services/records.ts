@@ -24,6 +24,8 @@ export const RECORDS: Record<string, { table: string; domains: string[]; ar: str
   mfg_order: { table: "mfg_orders", domains: ["mfg"], ar: "أمر تصنيع", panel: true },
   payroll: { table: "payroll_runs", domains: ["hr"], ar: "مسير رواتب", panel: true },
   lease: { table: "leases", domains: ["accounting"], ar: "عقد إيجار", panel: true },
+  crm_lead: { table: "crm_leads", domains: ["sales"], ar: "عميل محتمل", panel: true },
+  crm_opp: { table: "crm_opportunities", domains: ["sales"], ar: "فرصة بيع", panel: true },
   task: { table: "tasks", domains: ["dashboard"], ar: "مهمة" },
   ai: { table: "ai_conversations", domains: ["dashboard"], ar: "محادثة" },
   archive: { table: "", domains: ["accounting"], ar: "مستندات المنشأة" },

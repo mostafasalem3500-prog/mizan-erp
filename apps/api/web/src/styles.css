@@ -1226,3 +1226,35 @@ table.matrix td.mx-c { text-align: center; padding: 6px 2px; }
 .prio-URGENT { border-inline-start: 4px solid var(--danger); }
 .prio-HIGH { border-inline-start: 4px solid var(--warn, #d97706); }
 @media (max-width: 520px) { .fact.wide { grid-column: auto; } }
+
+/* 3.69.0 — the pipeline as a board, an opportunity's stages, and the bars of targets against what was achieved */
+.crm-board { display: flex; gap: 10px; overflow-x: auto; align-items: flex-start; padding-bottom: 8px; scroll-snap-type: x proximity; }
+.crm-col { flex: 0 0 272px; max-width: 86vw; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; max-height: calc(100vh - 210px); scroll-snap-align: start; }
+.crm-col.over { outline: 2px dashed var(--primary); outline-offset: -2px; }
+.crm-col-h { padding: 10px 12px; border-bottom: 1px solid var(--border); position: sticky; top: 0; }
+.crm-col-b { padding: 8px; display: grid; gap: 8px; overflow-y: auto; }
+.crm-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; display: grid; gap: 5px; border-inline-start: 4px solid var(--primary); }
+.crm-card[draggable="true"] { cursor: grab; } .crm-card.dragging { opacity: .45; }
+.crm-card.late { border-inline-start-color: var(--danger); }
+.crm-card-t { font-weight: 600; color: var(--text); text-decoration: none; overflow-wrap: anywhere; } .crm-card-t:hover { color: var(--primary); text-decoration: underline; }
+.crm-card-a .input { padding: 4px 8px; font-size: 12.5px; height: auto; min-height: 30px; }
+.crm-dropzones { display: flex; gap: 10px; position: sticky; top: 0; z-index: 3; }
+.crm-dz { flex: 1; text-align: center; padding: 12px; border-radius: 12px; border: 2px dashed; font-weight: 700; background: var(--surface); }
+.crm-dz.won { color: #166534; border-color: #86efac; } .crm-dz.lost { color: #991b1b; border-color: #fca5a5; }
+.crm-dz.over { background: var(--surface-2); transform: scale(1.01); }
+.crm-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.crm-step { font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); cursor: pointer; }
+.crm-step:disabled { cursor: default; }
+.crm-step.done { background: var(--primary-soft); color: var(--primary-2); border-color: transparent; }
+.crm-step.on { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 700; opacity: 1; }
+.crm-step.won { color: #166534; border-color: #86efac; margin-inline-start: auto; } .crm-step.lost { color: #991b1b; border-color: #fca5a5; }
+.crm-funnel-row { display: grid; gap: 3px; margin-bottom: 9px; }
+.crm-bar, .inc-bar { height: 9px; border-radius: 6px; background: var(--surface-2); overflow: hidden; position: relative; }
+.crm-bar > i, .inc-bar > i { display: block; height: 100%; border-radius: 6px; background: var(--primary); }
+.inc-bar > i.good { background: #16a34a; } .inc-bar > i.warn { background: #d97706; } .inc-bar > i.bad { background: #dc2626; }
+.inc-bar > u { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); opacity: .55; }
+.crm-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.inc-grid input.input { min-width: 92px; }
+html[data-theme="dark"] .crm-dz.won, html[data-theme="dark"] .crm-step.won { color: #86efac; } html[data-theme="dark"] .crm-dz.lost, html[data-theme="dark"] .crm-step.lost { color: #fca5a5; }
+@media (max-width: 700px) { .crm-col { flex-basis: 82vw; max-height: none; } .crm-step.won { margin-inline-start: 0; } }
+@media print { .crm-board { flex-wrap: wrap; overflow: visible; } .crm-col { max-height: none; break-inside: avoid; } }

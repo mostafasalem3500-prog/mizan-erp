@@ -6,6 +6,7 @@ import { autoSubmit } from "../eta/eta";
 import { Router } from "express";
 import { db, tx } from "../db/pool";
 import { assetGuardOnReverse } from "../services/assets";
+import { incentiveGuardOnReverse } from "../services/incentives";
 import { h, bad, conflict, req as need, num, paging, today, isDate, r2, sum } from "../lib/core";
 import { authenticate, perm, cid, actor, p, can } from "../lib/auth";
 import { audit } from "./master";
@@ -223,7 +224,7 @@ ops.post("/expenses/:id/cancel", perm("expenses.write"), h(async (req) => tx((t)
 ops.get("/journals", perm("accounting.read"), h(async (req) => rep.journalBook(db, cid(req), req.query)));
 ops.get("/journals/:id", perm("accounting.read"), h(async (req) => { const e = await db.one(`SELECT * FROM journal_entries WHERE id=$1 AND company_id=$2`, [p(req).id, cid(req)]); e.lines = await db.rows(`SELECT l.*, a.code, a.name_ar, p.name AS partner_name FROM journal_lines l JOIN accounts a ON a.id=l.account_id LEFT JOIN partners p ON p.id=l.partner_id WHERE l.entry_id=$1 ORDER BY l.sort`, [e.id]); return e; }));
 ops.post("/journals", perm("accounting.write"), h(async (req) => { const e = await tx((t) => misc.manualJournal(t, cid(req), actor(req), req.body)); await audit(req, "CREATE", "journal", e?.id || null, { number: e?.number }); return e; }));
-ops.post("/journals/:id/reverse", perm("accounting.write"), h(async (req) => { const e = await tx(async (t) => { await assetGuardOnReverse(t, cid(req), p(req).id); await setoffGuardOnReverse(t, cid(req), p(req).id); await commissionGuardOnReverse(t, cid(req), p(req).id); await mfgGuardOnReverse(t, cid(req), p(req).id); await rentalGuardOnReverse(t, cid(req), p(req).id); await subGuardOnReverse(t, cid(req), p(req).id); await unpostOnReverse(t, cid(req), p(req).id); await leaseUnpostOnReverse(t, cid(req), p(req).id); return reverse(t, cid(req), p(req).id, req.body?.date || today(), req.body?.memo, actor(req)); }); await audit(req, "REVERSE", "journal", p(req).id, { by: e?.number }); return e; }));
+ops.post("/journals/:id/reverse", perm("accounting.write"), h(async (req) => { const e = await tx(async (t) => { await assetGuardOnReverse(t, cid(req), p(req).id); await incentiveGuardOnReverse(t, cid(req), p(req).id); await setoffGuardOnReverse(t, cid(req), p(req).id); await commissionGuardOnReverse(t, cid(req), p(req).id); await mfgGuardOnReverse(t, cid(req), p(req).id); await rentalGuardOnReverse(t, cid(req), p(req).id); await subGuardOnReverse(t, cid(req), p(req).id); await unpostOnReverse(t, cid(req), p(req).id); await leaseUnpostOnReverse(t, cid(req), p(req).id); return reverse(t, cid(req), p(req).id, req.body?.date || today(), req.body?.memo, actor(req)); }); await audit(req, "REVERSE", "journal", p(req).id, { by: e?.number }); return e; }));
 ops.post("/journals/opening", perm("accounting.write"), h(async (req) => tx((t) => misc.openingBalances(t, cid(req), actor(req), req.body.date, req.body.lines || []))));
 
 // ─── inventory ─────────────────────────────────────────────────────────────

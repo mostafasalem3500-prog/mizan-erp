@@ -8,6 +8,8 @@
 import { EXPENSE_KINDS, GUIDES, TOPICS, ABOUT, PROBLEMS, LESSON_KEYS, FAQ, ExpenseKind } from "./aiKnowledge";
 import { LESSONS } from "../shared/lessons";
 
+import { fixTypos, numberWords, nearestExamples, capabilities } from "./aiUnderstand";
+import { crmAnswer, incentiveAnswer, myTargetsAnswer, commissionAnswer, assetAnswer, maintAnswer, fleetAnswer, costsAnswer, explainAnswer } from "./aiAnswers369";
 export type LocalCtx = { accounts: any[]; cash: any[]; today: string; vatRate: number; currency: string; subscription?: { active: boolean; readOnly: boolean; daysLeft: number | null; reason?: string; plan?: string; maxUsers?: number; desktop?: boolean; device?: string | null } };
 type Out = { content: any[]; stop_reason: string; usage: { input_tokens: number; output_tokens: number }; escalate?: string; suggest?: string[] };
 
@@ -29,7 +31,13 @@ const canon = (n: string) => n
   .replace(/(^| )(وش|ايش|اش|شنو|شو|ايه هو|ايه هي)(?= )/g, "$1ما").replace(/(^| )(ازاي|شلون|كيف اقدر|كيف ممكن|ازاى)(?= )/g, "$1كيف").replace(/(^| )(كام|قد ايه|قديش|اديش)(?= |$)/g, "$1كم")
   .replace(/(^| )(دلوقتي|الحين|هالحين|حاليا|هسه)(?= |$|؟)/g, "$1الان").replace(/(^| )(ابغى|ابغي|ابي|ودي|عايز|عاوز|محتاج|اريد|ارغب|ممكن|لو سمحت|من فضلك|فضلا|رجاء)( ان)?( تعطيني| تعرض لي| تقول لي| توريني| اعرف| اشوف)?(?= )/g, "$1")
   .replace(/(^| )(ليه|علشان ايه|عشان ايش)(?= )/g, "$1لماذا").replace(/(^| )(فلوس|مصاري)(?= |$|؟)/g, "$1نقد").replace(/(^| )(النهارده|انهارده)(?= |$|؟)/g, "$1اليوم").replace(/(^| )(امبارح|مبارح)(?= |$|؟)/g, "$1امس")
-  .replace(/(^| )اللي فات(?= |$|؟)/g, "$1الماضي").replace(/(^| )(الجاي|الجايه)(?= |$|؟)/g, "$1القادم").replace(/\s+/g, " ").trim();
+  .replace(/(^| )اللي (فات|راح)(?= |$|؟)/g, "$1الماضي").replace(/(^| )اللي (فاتت|راحت)(?= |$|؟)/g, "$1الماضيه").replace(/(^| )(اللي جاي|اللي جايه|الجاي|الجايه)(?= |$|؟)/g, "$1القادم")
+  // 3.69.0 — more of how people actually ask
+  .replace(/(^| )(ليش|لي ش|علشان ايه|ليه كده)(?= |$|؟)/g, "$1لماذا").replace(/(^| )(مين|منو)(?= )/g, "$1من").replace(/(^| )فين(?= )/g, "$1اين").replace(/(^| )(شكثر|شقد|كم يطلع|كم طلع)(?= )/g, "$1كم")
+  .replace(/(^| )(ال)?(زباين|زبائن)(?= |$|؟)/g, "$1$2عملاء").replace(/(^| )(ال)?زبون(?= |$|؟)/g, "$1$2عميل").replace(/(^| )(ال)?(مكسب|مكسبنا|مكسبي)(?= |$|؟)/g, "$1الربح")
+  .replace(/(^| )(ال)?(تارجت|التارقت|تارقت|تارجيت)(?= |$|؟)/g, "$1الهدف").replace(/(^| )(تارجتي|تارقتي)(?= |$|؟)/g, "$1هدفي").replace(/(^| )(ال)?(بونص|بونس)(?= |$|؟)/g, "$1الحوافز")
+  .replace(/(^| )(ال)?(عربيات|عربيه)(?= |$|؟)/g, "$1السيارات").replace(/(^| )(ال)?(بنزين|ديزل|سولار)(?= |$|؟)/g, "$1الوقود").replace(/(^| )(ال)?(ليدز|leads)(?= |$|؟)/g, "$1العملاء المحتملين").replace(/(^| )(ال)?(بايبلاين|pipeline)(?= |$|؟)/g, "$1مسار الفرص")
+  .replace(/\s+/g, " ").trim();
 const addDay = (d: string, k: number) => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); };
 const money = (v: number) => v.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const MONTHS: Record<string, number> = { يناير: 1, فبراير: 2, مارس: 3, ابريل: 4, مايو: 5, يونيو: 6, يوليو: 7, اغسطس: 8, سبتمبر: 9, اكتوبر: 10, نوفمبر: 11, ديسمبر: 12 };
@@ -127,8 +135,10 @@ function parseVatIncl(n: string): boolean | "NONE" | null {
 function analyse(msgs: any[], ctx: LocalCtx) {
   const { texts, qr, lastAssistant, unread, yesNo } = openTurn(msgs);
   const raw = texts.join(" ، ");
-  const n = canon(norm(raw));
-  const last = canon(norm(texts[texts.length - 1] || ""));
+  // 3.69.0 — amounts said in words become figures, and a word one slip away from a word the rules know is read as it
+  const und = fixTypos(numberWords(canon(norm(raw))));
+  const n = und.text;
+  const last = fixTypos(numberWords(canon(norm(texts[texts.length - 1] || "")))).text;
   let kind = EXPENSE_KINDS.find((k) => hit(k.keys, raw, n)) || null;
   const GENERAL = EXPENSE_KINDS.find((k) => k.id === "general")!;
   const guide = GUIDES.find((g) => hit(g.keys, raw, n)) || null;
@@ -149,7 +159,7 @@ function analyse(msgs: any[], ctx: LocalCtx) {
   }
   const invNo = (digits(raw).match(/(?:رقم (?:ال)?فاتور[ةه]|فاتور[ةه] رقم|رقم الايصال|رقم الإيصال)\s*[:：]?\s*([A-Za-z0-9\-\/]{2,30})/) || [])[1] || null;
   if (!kind && smallBuy && amount && amount < 1000) kind = GENERAL;
-  return { raw, n, last, texts, qr, unread, kind, incl, amount, date, supplier, vatNo, invNo, pay: parsePay(n, ctx), lastAssistant, guide: smallBuy && amount && amount < 1000 ? null : guide };
+  return { raw, n, last, texts, qr, unread, kind, incl, amount, date, supplier, vatNo, invNo, pay: parsePay(n, ctx), lastAssistant, guide: smallBuy && amount && amount < 1000 ? null : guide, fixed: und.fixed };
 }
 type An = ReturnType<typeof analyse>;
 
@@ -280,7 +290,20 @@ function previousOf(p: Per): Per {
   const days = Math.round((Date.parse(p.to) - Date.parse(p.from)) / 86400000) + 1;
   return { from: shift(p.from, -days), to: shift(p.from, -1), label: "الفترة السابقة" };
 }
+/** The period to set a month-to-date against: the same days of the month before, not the whole of it. */
+function likeForLike(p: Per, today: string): Per {
+  // one day asked for as a day is set against the day before it
+  if (p.from === p.to && p.label !== "هذا الشهر") return { from: shift(p.from, -1), to: shift(p.from, -1), label: "اليوم الذي قبله" };
+  const toDate = p.to === today && p.from.endsWith("-01") && p.from.slice(0, 7) === p.to.slice(0, 7) && +p.to.slice(8) < new Date(Date.UTC(+p.to.slice(0, 4), +p.to.slice(5, 7), 0)).getUTCDate();
+  if (!toDate) return previousOf(p);
+  const yy = +p.from.slice(0, 4), mm = +p.from.slice(5, 7), py = mm === 1 ? yy - 1 : yy, pm = mm === 1 ? 12 : mm - 1, lastDay = new Date(Date.UTC(py, pm, 0)).getUTCDate();
+  return { from: iso(py, pm, 1), to: iso(py, pm, Math.min(+p.to.slice(8), lastDay)), label: "نفس الأيام من الشهر الماضي" };
+}
+const CHANGE_METRIC = (n: string) => (/مصروف|مصاريف/.test(n) ? "expenses" : /مبيعات|ايراد|دخل|بيع/.test(n) && !/ربح|ارباح|هامش/.test(n) ? "sales" : "profit");
+const WHY_RE = /(لماذا|ما سبب|ماسبب|ما اسباب|سبب|اسباب|فسر|اشرح|وضح) .{0,24}(انخفض|انخفضت|انخفاض|نزل|نزلت|نزول|تراجع|تراجعت|قل|قلت|نقص|نقصت|هبط|هبطت|هبوط|ارتفع|ارتفعت|ارتفاع|زاد|زادت|زياده|تغير|تغيرت|ضعف|ضعفت) .{0,14}(ال)?(ربح|ارباح|مبيعات|مصروفات|مصاريف|ايرادات|دخل|هامش)|(لماذا|ما سبب|ماسبب|سبب|اسباب|فسر|اشرح) .{0,10}(ال)?(ربح|ارباح|مبيعات|مصروفات|مصاريف|ايرادات|هامش)\S* .{0,16}(انخفض|انخفضت|نزل|نزلت|تراجع|تراجعت|قل|قلت|اقل|نقص|نقصت|هبط|ارتفع|ارتفعت|زاد|زادت|اعلي|اكثر|تغير|تغيرت|ضعيف|ضعيفه|منخفض|منخفضه|مرتفع|مرتفعه)|(لماذا|ما سبب) (خسرنا|نخسر|ربحنا اقل|مبيعاتنا اقل|مصروفاتنا اكثر)/;
 function dataMetric(n: string): string | null {
+  // «كم المبيعات والمصروفات والربح؟» asks for several figures at once: the summary holds them all
+  if (/(مبيعات|مصروفات|مصاريف|مشتريات|ربح|ارباح)\S* (?:.{0,14} )?و(ال)?(مبيعات|مصروفات|مصاريف|مشتريات|ربح|ارباح|صافي)/.test(n) && /(كم|ما |اجمالي|مجموع|ملخص|اعطني|اعرض|هات)/.test(n) && !/(قارن|مقارنه|حسب|لماذا|سبب|اكثر|اعلي|افضل|اكبر)/.test(n)) return "summary";
   if (/(اكثر|اعلي|افضل|اكبر).*(مبيع|صنف|اصناف|منتج|رواج|طلب)|الاكثر مبيعا|الاصناف الرابح/.test(n)) return "top_products";
   if (/(اكبر|افضل|اهم|اكثر).*(عملاء|عميل|زبائن)/.test(n)) return "top_customers";
   if (/(اكبر|اهم|اكثر).*(موردين|مورد)/.test(n)) return "top_suppliers";
@@ -694,9 +717,17 @@ const NEXT: Record<string, string[]> = {
   brief: ["من لم يسدد؟", "كم السيولة المتوفرة؟", "ملخص هذا الشهر"], project: ["أين تذهب المصروفات؟", "كم صافي الربح؟", "ملخص اليوم"],
   report: ["افحص الدفاتر", "قارن هذا الشهر بالشهر الماضي"], vat: ["افحص الدفاتر", "كم المبيعات هذا الربع؟"], hr: ["كم المصروفات هذا الشهر؟"], check: ["حلّل الوضع المالي", "ملخص هذا الشهر"], product: ["ماذا أطلب من المخزون؟", "ما الأكثر مبيعاً؟"],
 };
+/** After a figure that moved a lot against the period before, the first suggestion is to ask why. */
+function whyChips(res: any): string[] | null {
+  const m = res?.metric, c = res?.change || {};
+  const key = m === "sales" ? "sales" : m === "expenses" ? "expenses" : m === "profit" || m === "summary" ? "netProfit" : null;
+  if (!key || typeof c[key] !== "number" || Math.abs(c[key]) < 5) return null;
+  const q = m === "sales" ? "لماذا تغيّرت المبيعات؟" : m === "expenses" ? "لماذا تغيّرت المصروفات؟" : "لماذا تغيّر الربح؟";
+  return [q, ...(NEXT[m] || NEXT.summary)];
+}
 /** The last figures question in the conversation, so «والشهر الماضي؟» and «والمصروفات؟» continue it. */
 function lastQuery(msgs: any[]): { name: string; input: any } | null {
-  for (let i = msgs.length - 2; i >= 0; i--) { const m = msgs[i]; if (m.role !== "assistant") continue; const u = m.content.find((b: any) => b.type === "tool_use" && ["business_query", "financial_analysis", "compare_periods", "vat_position", "product_info", "management_report"].includes(b.name)); if (u) return { name: u.name, input: u.input || {} }; }
+  for (let i = msgs.length - 2; i >= 0; i--) { const m = msgs[i]; if (m.role !== "assistant") continue; const u = m.content.find((b: any) => b.type === "tool_use" && ["business_query", "financial_analysis", "compare_periods", "vat_position", "product_info", "management_report", "explain_change"].includes(b.name)); if (u) return { name: u.name, input: u.input || {} }; }
   return null;
 }
 const wordsOf = (x: string) => bare(canon(norm(x))).split(/[^ء-يa-z0-9]+/).filter((w) => w.length > 2 && !/^(كيف|ماذا|هذا|هذه|التي|الذي|على|الى|عند|هل|انا|اريد|يمكن|عمل|اعمل|طريقه|شرح|في|من|عن|مع|او|ثم|كل|ما)$/.test(w));
@@ -709,7 +740,18 @@ function nearest(raw: string, eg: boolean) {
   return [...ls, ...ts].filter((x) => x.sc >= 2).sort((a, b) => b.sc - a.sc).slice(0, 4);
 }
 
+/** The agent, and — when it read a misspelt word as another — a line saying so above the answer, so a wrong reading is seen at once. */
 export async function localAgent(body: { messages: any[] }, ctx: LocalCtx): Promise<Out> {
+  const out = await agentCore(body, ctx);
+  if (out.stop_reason !== "end_turn" || !out.content.length) return out;
+  const fixed = analyse(body.messages, ctx).fixed;
+  if (!fixed.length) return out;
+  const note = `(قرأت ${fixed.slice(0, 3).map(([a, b]) => `«${a}» على أنها «${b}»`).join("، و")})`;
+  const first = out.content.findIndex((b: any) => b.type === "text");
+  if (first < 0) return out;
+  return { ...out, content: out.content.map((b: any, i: number) => (i === first ? { ...b, text: `${note}\n\n${b.text}` } : b)) };
+}
+async function agentCore(body: { messages: any[] }, ctx: LocalCtx): Promise<Out> {
   const msgs = body.messages;
   const lastMsg = msgs[msgs.length - 1];
   const a = analyse(msgs, ctx);
@@ -742,10 +784,19 @@ export async function localAgent(body: { messages: any[] }, ctx: LocalCtx): Prom
     if (prev.name === "menu_engineering") return say(menuAnswer(res, ctx.currency), ["الأصناف الناقصة", "ملخص اليوم"]);
     if (prev.name === "setoff_candidates") return say(setoffAnswer(res, ctx.currency), ["توقع السيولة للأسابيع القادمة", "افحص الدفاتر"]);
     if (prev.name === "stock_gaps") return say(gapsAnswer(res), ["كيف أعمل جرد", "إعادة الطلب"]);
-    if (prev.name === "business_query") return say(dataAnswer(res, ctx.currency), NEXT[res.metric] || NEXT.summary);
+    if (prev.name === "crm_status") return say(crmAnswer(res, ctx.currency), ["من لم يسدد؟", "كم عمولات المندوبين هذا الشهر؟", "ما نسبة تحقيق الأهداف؟"]);
+    if (prev.name === "incentive_status") return say(incentiveAnswer(res, ctx.currency), ["كم عمولات المندوبين هذا الشهر؟", "ما حالة فرص البيع؟", "ما حالة الموارد البشرية؟"]);
+    if (prev.name === "my_targets") return say(myTargetsAnswer(res, ctx.currency), ["كم عمولتي هذا الشهر؟", "ما حالة فرص البيع؟"]);
+    if (prev.name === "commission_status") return say(commissionAnswer(res, ctx.currency), res.mine ? ["كم هدفي؟", "ما حالة فرص البيع؟"] : ["ما نسبة تحقيق الأهداف؟", "المبيعات حسب العميل", "ما حالة فرص البيع؟"]);
+    if (prev.name === "asset_status") return say(assetAnswer(res, ctx.currency), ["ما حالة الصيانة؟", "ما حالة الأسطول؟", "افحص الدفاتر"]);
+    if (prev.name === "maintenance_status") return say(maintAnswer(res, ctx.currency), ["ما حالة الأسطول؟", "ما حالة الأصول الثابتة؟", "أين تذهب المصروفات؟"]);
+    if (prev.name === "fleet_status") return say(fleetAnswer(res, ctx.currency), ["ما حالة الصيانة؟", "ما حالة الأصول الثابتة؟", "أين تذهب المصروفات؟"]);
+    if (prev.name === "item_costs") return say(costsAnswer(res, ctx.currency), ["ما الأكثر مبيعاً؟", "ماذا أطلب من المخزون؟", "لماذا تغيّر الربح؟"]);
+    if (prev.name === "explain_change") return say(explainAnswer(res, ctx.currency), res.metric === "expenses" ? ["أين تذهب المصروفات؟", "لماذا تغيّر الربح؟", "حلّل الوضع المالي"] : res.metric === "sales" ? ["لماذا تغيّر الربح؟", "المبيعات حسب العميل", "ما حالة فرص البيع؟"] : ["لماذا تغيّرت المبيعات؟", "لماذا تغيّرت المصروفات؟", "ما الأصناف التي تُباع بأقل من تكلفتها؟"]);
+    if (prev.name === "business_query") return say(dataAnswer(res, ctx.currency), whyChips(res) || NEXT[res.metric] || NEXT.summary);
     if (prev.name === "partner_balance") return say(partnerAnswer(res, ctx.currency), res.candidates ? res.candidates.slice(0, 4).map((x: string) => `رصيد ${prev.input.role === "SUPPLIER" ? "المورد" : "العميل"} ${x}`) : undefined);
     if (prev.name === "financial_analysis") return say(analysisAnswer(res, ctx.currency, prev.input.label), NEXT.analysis);
-    if (prev.name === "compare_periods") return say(compareAnswer(res, ctx.currency), NEXT.compare);
+    if (prev.name === "compare_periods") return say(compareAnswer(res, ctx.currency), ["لماذا تغيّر الربح؟", ...NEXT.compare]);
     if (prev.name === "product_info") return say(productAnswer(res, ctx.currency, prev.input.label), res.candidates ? res.candidates.slice(0, 4).map((x: string) => `مبيعات ومخزون صنف ${x}`) : NEXT.product);
     if (prev.name === "vat_position") return say(vatAnswer(res, ctx.currency, prev.input.label, ctx.vatRate === 14), NEXT.vat);
     if (prev.name === "hr_summary") return say(hrAnswer(res, ctx.currency), NEXT.hr);
@@ -780,7 +831,8 @@ export async function localAgent(body: { messages: any[] }, ctx: LocalCtx): Prom
   // several steps, allocations, reversals, analysis: beyond fixed rules — the advanced model's job when it is enabled
   if (/(^| )(اعكس|عكس|الغ|الغاء) (ال)?(قيد|سند|فاتوره|مصروف)/.test(n) && !isQuestion(n)) return { ...say("عكس القيد أو إلغاء المستند يتم من شاشته حتى يُعكس أثره كاملاً (الحسابات والمخزون والضريبة):\n- **قيد يدوي:** المحاسبة العامة ← القيود اليومية ← افتح القيد ← **عكس القيد**.\n- **فاتورة مرحّلة:** أصدر لها **إشعاراً دائناً** (مرتجع) من الفاتورة نفسها.\n- **مصروف أو سند:** افتحه من سجله واضغط **إلغاء** فيُعكس قيده تلقائياً.\nلا أعكس المستندات من المحادثة حتى لا يُلغى شيء بالخطأ.\n[القيود اليومية](/journals)", ["كيف أصدر إشعاراً دائناً؟"]), escalate: "reverse" };
   if (/(^| )(وزع|توزيع|بنسبه|نسبه وتناسب|عده فواتير|مجموعه فواتير|كل الفواتير)( |$)| ثم /.test(n) && (a.amount || wantsRecord(n))) return giveUp("complex");
-  if (/^(مرحبا|السلام|اهلا|هلا|صباح|مساء|هاي|hi|hello)|ماذا تستطيع|ماذا تفعل|ما الذي تستطيع|ساعدني$|^مساعده$|من انت/.test(n) && !a.amount) return say(ABOUT);
+  if (/ماذا تستطيع|ماذا تفعل|ما الذي تستطيع|ما قدراتك|قدراتك|بماذا تساعد|بم تساعد|ماذا اسالك|عن ماذا اسال|ما الاسئله|امثله (علي|على|ل)?(الاسئله|اسئله)|ماذا تعرف|ايش تعرف|ايش تقدر|ما تقدر تسوي/.test(n) && !a.amount) return say(`${ABOUT}\n\n**أسئلة أجيب عنها من أرقامك مباشرة:**\n${capabilities()}`, ["ملخص اليوم", "لماذا تغيّر الربح؟", "ما حالة فرص البيع؟", "ما نسبة تحقيق الأهداف؟"]);
+  if (/^(مرحبا|السلام|اهلا|هلا|صباح|مساء|هاي|hi|hello)|ساعدني$|^مساعده$|من انت/.test(n) && !a.amount) return say(ABOUT, ["ملخص اليوم", "ماذا تستطيع؟"]);
 
   // the subscription or licence of this establishment
   if (/(اشتراكي|اشتراكنا|اشتراك (ال)?(برنامج|نظام|ميزان)|(متي|متى) ينتهي (ال)?اشتراك|(تجديد|حاله|مده|نوع) (ال)?اشتراك(?!ات)|ترخيصي|ترخيص (ال)?(برنامج|نظام|ميزان)|(مفتاح|نقل|تفعيل|حاله) (ال)?ترخيص|باقتي|خطتي|باقه (ال)?(برنامج|نظام)|(ال)?(نسخه|فتره) (ال)?تجريبيه|التجربه المجانيه|مفتاح التفعيل|السيريال|الرقم التسلسلي|معرف (ال)?جهاز)/.test(n) && !a.amount && !(a.kind && wantsRecord(n))) return say(subscriptionAnswer(ctx));
@@ -789,6 +841,39 @@ export async function localAgent(body: { messages: any[] }, ctx: LocalCtx): Prom
     if (nv && nv[1].length > 2 && !a.amount) { const hits = screensFor(nv[1], ctx.vatRate === 14); if (hits.length) return say(hits.length === 1 ? `[افتح ${hits[0].label}](${hits[0].to})` : `أقرب الشاشات لما طلبت:\n${hits.map((x) => `- [${x.label}](${x.to})`).join("\n")}`); } }
   // the cost of making a product (its quantity is a number, not an amount of money)
   { const mc = n.match(/(?:تكلفه|تكاليف|كلفه) (?:تصنيع|انتاج|صناعه) (?:(\d+(?:\.\d+)?) )?(.+?)(?:\s*(?:؟|\?|$))/); if (mc && mc[2].trim().length > 1) return call("manufacturing_cost", { product: mc[2].trim(), qty: mc[1] ? Number(mc[1]) : undefined }); }
+  // 3.69.0 — «لماذا انخفض الربح؟»: the change against the period before, taken apart. Also «لماذا؟» right after a figure.
+  if (!wantsRecord(n) && (!a.amount || /^20\d\d$/.test(String(a.amount)))) {
+    const pers = periodsIn(n, ctx.today), A0 = parsePeriod(n, ctx.today);
+    if (WHY_RE.test(n)) { const A = pers[0] || A0, B = pers[1] || likeForLike(A, ctx.today); return call("explain_change", { metric: CHANGE_METRIC(n), a: { from: A.from, to: A.to, label: A.label }, b: { from: B.from, to: B.to, label: B.label } }); }
+    const pq = lastQuery(msgs);
+    if (pq && /^(و)?(لماذا|ما السبب|ما سبب ذلك|ما هو السبب|وما السبب|السبب|اشرح السبب|فسر|فسر ذلك|وضح السبب|ما الذي حصل|ما الذي تغير)\s*[؟?]*$/.test(n)) {
+      if (pq.name === "compare_periods" && pq.input.a && pq.input.b) return call("explain_change", { metric: ["sales", "expenses"].includes(pq.input.metric) ? pq.input.metric : "profit", a: pq.input.a, b: pq.input.b });
+      if (pq.name === "explain_change") return call("explain_change", { ...pq.input, metric: pq.input.metric === "profit" ? "sales" : "profit" });
+      if (pq.name === "business_query" || pq.name === "financial_analysis" || pq.name === "management_report") { const A: Per = pq.input.from && pq.input.to ? { from: pq.input.from, to: pq.input.to, label: pq.input.label || "الفترة" } : A0, B = likeForLike(A, ctx.today);
+        return call("explain_change", { metric: ["sales", "expenses"].includes(pq.input.metric) ? pq.input.metric : "profit", a: { from: A.from, to: A.to, label: A.label }, b: { from: B.from, to: B.to, label: B.label } }); }
+    }
+    // «والمبيعات؟» after an explanation continues it for the other figure
+    if (pq?.name === "explain_change" && n.length <= 30 && /^(و|طيب|وماذا عن|ماذا عن)/.test(n) && /مبيعات|مصروفات|مصاريف|ربح|ارباح/.test(n)) return call("explain_change", { ...pq.input, metric: CHANGE_METRIC(n) });
+  }
+  // 3.69.0 — the newer modules: customers' relationship, targets and incentives, commissions, assets, maintenance, fleet, costs
+  if (!a.amount && !wantsRecord(n)) {
+    const eg0 = ctx.vatRate === 14;
+    const explains = () => !!(FAQ.find((f) => !(f.sa && eg0) && !(f.eg && !eg0) && hit(f.keys, a.raw, n)) || findTopic(a.raw, n) || lessonFor(a.raw, n, eg0));
+    const howTo = /^(كيف|طريقه|ما معني|عرف|اشرح|هل يمكن|هل استطيع|هل اقدر) /.test(n) || (/^(ما هو|ماهو|ما هي|ماهي|ما الفرق) /.test(n) && !/(مفتوحه|متاخره|متاخر|راكده|مكسوبه|خاسره|متوقفه|معطله|مستحقه|منتهيه|الان|عندنا|لدينا|هذا الشهر|هذه السنه|اليوم|التي|اللي)( |$|؟)/.test(n) && explains());
+    if (!howTo) {
+      const per = parsePeriod(n, ctx.today), P = per.explicit ? { from: per.from, to: per.to } : {};
+      // what is mine
+      if (/(^| )(هدفي|اهدافي|حافزي|حوافزي|مستهدفي)( |$|؟)|كم (حققت|انجزت) (من )?(ال)?(هدف|هدفي|اهدافي|مستهدف)|كم (باقي|بقي|ناقص) ?(لي|علي|ني)? .{0,10}(هدف|الهدف|هدفي)|(كم|اين|وين) .{0,10}(وصلت|بلغت) .{0,12}(هدف|الهدف|هدفي)|نسبه تحقيقي|(^| )ترتيبي( |$|؟)/.test(n)) return call("my_targets", {});
+      if (/(^| )(عمولتي|عمولاتي)( |$|؟)|كم (ال)?عموله (لي|حقتي|بتاعتي)/.test(n)) return call("commission_status", { ...P, mine: true });
+      if (/(حاله|وضع|ملخص|تقرير|متابعه|اخبار) (ال)?(اهداف|هدف|حوافز|مستهدفات)|نسبه (ال)?تحقيق|تحقيق (ال)?(اهداف|هدف|مستهدف|مستهدفات)|(من) .{0,14}(حقق|بلغ|وصل|تجاوز) (ال)?(هدف|مستهدف)|(من) .{0,12}(متاخر|تاخر|لم يحقق|ما حقق) .{0,10}(هدف|الهدف|مستهدف)|برامج (ال)?حوافز|(كم|اجمالي|مجموع|قيمه) (ال)?حوافز|(ال)?حوافز (المتوقعه|المستحقه|هذا الشهر|هذا الربع)/.test(n)) return call("incentive_status", {});
+      if (/(كم|اجمالي|مجموع|حاله|ملخص|تقرير|كشف|قيمه) (ال)?(عمولات|عموله)|(عمولات|عموله) (ال)?(مندوبين|مناديب|مندوب|مبيعات|فريق|بائعين)|(افضل|اعلي|اكثر|اقوي) (ال)?(مندوب|مناديب|مندوبين|بائع)|اداء (ال)?(مندوبين|مناديب|مندوب|فريق المبيعات)/.test(n)) return call("commission_status", P);
+      if (/(حاله|وضع|ملخص|اخبار|تقرير|متابعه) (ال)?(فرص|علاقات العملاء|عملاء محتملين|صفقات|مسار الفرص|مسار المبيعات|crm)|(كم|عدد|قيمه|اجمالي) (ال)?(فرص|فرصه|صفقات|عملاء محتملين)|(ال)?(فرص|صفقات) (ال)?(مفتوحه|متاخره|راكده|مكسوبه|خاسره|بيع|بيعيه|متوقعه)|(ال)?عملاء (ال)?محتملين|نسبه (ال)?(فوز|تحويل)|(لماذا) (نخسر|خسرنا) (ال)?(فرص|صفقات|عملاء)|اسباب (ال)?خساره (ال)?(فرص|صفقات)?|(توقع|توقعات|متوقع) (ال)?(اغلاق|فرص|صفقات)|مسار (ال)?(فرص|مبيعات)|(كم|ما) .{0,10}(كسبنا|خسرنا) .{0,10}(فرص|صفقات)/.test(n)) return call("crm_status", {});
+      if (/(حاله|وضع|ملخص|تقرير|قيمه|اجمالي|كم) (ال)?(اصول الثابته|اصول ثابته|اصولنا الثابته)|(حاله|وضع|ملخص|تقرير) (ال)?(اصول|اهلاك)|(كم|اجمالي|مجموع|قيمه|مبلغ) (ال)?(اهلاك|مجمع الاهلاك)|(ال)?اهلاك (هذا |ه)?(الشهر|الشهري|السنه)|(ال)?اهلاك (ال)?(متاخر|مرحل|غير المرحل)|صافي القيمه الدفتريه|القيمه الدفتريه (لل|ل)?اصول|(ال)?اصول (ال)?(مهلكه|المهلكه بالكامل)|هل (ال)?اهلاك (مرحل|متاخر)/.test(n)) return call("asset_status", {});
+      if (/(حاله|وضع|ملخص|تقرير|اخبار|متابعه) (ال)?(صيانه|اعطال|معدات)|(اوامر|امر) (ال)?(عمل|صيانه)|(بلاغات|بلاغ) (ال)?(اعطال|عطل|صيانه)|(كم|عدد) (ال)?(اعطال|عطل)|(ال)?صيانه (ال)?(وقائيه|دوريه)|(ال)?(معدات|اجهزه|الات|مكائن|مكاين) (ال)?(متوقفه|معطله|عطلانه|واقفه)|(^| )(mttr|mtbf)( |$|؟)|جاهزيه (ال)?(معدات|الات)|(تكلفه|تكاليف) (ال)?صيانه|متوسط زمن (ال)?اصلاح/.test(n)) return call("maintenance_status", P);
+      if (/(حاله|وضع|ملخص|تقرير|اخبار|تكلفه|تكاليف|مصاريف|مصروفات) (ال)?(اسطول|سيارات|مركبات)|(استهلاك|تكلفه|مصروف|مصاريف|مصروفات) (ال)?وقود|(كم|عدد) (ال)?(سيارات|مركبات|مخالفات)|(ال)?(استمارات|استماره|رخص السير|تامين السيارات|تامين المركبات|فحص دوري|رخص القياده|وثائق السيارات|وثائق المركبات) .{0,16}(تنتهي|منتهي|المنتهيه|قريب|تجديد)|تكلفه (ال)?(كيلو|كيلومتر|كم)( |$|؟)|مخالفات (ال)?(مرور|مروريه|سيارات|مركبات)|(ال)?(سيارات|مركبات) (ال)?(متوقفه|في الصيانه)/.test(n)) return call("fleet_status", P);
+      if (/(اصناف|منتجات|بضاعه|سلع) .{0,28}(اقل من (ال)?تكلف|تحت (ال)?تكلف|دون (ال)?تكلف|بخساره|خاسره|هامش(ها)? (ضعيف|منخفض|قليل)|ارتفعت تكلف|زادت تكلف|غلي سعر|غليت)|(تباع|نبيع|بعنا|بنبيع|يباع) .{0,14}(باقل من|تحت|دون) .{0,8}(تكلف)|(هوامش|هامش) (ال)?(اصناف|منتجات|ربح الاصناف)|(تكاليف|تكلفه) (ال)?(اصناف|منتجات|بضاعه)|(ال)?(اسعار|سعر) (ال)?(مقترحه|مقترح)|(تسعير|اسعر|نسعر) (ال)?(اصناف|منتجات)|(ارتفاع|زياده|غلاء) (ال)?(تكلفه|تكاليف|اسعار الشراء|اسعار الموردين)|تحليل (ال)?(تكاليف|هوامش)|(حاله|وضع|ملخص|تقرير) (ال)?(تكاليف|هوامش)/.test(n)) return call("item_costs", {});
+    }
+  }
   // live figures of the clearing accounts, e-store profit and stock gaps; then the direct answers
   if (!a.amount && !wantsRecord(n)) {
     if (/(كم|ايش|وش|ما|اللي|التي|لم|ما ) ?.{0,25}(ما وصل|لم يصل|لم تصل|ما نزل|ما سمع|معلق|معلقه|باقي) .{0,20}(الشبكه|شبكه|مدي|مدى|البنك|المنصه|المنصات|سله|زد)|(مبيعات|عمليات) (ال)?(شبكه|مدي|مدى) .{0,25}(ما وصل|لم تصل|معلق|البنك)|(مستحق|مستحقات|فلوس|فلوسي) .{0,12}(عند|لدي|لدى) (سله|زد|المنصه|المنصات)|كم لم يصل/.test(n))
@@ -872,6 +957,7 @@ ${pr.text}
         if (prevQ.name === "financial_analysis" || prevQ.name === "vat_position" || prevQ.name === "management_report") return call(prevQ.name, { from: per.from, to: per.to, label: per.label });
         if (prevQ.name === "product_info") return call("product_info", { query: prevQ.input.query, from: per.from, to: per.to, label: per.label });
         if (prevQ.name === "compare_periods") return call("compare_periods", { metric: prevQ.input.metric, a: per, b: previousOf(per) });
+        if (prevQ.name === "explain_change") { const B = likeForLike(per, ctx.today); return call("explain_change", { metric: prevQ.input.metric, a: { from: per.from, to: per.to, label: per.label }, b: { from: B.from, to: B.to, label: B.label } }); }
       }
       if (/(^| )(حلل|تحليل)( |$)/.test(n) && loose) return call("business_query", { metric: loose, from: per.from, to: per.to, label: per.label });
       if (prevQ && short && loose && prevQ.name !== "compare_periods") { const P = per.explicit ? per : prevQ.input.from && prevQ.input.to ? { from: prevQ.input.from, to: prevQ.input.to, label: prevQ.input.label } : per; return call("business_query", { metric: loose, from: P.from, to: P.to, label: P.label }); }
@@ -908,7 +994,9 @@ ${pr.text}
     if (guide) return say(guide.text);
     if (a.kind) { const acc = pickAccount(ctx, a.kind); return say(`**${a.kind.ar}** تُسجَّل مصروفاً على حساب «${acc?.account.nameAr}».\nالقيد: من ح/ ${acc?.account.nameAr}${a.kind.tax === "O" ? "" : " + ح/ ضريبة المدخلات"} إلى ح/ الصندوق أو البنك (أو ح/ الموردين إن كانت آجلة).${a.kind.note ? `\n${a.kind.note}` : ""}\n\nلتسجيلها اكتب المبلغ وطريقة السداد، مثل: «${a.kind.ar} 500 ريال شامل الضريبة نقداً».`); }
     const near = nearest(a.texts[a.texts.length - 1] || a.raw, ctx.vatRate === 14);
-    if (near.length) return { ...say(`لم أجد إجابة مطابقة تماماً. أقرب ما عندي:\n${near.map((x) => (x.link ? `- [${x.title}](${x.link})` : `- ${x.title}`)).join("\n")}\nاختر أحدها، أو أعد صياغة السؤال بكلمات أخرى.`, near.map((x) => (x.kind === "lesson" ? `شرح: ${x.title}` : x.title))), escalate: "unknown-question" };
+    const ask = nearestExamples(a.last || n, near.length ? 2 : 4);
+    if (near.length) return { ...say(`لم أجد إجابة مطابقة تماماً. أقرب ما عندي:\n${near.map((x) => (x.link ? `- [${x.title}](${x.link})` : `- ${x.title}`)).join("\n")}${ask.length ? `\nأو لعلك تسأل عن أرقامك: ${ask.map((q) => `«${q}»`).join(" · ")}` : ""}\nاختر أحدها، أو أعد صياغة السؤال بكلمات أخرى.`, [...near.map((x) => (x.kind === "lesson" ? `شرح: ${x.title}` : x.title)).slice(0, ask.length ? 2 : 4), ...ask]), escalate: "unknown-question" };
+    if (ask.length) return { ...say(`لم أفهم السؤال تماماً. لعلك تقصد أحد هذه — اضغط ما يناسبك:\n${ask.map((q) => `- ${q}`).join("\n")}\nأو اكتب «ماذا تستطيع؟» لأعرض كل ما أجيب عنه.`, ask), escalate: "unknown-question" };
     return giveUp("unknown-question");
   }
 

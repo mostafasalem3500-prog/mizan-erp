@@ -10,6 +10,7 @@ import { PaymentEditor } from "./Money";
 import { PartnerStatement } from "./Statements";
 import { RecordPanel } from "./RecordPanel";
 
+import { PartnerCrmCard } from "./Crm";
 export function PartnerProfilePage({ role }: { role: "CUSTOMER" | "SUPPLIER" }) {
   const { id } = useParams();
   const nav = useNavigate(); const base = useBase();
@@ -70,6 +71,8 @@ export function PartnerProfilePage({ role }: { role: "CUSTOMER" | "SUPPLIER" }) 
           {act(p.isActive ? `⛔ وقف ${isC ? "العميل" : "المورد"}` : "✅ إعادة التفعيل", () => confirmDlg(p.isActive ? `وقف ${p.name}؟ لن يمكن إصدار فواتير أو عروض أسعار جديدة له (تبقى المرتجعات والتحصيل متاحة).` : `إعادة تفعيل ${p.name}؟`) && run(async () => { await api(`/partners/${p.id}/settings`, { method: "PUT", body: { isActive: !p.isActive } }); reload(); }, "تم"), "partners.write")}
         </div>
       </div></div>
+
+      {isC && can("sales.read") && <PartnerCrmCard partner={p} />}
 
       <div className="mini-kpis">
         <div><span>الرصيد الحالي</span><b className={data.balance < 0 ? "neg-val" : ""}><Money v={data.balance} /></b><span>{isC ? (data.balance >= 0 ? "مدين (له علينا مطالبة)" : "دائن (دفعات مقدمة)") : data.balance >= 0 ? "دائن (مستحق له)" : "مدين"}</span></div>

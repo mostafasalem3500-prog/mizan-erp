@@ -7,6 +7,7 @@ import { audit } from "./master";
 import { allowed } from "./round28";
 import * as rec from "../services/records";
 import { calendarEvents } from "../services/calendar";
+import { crmVisible, scopeOf as crmScopeOf } from "./round369";
 
 export const r366 = Router();
 r366.use(authenticate);
@@ -15,9 +16,9 @@ const may = (req: Request) => (perm: string) => !!req.auth.superAdmin || can(req
 /** Writing a note or an activity needs no more than being allowed to open the record — but not on a read-only subscription. */
 const open = (req: Request, entity: string, write = false) => { allowed(req, entity, false); if (write && subscriptionState(req.company).readOnly) throw new AppError(402, "النظام في وضع القراءة فقط", "SUBSCRIPTION"); };
 
-r366.get("/records/:entity/:id", h(async (req) => { open(req, p(req).entity); return rec.recordView(db, cid(req), p(req).entity, p(req).id); }));
-r366.post("/records/:entity/:id/notes", h(async (req) => { open(req, p(req).entity, true); return tx((t) => rec.addNote(t, cid(req), me(req), p(req).entity, p(req).id, req.body || {})); }));
-r366.post("/records/:entity/:id/activities", h(async (req) => { open(req, p(req).entity, true); return tx((t) => rec.addActivity(t, cid(req), me(req), p(req).entity, p(req).id, req.body || {})); }));
+r366.get("/records/:entity/:id", h(async (req) => { open(req, p(req).entity); await crmVisible(req, p(req).entity, p(req).id); return rec.recordView(db, cid(req), p(req).entity, p(req).id); }));
+r366.post("/records/:entity/:id/notes", h(async (req) => { open(req, p(req).entity, true); await crmVisible(req, p(req).entity, p(req).id); return tx((t) => rec.addNote(t, cid(req), me(req), p(req).entity, p(req).id, req.body || {})); }));
+r366.post("/records/:entity/:id/activities", h(async (req) => { open(req, p(req).entity, true); await crmVisible(req, p(req).entity, p(req).id); return tx((t) => rec.addActivity(t, cid(req), me(req), p(req).entity, p(req).id, req.body || {})); }));
 const noteEntity = async (req: Request) => (await db.one(`SELECT entity FROM record_notes WHERE id=$1 AND company_id=$2`, [/^[0-9a-f-]{36}$/i.test(p(req).id) ? p(req).id : null, cid(req)], "الملاحظة غير موجودة")).entity as string;
 r366.put("/record-notes/:id", h(async (req) => { open(req, await noteEntity(req), true); return rec.pinNote(db, cid(req), p(req).id, !!req.body?.pinned); }));
 r366.delete("/record-notes/:id", h(async (req) => { open(req, await noteEntity(req), true); return rec.deleteNote(db, cid(req), p(req).id, req.auth.userId, may(req)("settings.write")); }));
@@ -32,4 +33,4 @@ r366.get("/archive/tags", perm("reports.read"), h(async (req) => rec.archiveTags
 r366.post("/archive/bulk", perm("accounting.write"), h(async (req) => { const r = await tx((t) => rec.bulkArchive(t, cid(req), req.body || {})); await audit(req, "UPDATE", "archive", cid(req), { action: req.body?.action, n: (req.body?.ids || []).length }); return r; }));
 
 // the business calendar
-r366.get("/calendar", perm("dashboard.read"), h(async (req) => calendarEvents(db, cid(req), req.query, may(req), req.auth.lockedBranchId || null)));
+r366.get("/calendar", perm("dashboard.read"), h(async (req) => calendarEvents(db, cid(req), req.query, may(req), req.auth.lockedBranchId || null, await crmScopeOf(req))));

@@ -24,6 +24,7 @@ import { r364 } from "./routes/round364";
 import { r366 } from "./routes/round366";
 import { r367, pub367 } from "./routes/round367";
 import { r368 } from "./routes/round368";
+import { r369, pub369 } from "./routes/round369";
 import { r347 } from "./routes/round347";
 import { r348 } from "./routes/round348";
 import { mfg } from "./routes/manufacturing";
@@ -39,7 +40,8 @@ import path from "path";
 import fs from "fs";
 import { migrate } from "./db/migrate";
 import { pool } from "./db/pool";
-import { AppError } from "./lib/core";
+import { Client } from "pg";
+import { AppError, today } from "./lib/core";
 import * as monitor from "./services/monitor";
 import { auth, admin } from "./routes/auth";
 import { master } from "./routes/master";
@@ -152,6 +154,7 @@ app.use("/api/public", pub);
 app.use("/api/public", portal);
 app.use("/api/public", empPortal);
 app.use("/api/public", pub367);
+app.use("/api/public", pub369);
 app.use("/api/public", assocPublic);
 // public description of the REST API: the OpenAPI file and a readable page (before the API-key check)
 const originOf = (req: express.Request) => `${req.protocol}://${req.get("host")}`;
@@ -200,6 +203,7 @@ app.use("/api", r364);
 app.use("/api", r366);
 app.use("/api", r367);
 app.use("/api", r368);
+app.use("/api", r369);
 app.use("/api", r347);
 app.use("/api", r348);
 app.use("/api", mfg);
@@ -265,6 +269,14 @@ migrate()
   .then(() => {
     app.listen(port, process.env.HOST || "0.0.0.0", () => console.log(`Mizan ERP v2 listening on :${port}`));
     seedDemoAccount().catch((e) => console.error("[demo-account]", e));
+    // the database's day and the program's day must be the same day (see the pool's timezone option)
+    (async () => {
+      const r = (await pool.query(`SELECT CURRENT_DATE::text d, current_setting('TimeZone') tz`)).rows[0];
+      // what the server would have used had the pool not pinned the zone — worth knowing when reading old figures
+      const plain = new Client({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSL === "true" ? { rejectUnauthorized: false } : undefined });
+      const dflt = await plain.connect().then(() => plain.query(`SELECT current_setting('TimeZone') tz`)).then((x) => x.rows[0].tz).catch(() => "?").finally(() => plain.end().catch(() => {}));
+      console.log(`[clock] database day ${r.d} (${r.tz}; server default ${dflt}) · program day ${today()}${r.d === today() ? "" : " ✘ MISMATCH"}`);
+    })().catch((e) => console.error("[clock]", e));
     // every boot re-proves the accounting engine on a throw-away company (rolled back, nothing stored)
     // on the desktop the check waits until the user has started working, so the first screen opens at full speed
     const selfCheck = () => runAccountingSelfCheck().then((r) => {

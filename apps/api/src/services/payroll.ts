@@ -145,7 +145,7 @@ export async function recalcRun(t: Db, companyId: string, id: string) {
   return r;
 }
 /** Expense accounts the payroll journal needs that older charts do not have yet: created next to «الرواتب والأجور». */
-async function ensureExpense(t: Db, companyId: string, key: string, nameAr: string, nameEn: string) {
+export async function ensureExpense(t: Db, companyId: string, key: string, nameAr: string, nameEn: string) {
   const a = await t.maybe(`SELECT id FROM accounts WHERE company_id=$1 AND system_key=$2`, [companyId, key]);
   if (a) return a.id;
   const base = await t.one(`SELECT * FROM accounts WHERE company_id=$1 AND system_key='SALARIES'`, [companyId], "حساب الرواتب والأجور غير موجود في الدليل");

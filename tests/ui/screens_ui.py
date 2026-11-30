@@ -58,8 +58,9 @@ if __name__ == '__main__':
             return rows[0]['id'] if rows else None
         except Exception: return None
     details = []
-    for path, key, url in [('/mfg/orders', None, '/mfg/orders/{}'), ('/rentals/contracts', None, '/rentals/contracts/{}'), ('/subs', None, '/subs/{}'), ('/sales-reps', None, '/sales-reps/{}'), ('/payroll/employees', None, '/hr/employees/{}'),
-                           ('/assets', None, '/fixed-assets/{}'), ('/maintenance/assets', None, '/maintenance/assets/{}'), ('/fleet/vehicles', None, '/fleet/vehicles/{}')]:
+    for path, key, url in [('/mfg/orders', None, '/mfg/orders/{}'), ('/rentals/contracts', None, '/rentals/contracts/{}'), ('/subs', None, '/subs/{}'), ('/sales-reps', None, '/sales-reps/{}'), ('/employees', None, '/hr/employees/{}'),
+                           ('/assets', None, '/fixed-assets/{}'), ('/maintenance/assets', None, '/maintenance/assets/{}'), ('/fleet/vehicles', None, '/fleet/vehicles/{}'),
+                           ('/crm/opportunities', None, '/crm/opportunities/{}'), ('/incentives', 'schemes', '/incentives/s/{}')]:
         i = first(path, key)
         if i: details.append(url.format(i))
     with sync_playwright() as pw:

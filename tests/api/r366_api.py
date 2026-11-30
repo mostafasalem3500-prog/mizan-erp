@@ -107,7 +107,7 @@ tk=by('task'); ok(len(tk)==3 and [e for e in tk if e['late']][0]['title']=='اج
 ty={x['key']:x for x in cal['types']}; ok(ty['receivable']['n']==1 and near(ty['receivable']['amount'],2000*(1+R)) and ty['task']['n']==3 and ev==sorted(ev,key=lambda e:(e['date'],e['type'])),'each kind is counted and totalled, and the events come in date order')
 c('/payments',{'direction':'IN','date':d,'partnerId':cu['id'],'amount':round(2000*(1+R),2),'accountId':[x for x in c('/accounts')['rows'] if x.get('systemKey')=='BANK'][0]['id'],'allocations':[{'invoiceId':inv['id'],'amount':round(2000*(1+R),2)}]})
 ok(not [e for e in c(f'/calendar?from={D(-5)}&to={D(30)}')['events'] if e['type']=='receivable'],'once the invoice is paid it leaves the calendar')
-sc=s(f'/calendar?from={D(-5)}&to={D(30)}'); ok({x['key'] for x in sc['types']}<={'task','receivable','cheque','subscription','rental'} and not [e for e in sc['events'] if e['type'] in ('payable','hr','document')],'a salesman\'s calendar holds his own kinds only — no suppliers, no HR, no documents')
+sc=s(f'/calendar?from={D(-5)}&to={D(30)}'); ok({x['key'] for x in sc['types']}<={'task','receivable','cheque','subscription','rental','crm'} and not [e for e in sc['events'] if e['type'] in ('payable','hr','document')],'a salesman\'s calendar holds his own kinds only — no suppliers, no HR, no documents')
 far=c(f'/calendar?from={D(0)}&to={D(400)}'); ok(far['to']==D(100),'one read covers three months at most')
 t2=register('r366b'); o=lambda *x,**k: call(*x,tok=t2,**k)
 ok(o(f'/calendar?from={D(-5)}&to={D(30)}')['events']==[] and o('/archive/folders')['folders']==[] and o('/archive/tags')==[],'another establishment sees none of it')

@@ -14,6 +14,7 @@ import { recipesOf, leavesOf } from "./round343";
 import { stampInvoice } from "../zatca/stamp";
 import { checkPartner } from "../lib/partnerRules";
 import { rateFor, toFc, fcUnitToBase, BASE } from "./currency";
+import { oppForDocument, crmOnQuotation, crmOnInvoice } from "./crm";
 
 export const PREFIX: Record<string, Record<string, string>> = {
   SALE: { QUOTATION: "QT", ORDER: "SO", INVOICE: "INV", CREDIT_NOTE: "CN", DEBIT_NOTE: "DN" },
@@ -212,6 +213,8 @@ export async function saveDraft(t: Db, company: any, user: string, input: Invoic
     doc.salesRepId = rep?.id || null;
     if (rep) doc.salesperson = rep.name; else if (given !== undefined) doc.salesperson = null;
   }
+  // 3.69.0: a sales document made for an opportunity keeps it (a quotation moves the opportunity up; the posted invoice wins it)
+  if (input.direction === "SALE" && (input as any).crmOppId !== undefined && ["QUOTATION", "ORDER", "INVOICE"].includes(input.kind)) doc.crmOppId = (input as any).crmOppId ? await oppForDocument(t, companyId, (input as any).crmOppId, partner.id) : null;
   // branch: chosen on the document → the warehouse's branch → request/user/main branch
   doc.branchId = input.branchId ? await resolveBranch(t, companyId, input.branchId) : await warehouseBranch(t, companyId, doc.warehouseId);
   let inv: any;
@@ -236,6 +239,7 @@ export async function saveDraft(t: Db, company: any, user: string, input: Invoic
       netAmount: l.netAmount, vatAmount: l.vatAmount, total: l.total, unitCost: 0, sort: l.sort, promotionId: l.promotionId, promoDiscount: l.promoDiscount, modifiers: l.modifiers,
     })),
   );
+  if (inv.crmOppId && input.direction === "SALE" && input.kind === "QUOTATION") await crmOnQuotation(t, companyId, inv.crmOppId, inv, user);
   return inv;
 }
 
@@ -475,6 +479,7 @@ export async function postInvoice(t: Db, company: any, id: string, user: string,
   }
 
   if (isSale) await loyaltyOnPost(t, company, id);
+  if (isSale && inv.kind === "INVOICE" && inv.crmOppId) await crmOnInvoice(t, companyId, inv, user);
   if (isSale) await (IS_EG ? queueDocument(t, company, id) : stampInvoice(t, company, id));
   return getInvoice(t, companyId, id);
 }
@@ -506,7 +511,7 @@ export async function convert(t: Db, company: any, id: string, user: string, toK
     lines: src.lines.map((l: any) => ({ productId: l.productId, accountId: l.accountId, description: l.description, qty: l.qty, unitPrice: l.fcUnitPrice ?? l.unitPrice, discountPct: l.discountPct, taxCode: l.taxCode, uomId: l.uomId || null })),
     pricesIncludeVat: false,
   });
-  await t.exec(`UPDATE invoices SET notes = COALESCE(notes,'') || $2 WHERE id=$1`, [draft.id, ` (من ${src.number})`]);
+  await t.exec(`UPDATE invoices SET notes = COALESCE(notes,'') || $2, crm_opp_id = $3 WHERE id=$1`, [draft.id, ` (من ${src.number})`, src.crmOppId || null]);
   await t.exec(`UPDATE invoices SET status='CONVERTED', updated_at=now() WHERE id=$1`, [id]);
   return draft;
 }

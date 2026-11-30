@@ -2,7 +2,9 @@ import sys, os, time, datetime; sys.path.insert(0, os.path.dirname(os.path.abspa
 from lib import *
 EG='3200' in B
 t=register('r313'); c=lambda *a,**k: call(*a,tok=t,**k)
-m=time.strftime('%Y-%m'); y=time.strftime('%Y'); D=lambda n: f'{m}-{n:02d}'
+# the sheet needs the first eleven days of a month to be in the past: early in a month, use the month before
+_t=datetime.date.today(); _b=_t if _t.day>=12 else _t.replace(day=1)-datetime.timedelta(days=1)
+m=_b.strftime('%Y-%m'); y=_b.strftime('%Y'); D=lambda n: f'{m}-{n:02d}'
 fri=next(n for n in range(1,8) if datetime.date(int(y),int(m[5:]),n).weekday()==4)
 wd=[n for n in range(1,12) if datetime.date(int(y),int(m[5:]),n).weekday()!=4][:4]; d1,d2,d3,d4=wd
 nat='EGYPTIAN' if EG else 'SAUDI'
