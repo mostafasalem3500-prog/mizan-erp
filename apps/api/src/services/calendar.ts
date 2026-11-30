@@ -28,7 +28,7 @@ type Ev = { date: string; type: string; title: string; sub?: string | null; amou
 const D = (c: string) => `to_char(${c},'YYYY-MM-DD')`;
 const DOC_AR: Record<string, string> = { NATIONAL_ID: "الهوية", IQAMA: "الإقامة", PASSPORT: "جواز السفر", WORK_PERMIT: "رخصة العمل", HEALTH_INSURANCE: "التأمين الطبي", CONTRACT: "عقد العمل", DRIVING_LICENSE: "رخصة القيادة" };
 
-export async function calendarEvents(t: Db, C: string, q: any, may: (perm: string) => boolean, lockedBranchId: string | null) {
+export async function calendarEvents(t: Db, C: string, q: any, may: (perm: string) => boolean, lockedBranchId: string | null, crmScope: { repId: string | null } | null = null) {
   const td = today();
   let from = isDate(q?.from) ? String(q.from) : td.slice(0, 8) + "01";
   let to = isDate(q?.to) ? String(q.to) : addDays(from, 41);
@@ -86,7 +86,7 @@ export async function calendarEvents(t: Db, C: string, q: any, may: (perm: strin
     for (const x of lic) ev.push({ date: x.d, type: "fleet", title: `انتهاء رخصة قيادة ${x.driverName || "السائق"}`, sub: `${x.name} ${x.plate}`, to: `/fleet/vehicles/${x.id}`, late: x.d < td });
   }
   // 3.69.0: the day an open opportunity should close
-  if (on("crm")) for (const x of await crmCalendar(t, C, from, to)) ev.push({ date: x.d, type: "crm", title: `إقفال فرصة ${x.number}: ${x.title}`, sub: x.who || null, amount: x.amount, to: `/crm/opportunities/${x.id}`, late: x.d < td });
+  if (on("crm")) for (const x of await crmCalendar(t, C, from, to, crmScope)) ev.push({ date: x.d, type: "crm", title: `إقفال فرصة ${x.number}: ${x.title}`, sub: x.who || null, amount: x.amount, to: `/crm/opportunities/${x.id}`, late: x.d < td });
   ev.sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type));
   const totals: Record<string, { n: number; amount: number }> = {};
   for (const e of ev) { const s = (totals[e.type] ||= { n: 0, amount: 0 }); s.n++; s.amount = r2(s.amount + (e.amount || 0)); }

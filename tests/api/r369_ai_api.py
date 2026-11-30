@@ -132,5 +132,7 @@ al=lambda tok: [a for a in call('/alerts',tok=tok)['items'] if str(a.get('to',''
 ok(len(al(t))>=1 and al(ts)==[],'an opportunity past its date alerts whoever sees them all — not the representative limited to his own')
 ob=lambda tok: [s['key'] for s in call(f'/dashboard/operations?from={d}&to={d}',tok=tok)['sections']]
 ok('crm' in ob(t) and 'crm' not in ob(ts) and 'sales' in ob(ts),'and the operations board shows him sales, not everyone\'s pipeline')
-c('/crm/settings',{'ownOnly':False},m='PUT'); ok('crm' in ob(ts) and len(al(ts))>=1,'with the limit off he sees them again')
+cal=lambda tok: [e for e in call(f"/calendar?from={(T-datetime.timedelta(days=10)).isoformat()}&to={(T+datetime.timedelta(days=40)).isoformat()}",tok=tok)['events'] if e['type']=='crm']
+ok(len(cal(t))>=1 and cal(ts)==[],'nor does his calendar hold the closing dates of opportunities that are not his')
+c('/crm/settings',{'ownOnly':False},m='PUT'); ok('crm' in ob(ts) and len(al(ts))>=1 and len(cal(ts))>=1,'with the limit off he sees them again')
 print('FAILS', lib.fails); sys.exit(1 if lib.fails else 0)

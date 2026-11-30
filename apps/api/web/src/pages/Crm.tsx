@@ -51,7 +51,7 @@ export function CrmDashboard() {
       <div className="grid cols-2">
         <div className="card"><div className="card-h"><h3>مسار الفرص</h3><Link className="btn sm ghost" to="/crm/pipeline">افتح المسار</Link></div><div className="card-b" data-crm-funnel>
           {!data.pipeline.length ? <Empty text="لا مراحل" /> : data.pipeline.map((s: any) => <div key={s.id} className="crm-funnel-row"><div className="row between small"><span><b>{s.name}</b> <span className="muted">{s.probability}%</span></span><span className="num">{s.count} · {money(s.amount)}</span></div><div className="crm-bar"><i style={{ width: `${Math.round((s.amount / top) * 100)}%` }} /></div></div>)}
-          {data.forecast.length > 0 && <div className="mt"><div className="small muted">المتوقع إغلاقه (مرجّحاً):</div><div className="pill-row">{data.forecast.map((f: any) => <span key={f.month} className="badge gray">{f.month === "—" ? "بلا موعد" : f.month}: <b className="num">{money(f.weighted)}</b> من {f.count}</span>)}</div></div>}
+          {data.forecast.length > 0 && <div className="mt"><div className="small muted">المتوقع إغلاقه (مرجّحاً):</div><div className="pill-row">{data.forecast.map((f: any) => <span key={f.month} className="badge gray"><bdi>{f.month === "—" ? "بلا موعد" : f.month}</bdi> — <b className="num">{money(f.weighted)}</b> <bdi>({f.count})</bdi></span>)}</div></div>}
         </div></div>
         <div className="card"><div className="card-h"><h3>يحتاج متابعتك</h3></div><div className="card-b" data-crm-attention>
           {!A.overdue.length && !A.idle.length && !A.staleLeads.length && !A.activities.length && !A.noNext ? <Empty text="لا شيء متأخر" /> : <div className="grid" style={{ gap: 8 }}>

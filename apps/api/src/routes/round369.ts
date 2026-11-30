@@ -20,7 +20,7 @@ const who = (req: Request) => ({ name: actor(req), id: req.auth.userId });
 // ─────────────────────────── CRM ───────────────────────────
 const CR = perm("sales.read"), CW = perm("sales.write");
 /** Whoever does not read the reports sees only what is his, when the establishment says so. */
-async function scopeOf(req: Request): Promise<crm.Scope> {
+export async function scopeOf(req: Request): Promise<crm.Scope> {
   if (can(req.auth.role, "reports.read")) return null;
   const s = await crm.crmSettings(db, cid(req));
   if (!s.ownOnly) return null;

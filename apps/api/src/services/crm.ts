@@ -434,8 +434,9 @@ export async function crmAlerts(t: Db, C: string) {
   return out;
 }
 /** Dates for the business calendar: when open opportunities should close. */
-export async function crmCalendar(t: Db, C: string, from: string, to: string) {
-  const rows = await t.rows(`SELECT o.id, o.number, o.title, o.expected_close d, o.amount, COALESCE(pt.name, o.contact_name) who FROM crm_opportunities o LEFT JOIN partners pt ON pt.id=o.partner_id WHERE o.company_id=$1 AND o.status='OPEN' AND o.expected_close BETWEEN $2 AND $3 ORDER BY 4 LIMIT 300`, [C, from, to]);
+export async function crmCalendar(t: Db, C: string, from: string, to: string, scope: Scope = null) {
+  const args: any[] = [C, from, to], w = mine(scope, "o.sales_rep_id", args);
+  const rows = await t.rows(`SELECT o.id, o.number, o.title, o.expected_close d, o.amount, COALESCE(pt.name, o.contact_name) who FROM crm_opportunities o LEFT JOIN partners pt ON pt.id=o.partner_id WHERE o.company_id=$1 AND o.status='OPEN' AND o.expected_close BETWEEN $2 AND $3${w} ORDER BY 4 LIMIT 300`, args);
   return rows.map((x: any) => ({ id: x.id, d: iso(x.d)!, number: x.number, title: x.title, amount: r2(n(x.amount)), who: x.who }));
 }
 /** Short facts for the assistant. */

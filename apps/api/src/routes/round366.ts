@@ -7,7 +7,7 @@ import { audit } from "./master";
 import { allowed } from "./round28";
 import * as rec from "../services/records";
 import { calendarEvents } from "../services/calendar";
-import { crmVisible } from "./round369";
+import { crmVisible, scopeOf as crmScopeOf } from "./round369";
 
 export const r366 = Router();
 r366.use(authenticate);
@@ -33,4 +33,4 @@ r366.get("/archive/tags", perm("reports.read"), h(async (req) => rec.archiveTags
 r366.post("/archive/bulk", perm("accounting.write"), h(async (req) => { const r = await tx((t) => rec.bulkArchive(t, cid(req), req.body || {})); await audit(req, "UPDATE", "archive", cid(req), { action: req.body?.action, n: (req.body?.ids || []).length }); return r; }));
 
 // the business calendar
-r366.get("/calendar", perm("dashboard.read"), h(async (req) => calendarEvents(db, cid(req), req.query, may(req), req.auth.lockedBranchId || null)));
+r366.get("/calendar", perm("dashboard.read"), h(async (req) => calendarEvents(db, cid(req), req.query, may(req), req.auth.lockedBranchId || null, await crmScopeOf(req))));
