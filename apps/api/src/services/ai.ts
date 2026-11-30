@@ -29,7 +29,14 @@ import { executive } from "./insights";
 import { integrity } from "./reports";
 import { VAT_RATE, BASE_CURRENCY, CFG } from "../lib/country";
 import { callGemini, isGeminiKey, geminiModelOf, verifyGeminiKey } from "./aiGemini";
-import { financialAnalysis, comparePeriods, productInfo, vatPosition, hrSummary } from "./aiAnalyst";
+import { financialAnalysis, comparePeriods, productInfo, vatPosition, hrSummary, explainChange } from "./aiAnalyst";
+import { crmStatus, crmSettings } from "./crm";
+import { incentiveStatus, myTargets } from "./incentives";
+import { costStatus } from "./costing";
+import { commissionBoard, repOfUser, repStatement } from "./salesreps";
+import { verifyAssets, listAssets as fixedAssets } from "./assets";
+import { dashboard as maintDashboard } from "./maintenance";
+import { dashboard as fleetDashboard } from "./fleet";
 import { dailyReport, todoList } from "./daily";
 import { listCentres } from "./projects";
 import { clearingView, estoreProfit, SOURCES as CLEARING_SOURCES } from "./clearing";
@@ -244,6 +251,57 @@ async function runTool(t: Db, company: any, name: string, input: any, auth?: Aut
     const rows = await t.rows(`SELECT p.name, p.sku, COALESCE(SUM(b.qty),0) qty, p.reorder_level FROM products p LEFT JOIN stock_balances b ON b.product_id=p.id WHERE p.company_id=$1 AND p.type='STOCK' AND p.is_active GROUP BY p.id HAVING COALESCE(SUM(b.qty),0) <= GREATEST(COALESCE(p.reorder_level,0),0) ORDER BY 3, 1 LIMIT 60`, [C]);
     return { negative: rows.filter((r: any) => Number(r.qty) < 0), out: rows.filter((r: any) => Number(r.qty) === 0), low: rows.filter((r: any) => Number(r.qty) > 0) };
   }
+  // 3.69.0 — the relationship with customers, targets and incentives, commissions, assets, maintenance, fleet, item costs
+  if (name === "crm_status") {
+    if (!perms(auth, "sales.read")) return { error: "صلاحيتك لا تسمح بعرض علاقات العملاء" };
+    // whoever does not read the reports sees only what is his, when the establishment says so
+    const own = auth && !auth.superAdmin && !can(auth.role, "reports.read") && (await crmSettings(t, C)).ownOnly;
+    return { ...(await crmStatus(t, C, own ? { repId: (await repOfUser(t, C, auth!.userId))?.id || null } : null)), own: !!own };
+  }
+  if (name === "incentive_status") { if (!perms(auth, "hr.read")) return { error: "صلاحيتك لا تسمح بعرض الحوافز — اسأل «كم هدفي؟» لترى ما يخصك" }; return incentiveStatus(t, C); }
+  if (name === "my_targets") {
+    if (!auth) return { linked: false, schemes: [], history: [] };
+    const r: any = await myTargets(t, C, auth.userId);
+    return { linked: r.linked, employee: r.employee || null, schemes: r.schemes.map((s: any) => ({ name: s.scheme.name, period: s.period.label, to: s.period.to, elapsedPct: s.elapsedPct, scorePct: s.line.scorePct, payPct: s.line.payPct, amount: s.line.amount, atFull: s.line.basis.amount, rank: s.line.rank, members: s.members,
+      kpis: s.line.kpis.map((k: any) => ({ label: k.label, target: k.target, actual: k.actual, achievedPct: k.achievedPct, weight: k.weight })) })), history: r.history.slice(0, 6) };
+  }
+  if (name === "commission_status") {
+    const to = isDate(input.to) ? input.to : today(), from = isDate(input.from) ? input.from : to.slice(0, 8) + "01";
+    // a representative asks about his own commission («عمولتي»), or has no right to see the others'
+    const mine = auth && (input.mine || !perms(auth, "reports.read")) && perms(auth, "sales.read") ? await repOfUser(t, C, auth.userId) : null;
+    if (mine) {
+      const s: any = await repStatement(t, C, mine.id, { from, to });
+      return { from, to, mine: true, rows: [{ name: s.rep.name, team: s.rep.team, planName: s.commission.planName, basisName: s.commission.basisName, net: s.totals.net, collected: s.totals.collected, base: s.commission.base, commission: s.commission.amount, settled: s.commission.settled, targetPct: s.target.achievedPct }], totals: { net: s.totals.net, collected: s.totals.collected, commission: s.commission.amount } };
+    }
+    if (!perms(auth, "reports.read")) return { error: "مستخدمك غير مربوط بمندوب، وصلاحيتك لا تسمح بعرض عمولات المندوبين" };
+    const b: any = await commissionBoard(t, C, { from, to });
+    return { from, to, mine: false, rows: b.rows.filter((r: any) => r.isActive || r.net || r.commission).sort((x: any, y: any) => y.commission - x.commission).slice(0, 12).map((r: any) => ({ name: r.name, team: r.team, planName: r.planName, basisName: r.basisName, net: r.net, collected: r.collected, base: r.base, commission: r.commission, settled: r.settled, targetPct: r.targetPct })),
+      totals: b.totals, unassigned: b.unassigned, payable: b.payable, reps: b.rows.length };
+  }
+  if (name === "asset_status") {
+    if (!perms(auth, "assets.read")) return { error: "صلاحيتك لا تسمح بعرض الأصول الثابتة" };
+    const v: any = await verifyAssets(t, C); const list: any[] = (await fixedAssets(t, C)).filter((a: any) => a.status !== "DISPOSED");
+    const cats = new Map<string, { name: string; count: number; cost: number; nbv: number }>();
+    for (const a of list) { const k = a.category || "غير مصنّف", g = cats.get(k) || { name: k, count: 0, cost: 0, nbv: 0 }; g.count++; g.cost = r2(g.cost + a.cost); g.nbv = r2(g.nbv + a.nbv); cats.set(k, g); }
+    const behind = v.checks.find((c: any) => c.key === "behind");
+    return { assets: v.assets, disposed: v.disposed, cost: v.cost, accumulated: v.accumulated, nbv: v.nbv, monthly: r2(list.reduce((s, a) => s + Number(a.monthly || 0), 0)), fullyDepreciated: list.filter((a) => a.status === "FULLY_DEPRECIATED").length,
+      behind: { count: behind?.count || 0, sample: (behind?.sample || []).slice(0, 5) }, problems: v.checks.filter((c: any) => c.level === "bad").map((c: any) => ({ label: c.label, count: c.count })), ok: v.ok,
+      byCategory: [...cats.values()].sort((a, b) => b.nbv - a.nbv).slice(0, 8), warranty: list.filter((a) => a.warrantyEnd && a.warrantyEnd >= today() && a.warrantyEnd <= new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10)).map((a) => ({ name: a.name, until: a.warrantyEnd })).slice(0, 5) };
+  }
+  if (name === "maintenance_status") {
+    if (!perms(auth, "maint.read")) return { error: "صلاحيتك لا تسمح بعرض الصيانة" };
+    const d: any = await maintDashboard(t, C, { from: isDate(input.from) ? input.from : undefined, to: isDate(input.to) ? input.to : undefined });
+    return { from: d.from, to: d.to, kpis: d.kpis, open: d.openOrders.slice(0, 8).map((o: any) => ({ number: o.number, asset: o.assetName, title: o.title, type: o.typeAr, priority: o.priorityAr, urgent: o.priority === "URGENT" || o.priority === "HIGH", late: o.late, status: o.statusAr, dueDate: o.dueDate })),
+      upcoming: d.upcoming.slice(0, 6).map((p: any) => ({ title: p.title, asset: p.assetName, state: p.state, leftDays: p.leftDays ?? null, nextDate: p.nextDueDate })), byAsset: d.byAsset.slice(0, 5), byCause: d.byCause.slice(0, 4) };
+  }
+  if (name === "fleet_status") {
+    if (!perms(auth, "maint.read")) return { error: "صلاحيتك لا تسمح بعرض الأسطول" };
+    const d: any = await fleetDashboard(t, C, { from: isDate(input.from) ? input.from : undefined, to: isDate(input.to) ? input.to : undefined });
+    return { from: d.from, to: d.to, kpis: d.kpis, vehicles: d.vehicles.slice(0, 8).map((v: any) => ({ name: v.name, plate: v.plate, status: d.statuses[v.status] || v.status, total: v.total, fuel: v.fuel, maintenance: v.maintenance, distance: v.distance, costPerKm: v.costPerKm, per100: v.distance > 0 && v.liters > 0 ? r2((v.liters / v.distance) * 100) : null })),
+      papers: d.papers.slice(0, 8).map((p: any) => ({ vehicle: p.vehicle, plate: p.plate, doc: p.kindAr, state: p.state, daysLeft: p.daysLeft })) };
+  }
+  if (name === "item_costs") { if (!perms(auth, "reports.read")) return { error: "صلاحيتك لا تسمح بعرض التكاليف والهوامش" }; return costStatus(t, C); }
+  if (name === "explain_change") { if (!perms(auth, "reports.read")) return { error: "صلاحيتك لا تسمح بعرض التقارير" }; return explainChange(t, C, input); }
   if (name === "business_query") {
     if (!perms(auth, "reports.read")) return { error: "صلاحيتك لا تسمح بعرض التقارير" };
     const to = isDate(input.to) ? input.to : today(); const from = isDate(input.from) ? input.from : to.slice(0, 8) + "01";

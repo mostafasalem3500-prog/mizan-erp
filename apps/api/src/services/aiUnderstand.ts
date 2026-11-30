@@ -41,7 +41,8 @@ function oneSlip(a: string, b: string) {
   if (la === lb) return a.slice(i + 1) === b.slice(i + 1) || (i + 1 < la && a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
   return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
 }
-const NAME_MARK = /^(ال)?(عميل|مورد|صنف|منتج|مشروع|مندوب|موظف|ماده|سلعه|شركه|مؤسسه|حساب)$/;
+/** After these words comes a name — of a customer, an item, a project — which is never «corrected». */
+const NAME_MARK = /^(وال|بال|لل|ال|و|ب|ل)?(عميل|عميله|مورد|صنف|منتج|مشروع|مندوب|موظف|ماده|سلعه|شركه|مؤسسه|حساب|تصنيع|انتاج|صناعه|مركز|باسم|اسمه|اسمها|السيد|السيده|مصنع|محل|مطعم|متجر)$/;
 export function fixTypos(n: string): { text: string; fixed: [string, string][] } {
   const K = known(), fixed: [string, string][] = [];
   const toks = n.split(" "); let shield = 0;
@@ -53,11 +54,13 @@ export function fixTypos(n: string): { text: string; fixed: [string, string][] }
     // with or without «ال» / «و» in front
     const lead = /^(وال|بال|لل|ال|و|ب|ل)/.exec(core)?.[0] || "", bareCore = lead && core.length - lead.length >= 4 ? core.slice(lead.length) : core;
     if (lead && K.has(bareCore)) return tk;
-    const cands = VOCAB.filter((v) => oneSlip(core, v) || (lead && oneSlip(bareCore, v)));
-    const uniq = [...new Set(cands)];
-    if (uniq.length !== 1) return tk;
-    const hitWhole = oneSlip(core, uniq[0]);
-    const fixedWord = hitWhole ? uniq[0] : lead + uniq[0];
+    // the word as it stands, or what follows its «ال»/«و», one slip from a word of the vocabulary — and from one only
+    const cands = new Set<string>();
+    for (const v of VOCAB) { if (oneSlip(core, v)) cands.add(v); else if (lead && oneSlip(bareCore, v)) cands.add(lead + v); }
+    const stripLead = (w: string) => w.replace(/^(وال|بال|لل|ال)(?=[ء-ي]{3})/, "");
+    if (new Set([...cands].map(stripLead)).size !== 1) return tk;
+    const fixedWord = [...cands].find((c) => c.length === core.length || Math.abs(c.length - core.length) === 1) || [...cands][0];
+    if (K.has(fixedWord) === false && !VOCAB_SET.has(stripLead(fixedWord))) return tk;
     fixed.push([core, fixedWord]);
     return fixedWord + tail;
   });
@@ -93,6 +96,11 @@ export function numberWords(n: string): string {
       // «ونص» after a thousand or a million: half of it
       if (big && /^(ونص|ونصف)$/.test(raw)) { total += total >= 1e6 ? 5e5 : 500; used = j + 1; continue; }
       break;
+    }
+    // «ألف» on its own is an amount only where money is being spoken of («بمبلغ ألف»، «ألف ريال») — not in «ألف شكر»
+    if (big && total === 1000 && used === i + 1 && cur === 0) {
+      const before = (toks[i - 1] || ""), after = (toks[i + 1] || "").replace(/[؟?،,.!:؛]+$/g, "");
+      if (!/^(بمبلغ|مبلغ|بقيمه|قيمه|المبلغ|قدره|وقدره|ب|بـ)$/.test(before) && !/^(ريال|ريالا|جنيه|جنيها|ر\.س|ج\.م|درهم|دينار|دولار)$/.test(after)) big = false;
     }
     if (big) {
       // hundreds and units said after the last thousand belong to the amount («ألف وخمسمية»)

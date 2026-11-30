@@ -111,3 +111,41 @@ export async function hrSummary(t: Db, C: string) {
   const items = await t.one(`SELECT COUNT(*)::int n FROM payroll_items WHERE company_id=$1 AND status='OPEN'`, [C]);
   return { employees: e.n, wages: r2(e.wages), lastRun: run ? { period: run.period, status: run.status, gross: r2(run.totalGross), deductions: r2(run.totalDeductions), net: r2(run.totalNet), employerCost: r2(run.totalGosiEr) } : null, loans: { count: loans.n, rest: r2(loans.rest) }, openItems: items.n };
 }
+
+/**
+ * 3.69.0 — «لماذا انخفض الربح؟»: the change between two periods taken apart into what made it.
+ *   gross profit moved = (sales A − sales B) × margin B   …the part that came from selling more or less
+ *                      + sales A × (margin A − margin B)  …the part that came from the margin itself
+ *   sales moved        = (invoices A − invoices B) × average invoice B + invoices A × (average A − average B)
+ * Both identities are exact, so the parts add up to the change they explain. Then the items, customers and expense
+ * accounts that moved most, each side of the two periods read with the same query.
+ */
+export async function explainChange(t: Db, C: string, q: any) {
+  if (!isDate(q?.a?.from) || !isDate(q?.a?.to) || !isDate(q?.b?.from) || !isDate(q?.b?.to)) return { error: "حدّد فترتين للمقارنة" };
+  const A = q.a, B = q.b;
+  const [ea, eb]: any[] = [await executive(t, C, { from: A.from, to: A.to }), await executive(t, C, { from: B.from, to: B.to })];
+  const ka = ea.kpis, kb = eb.kpis;
+  const N = (v: any) => (v === null || v === undefined ? 0 : Number(v));
+  const mA = N(ka.sales) ? N(ka.grossProfit) / N(ka.sales) : 0, mB = N(kb.sales) ? N(kb.grossProfit) / N(kb.sales) : 0;
+  const volume = r2((N(ka.sales) - N(kb.sales)) * mB), margin = r2(N(ka.grossProfit) - N(kb.grossProfit) - volume);
+  const byCount = r2((N(ka.invoices) - N(kb.invoices)) * N(kb.avgTicket)), byTicket = r2(N(ka.sales) - N(kb.sales) - byCount);
+  const P = [C, A.from, A.to, B.from, B.to];
+  const S = `CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END`, inA = `i.date BETWEEN $2 AND $3`, inB = `i.date BETWEEN $4 AND $5`;
+  const DOC = `i.company_id=$1 AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND (${inA} OR ${inB})`;
+  const net = `${S}*l.net_amount*COALESCE(i.exchange_rate,1)`, cost = `${S}*l.qty*COALESCE(l.factor,1)*COALESCE(l.unit_cost,0)`;
+  const prod = await t.rows(`SELECT p.name, COALESCE(SUM(${net}) FILTER (WHERE ${inA}),0) a, COALESCE(SUM(${net}) FILTER (WHERE ${inB}),0) b, COALESCE(SUM(${net}-${cost}) FILTER (WHERE ${inA}),0) pa, COALESCE(SUM(${net}-${cost}) FILTER (WHERE ${inB}),0) pb
+      FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN products p ON p.id=l.product_id WHERE ${DOC} GROUP BY p.id`, P);
+  const cust = await t.rows(`SELECT MAX(i.partner_name) name, COALESCE(SUM(${S}*i.taxable*COALESCE(i.exchange_rate,1)) FILTER (WHERE ${inA}),0) a, COALESCE(SUM(${S}*i.taxable*COALESCE(i.exchange_rate,1)) FILTER (WHERE ${inB}),0) b
+      FROM invoices i JOIN partners pt ON pt.id=i.partner_id WHERE ${DOC} AND pt.code<>'WALKIN' GROUP BY i.partner_id`, P);
+  const exp = await t.rows(`SELECT a.name_ar name, COALESCE(SUM(l.debit-l.credit) FILTER (WHERE e.date BETWEEN $2 AND $3),0) a, COALESCE(SUM(l.debit-l.credit) FILTER (WHERE e.date BETWEEN $4 AND $5),0) b
+      FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id
+     WHERE e.company_id=$1 AND e.status='POSTED' AND e.type<>'CLOSING' AND a.type='EXPENSE' AND a.subtype IN ('EXPENSE','SELLING_EXPENSE') AND (e.date BETWEEN $2 AND $3 OR e.date BETWEEN $4 AND $5) GROUP BY a.id`, P);
+  const movers = (rows: any[], ka2 = "a", kb2 = "b") => { const l = rows.map((r: any) => ({ name: r.name, a: r2(N(r[ka2])), b: r2(N(r[kb2])), diff: r2(N(r[ka2]) - N(r[kb2])) })).filter((x) => Math.abs(x.diff) >= 0.01);
+    return { up: [...l].filter((x) => x.diff > 0).sort((x, y) => y.diff - x.diff).slice(0, 4), down: [...l].filter((x) => x.diff < 0).sort((x, y) => x.diff - y.diff).slice(0, 4) }; };
+  const lost = cust.filter((c: any) => N(c.b) > 0.01 && N(c.a) < 0.01).length, gained = cust.filter((c: any) => N(c.a) > 0.01 && N(c.b) < 0.01).length;
+  const side = (p: any, e: any) => ({ label: String(p.label || `${e.period.from} → ${e.period.to}`), from: e.period.from, to: e.period.to, days: daysBetween(e.period.from, e.period.to),
+    sales: N(e.kpis.sales), cost: N(e.kpis.cost), grossProfit: N(e.kpis.grossProfit), marginPct: N(e.kpis.margin), invoices: N(e.kpis.invoices), avgTicket: N(e.kpis.avgTicket), returns: N(e.kpis.returns), discounts: N(e.kpis.discounts), expenses: e.kpis.expenses === null ? null : N(e.kpis.expenses), netProfit: e.kpis.netProfit === null ? null : N(e.kpis.netProfit), customers: N(e.kpis.customers) });
+  return { metric: ["profit", "sales", "expenses"].includes(String(q.metric)) ? String(q.metric) : "profit", a: side(A, ea), b: side(B, eb),
+    bridge: { volume, margin, grossProfit: r2(N(ka.grossProfit) - N(kb.grossProfit)), expenses: ka.expenses === null || kb.expenses === null ? null : r2(N(ka.expenses) - N(kb.expenses)), netProfit: ka.netProfit === null || kb.netProfit === null ? null : r2(N(ka.netProfit) - N(kb.netProfit)), byCount, byTicket, sales: r2(N(ka.sales) - N(kb.sales)) },
+    products: movers(prod), productProfit: movers(prod, "pa", "pb"), customers: { ...movers(cust), lost, gained }, expenses: movers(exp) };
+}

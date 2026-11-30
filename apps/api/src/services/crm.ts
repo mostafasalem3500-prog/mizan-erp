@@ -435,7 +435,7 @@ export async function crmCalendar(t: Db, C: string, from: string, to: string) {
   return rows.map((x: any) => ({ id: x.id, d: iso(x.d)!, number: x.number, title: x.title, amount: r2(n(x.amount)), who: x.who }));
 }
 /** Short facts for the assistant. */
-export async function crmStatus(t: Db, C: string) {
-  const d = await crmDashboard(t, C, { from: today().slice(0, 8) + "01", to: today() });
+export async function crmStatus(t: Db, C: string, scope: Scope = null) {
+  const d = await crmDashboard(t, C, { from: today().slice(0, 8) + "01", to: today() }, scope);
   return { kpis: d.kpis, pipeline: d.pipeline, topReps: d.byRep.slice(0, 5), lostReasons: d.lostReasons.slice(0, 4), overdue: d.attention.overdue.slice(0, 5), idle: d.attention.idle.slice(0, 5), staleLeads: d.attention.staleLeads.length, activitiesDue: d.attention.activities.filter((a) => a.late).length, forecast: d.forecast.slice(0, 4), from: d.from, to: d.to };
 }
