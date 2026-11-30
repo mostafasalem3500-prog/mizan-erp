@@ -19,6 +19,8 @@ export const EVENT_TYPES: Record<string, { ar: string; perm: string; tone: strin
   rental: { ar: "تأجير", perm: "sales.read", tone: "teal", icon: "🚚" },
   mfg: { ar: "تصنيع", perm: "mfg.read", tone: "gray", icon: "🏭" },
   project: { ar: "مشاريع", perm: "accounting.read", tone: "gray", icon: "📁" },
+  maint: { ar: "صيانة", perm: "maint.read", tone: "amber", icon: "🛠" },
+  fleet: { ar: "وثائق المركبات", perm: "maint.read", tone: "red", icon: "🚗" },
 };
 type Ev = { date: string; type: string; title: string; sub?: string | null; amount?: number | null; to: string | null; done?: boolean; late?: boolean; id?: string };
 const D = (c: string) => `to_char(${c},'YYYY-MM-DD')`;
@@ -65,6 +67,22 @@ export async function calendarEvents(t: Db, C: string, q: any, may: (perm: strin
   for (const x of rent) ev.push(x.status === "RESERVED" ? { date: x.sd, type: "rental", title: `تسليم ${x.number}`, sub: x.partner || null, to: `/rentals/contracts/${x.id}` } : { date: x.ed, type: "rental", title: `إرجاع ${x.number}`, sub: x.partner || null, to: `/rentals/contracts/${x.id}`, late: x.ed < td });
   for (const x of mfg) ev.push({ date: x.d, type: "mfg", title: `أمر تصنيع ${x.number}`, sub: x.product ? `${Number(x.qty)} × ${x.product}` : null, to: `/mfg/orders/${x.id}`, late: x.d < td });
   for (const x of proj) ev.push({ date: x.d, type: "project", title: `نهاية مشروع ${x.name}`, to: `/projects/${x.id}` });
+  // 3.68.0: maintenance that falls due (plans with no order yet, and orders with a date) and the fleet's papers
+  if (on("maint")) {
+    const plans = await t.rows(`SELECT p.id, p.title, a.name asset, ${D("p.next_due_date")} d FROM maint_plans p JOIN maint_assets a ON a.id=p.asset_id WHERE p.company_id=$1 AND p.is_active AND p.basis='TIME' AND p.next_due_date BETWEEN $2 AND $3
+      AND NOT EXISTS (SELECT 1 FROM maint_orders o WHERE o.plan_id=p.id AND o.status = ANY('{REQUESTED,OPEN,IN_PROGRESS,ON_HOLD}')) ORDER BY p.next_due_date LIMIT 200`, P);
+    for (const x of plans) ev.push({ date: x.d, type: "maint", title: `صيانة مستحقة: ${x.title}`, sub: x.asset, to: "/maintenance/plans", late: x.d < td });
+    const orders = await t.rows(`SELECT o.id, o.number, o.title, a.name asset, ${D("o.due_date")} d FROM maint_orders o JOIN maint_assets a ON a.id=o.asset_id WHERE o.company_id=$1 AND o.status = ANY('{REQUESTED,OPEN,IN_PROGRESS,ON_HOLD}') AND o.due_date BETWEEN $2 AND $3 ORDER BY o.due_date LIMIT 200`, P);
+    for (const x of orders) ev.push({ date: x.d, type: "maint", title: `أمر صيانة ${x.number}: ${x.title}`, sub: x.asset, to: `/maintenance/orders?open=${x.id}`, late: x.d < td });
+  }
+  if (on("fleet")) {
+    const papers = await t.rows(`SELECT d.kind, v.id vid, v.name, v.plate, ${D("d.expiry_date")} d FROM fleet_documents d JOIN fleet_vehicles v ON v.id=d.vehicle_id WHERE d.company_id=$1 AND v.status <> 'SOLD' AND d.expiry_date BETWEEN $2 AND $3
+      AND NOT EXISTS (SELECT 1 FROM fleet_documents n WHERE n.vehicle_id=d.vehicle_id AND n.kind=d.kind AND n.expiry_date > d.expiry_date) ORDER BY d.expiry_date LIMIT 200`, P);
+    const AR: Record<string, string> = { REGISTRATION: "رخصة السير", INSURANCE: "التأمين", INSPECTION: "الفحص الدوري", OPERATING_CARD: "بطاقة التشغيل", LEASE: "عقد التأجير", OTHER: "وثيقة" };
+    for (const x of papers) ev.push({ date: x.d, type: "fleet", title: `انتهاء ${AR[x.kind] || "وثيقة"} — ${x.name}`, sub: x.plate, to: `/fleet/vehicles/${x.vid}`, late: x.d < td });
+    const lic = await t.rows(`SELECT id, name, plate, driver_name, ${D("driver_license_end")} d FROM fleet_vehicles WHERE company_id=$1 AND status <> 'SOLD' AND driver_license_end BETWEEN $2 AND $3 LIMIT 100`, P);
+    for (const x of lic) ev.push({ date: x.d, type: "fleet", title: `انتهاء رخصة قيادة ${x.driverName || "السائق"}`, sub: `${x.name} ${x.plate}`, to: `/fleet/vehicles/${x.id}`, late: x.d < td });
+  }
   ev.sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type));
   const totals: Record<string, { n: number; amount: number }> = {};
   for (const e of ev) { const s = (totals[e.type] ||= { n: 0, amount: 0 }); s.n++; s.amount = r2(s.amount + (e.amount || 0)); }

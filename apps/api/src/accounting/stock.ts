@@ -80,8 +80,21 @@ async function lockBalance(t: Db, companyId: string, productId: string, warehous
   );
 }
 
+/**
+ * 3.68.0 — the warehouse's own settings. A warehouse closed for a stock count moves nothing but the count's own
+ * adjustments; one set to «never below zero» refuses any issue beyond its balance, whoever allows it; and one that is
+ * not for sale (damaged goods, goods in transit, spare parts) issues nothing to a sale.
+ */
+async function warehouseGate(t: Db, companyId: string, m: MoveInput) {
+  const w = await t.maybe(`SELECT name, negative, sellable, frozen FROM warehouses WHERE id=$1 AND company_id=$2`, [m.warehouseId, companyId]);
+  if (!w) return { block: false };
+  if (w.frozen && m.sourceType !== "ADJUSTMENT") throw new AppError(409, `المستودع «${w.name}» مقفل للجرد — أنهِ الجرد وافتحه من إعدادات المخازن قبل أي حركة`, "WAREHOUSE_FROZEN");
+  return { block: w.negative === "BLOCK", sellable: w.sellable !== false, name: w.name as string };
+}
+
 /** Receive stock at a known unit cost (or total value). Returns the value added. */
 export async function stockIn(t: Db, companyId: string, m: MoveInput & { unitCost?: number; value?: number }) {
+  await warehouseGate(t, companyId, m);
   const bal = await lockBalance(t, companyId, m.productId, m.warehouseId);
   const value = m.value !== undefined ? r2(m.value) : r2(D(m.qty).times(m.unitCost || 0));
   const newQty = r3(D(bal.qty).plus(m.qty));
@@ -99,9 +112,11 @@ export async function stockIn(t: Db, companyId: string, m: MoveInput & { unitCos
 
 /** Issue stock at current average cost. Returns the (positive) value removed. */
 export async function stockOut(t: Db, companyId: string, m: MoveInput & { allowNegative?: boolean; fallbackCost?: number; productName?: string; onLots?: (l: LotAlloc[]) => void }) {
+  const gate = await warehouseGate(t, companyId, m);
+  if (gate.sellable === false && (m.sourceType === "SALE" || m.sourceType === "POS")) throw new AppError(409, `المستودع «${gate.name}» غير مخصص للبيع — اختر مستودعاً آخر، أو غيّر إعداده من إعدادات المخازن`, "WAREHOUSE_NOT_FOR_SALE");
   const bal = await lockBalance(t, companyId, m.productId, m.warehouseId);
   const qty = Number(bal.qty), val = Number(bal.value);
-  if (m.qty > qty + 1e-9 && !m.allowNegative) {
+  if (m.qty > qty + 1e-9 && (!m.allowNegative || gate.block)) {
     throw new AppError(409, `الكمية غير كافية للصنف «${m.productName || ""}» — المتاح ${qty}، المطلوب ${m.qty}`, "INSUFFICIENT_STOCK");
   }
   let value: number;

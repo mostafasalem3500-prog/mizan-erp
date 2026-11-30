@@ -28,6 +28,7 @@ export const SECTIONS: { key: string; ar: string; read: string | null; write: st
   { key: "vat", ar: "الضرائب", read: "vat.read", write: "vat.write" },
   { key: "hr", ar: "الموارد البشرية والرواتب", read: "hr.read", write: "hr.write" },
   { key: "mfg", ar: "التصنيع", read: "mfg.read", write: "mfg.write" },
+  { key: "maint", ar: "الصيانة والأسطول", read: "maint.read", write: "maint.write" },
   { key: "settings", ar: "إعدادات المنشأة", read: "settings.read", write: "settings.write" },
   { key: "users", ar: "المستخدمون والأدوار", read: "users.read", write: "users.write" },
 ];

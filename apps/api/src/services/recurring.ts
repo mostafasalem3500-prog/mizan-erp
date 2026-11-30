@@ -6,6 +6,8 @@ import { runLeases, companiesWithDueLeases } from "./leases";
 import { billDue as billRentals, companiesWithDueRentals } from "./rentals";
 import { billDue as billSubscriptions, companiesWithDueSubscriptions } from "./subscriptions";
 import { applyDueSalaryChanges } from "./hrcore";
+import { autoDepreciate, companiesWithDueDepreciation } from "./assets";
+import { generateDue as raiseMaintenance, companiesWithDueMaintenance } from "./maintenance";
 import { DEMO_LOADING } from "../lib/core";
 import { beat } from "./monitor";
 import { bad, isDate, today, addDays, addMonths } from "../lib/core";
@@ -60,6 +62,9 @@ export function startRecurringScheduler() {
       for (const C of await companiesWithDueLeases(db, DEMO_LOADING)) await tx((t) => runLeases(t, C, "النظام (عقود الإيجار)", today(), undefined, { autoOnly: true })).catch((e) => console.error("[leases]", C, e.message));
       // rentals billed month by month: each month as soon as it starts
       for (const C of await companiesWithDueRentals(db)) await tx(async (t) => billRentals(t, await t.one(`SELECT * FROM companies WHERE id=$1`, [C]), "النظام (فوترة الإيجار)")).catch((e) => console.error("[rentals]", C, e.message));
+      // 3.68.0: the month's depreciation for establishments that asked for it to post by itself, and the work orders of plans that came due
+      for (const C of await companiesWithDueDepreciation(db, DEMO_LOADING)) await tx((t) => autoDepreciate(t, C)).catch((e) => console.error("[depreciation]", C, e.message));
+      for (const C of await companiesWithDueMaintenance(db, DEMO_LOADING)) await tx((t) => raiseMaintenance(t, C, "النظام (خطط الصيانة)")).catch((e) => console.error("[maintenance]", C, e.message));
       // salary changes whose effective date has come
       await tx((t) => applyDueSalaryChanges(t)).catch((e) => console.error("[salary-changes]", e.message));
       // subscriptions: trials ending, renewals on their first day, period-end cancellations, pauses ending
