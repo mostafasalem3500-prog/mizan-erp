@@ -36,7 +36,7 @@ plan=lambda name,rules,**k: c('/commission-plans',{'name':name,'rules':rules,**k
 rep=lambda name,**k: c('/sales-reps',{'name':name,**k})
 
 # ═══ the plan record ═══
-meta=c('/commission-plans'); ok(len(meta['measures'])==6 and len(meta['methods'])==5 and meta['plans']==[],'six things to measure and five ways to pay; no plans yet')
+meta=c('/commission-plans'); ok(len(meta['measures'])==8 and len(meta['methods'])==5 and meta['plans']==[],'eight things to measure (3.69 added the team\'s sales and profit) and five ways to pay; no plans yet')
 refused(400,lambda: plan('بلا قواعد',[]),'a plan needs a rule')
 refused(400,lambda: plan('نسبة فوق المئة',[{'measure':'SALES','method':'RATE','rate':150}]),'a percentage stays under 100')
 refused(400,lambda: plan('شريحتان',[{'measure':'UNITS','method':'TIER_FIXED','tiers':[{'from':100,'value':5},{'from':100,'value':9}]}]),'two bands cannot start at the same figure')

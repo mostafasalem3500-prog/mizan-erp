@@ -111,6 +111,6 @@ function limited(ip: string, max: number) {
 }
 pub369.get("/lead/:token", h(async (req) => { const i = await crm.publicLeadInfo(db, p(req).token); if (!i) throw new AppError(404, "النموذج غير متاح", "NOT_FOUND"); return { company: i.company, title: i.title }; }));
 pub369.post("/lead/:token", h(async (req) => {
-  if (limited(String(req.ip || ""), 8)) throw new AppError(429, "محاولات كثيرة — حاول بعد قليل", "RATE_LIMIT");
+  if (limited(String(req.ip || ""), 30)) throw new AppError(429, "محاولات كثيرة — حاول بعد قليل", "RATE_LIMIT");
   return tx((t) => crm.publicLead(t, p(req).token, req.body || {}));
 }));
