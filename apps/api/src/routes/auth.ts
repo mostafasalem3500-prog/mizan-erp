@@ -201,7 +201,8 @@ auth.get(
     if (req.auth.demo) {
       const c = safeCompany(req.company);
       return { demo: true, user: { id: req.auth.userId, email: "", fullName: req.auth.userName, phone: null, isSuperAdmin: false }, companies: [{ id: c.id, nameAr: c.nameAr, plan: c.plan, status: c.status, subscriptionEndsAt: null, logo: c.logo, role: req.auth.role }],
-        company: { ...c, licensedDevice: undefined }, role: req.auth.role, branch: null, lockedBranch: null, subscription: { active: true, readOnly: false, daysLeft: null }, roles: { [String(req.auth.role)]: roleDef(req.auth.role)?.ar || "" },
+        // a visitor is not shown who receives the management reports, nor anything about the assistant or the licence
+        company: { ...c, licensedDevice: undefined, digest: undefined, ai: undefined }, role: req.auth.role, branch: null, lockedBranch: null, subscription: { active: true, readOnly: false, daysLeft: null }, roles: { [String(req.auth.role)]: roleDef(req.auth.role)?.ar || "" },
         access: { ...accessOf(req.auth.role), amountLimits: null }, salesRep: null, superAdmin: false, desktop: desktopInfo() };
     }
     const u = await db.one(`SELECT * FROM users WHERE id=$1`, [req.auth.userId]);

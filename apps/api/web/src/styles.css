@@ -1180,7 +1180,7 @@ div.arch-f { padding-block: 0; padding-inline-end: 2px; cursor: default; }
 .demo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 8px 24px; font-size: 13.5px; background: #ecfdf5; color: #065f46; border-bottom: 1px solid #a7f3d0; }
 .demo-bar-act { display: inline-flex; gap: 8px; flex-wrap: wrap; }
 html[data-theme="dark"] .demo-bar { background: #052e2b; color: #a7f3d0; border-bottom-color: #115e59; }
-@media (max-width: 700px) { .demo-bar { padding: 8px 12px; font-size: 12.5px; } }
+@media (max-width: 700px) { .demo-bar { padding: 6px 12px; font-size: 12.5px; } .demo-more { display: none; } .demo-bar .btn.sm { padding: 3px 9px; } }
 @media print { .demo-bar { display: none; } }
 
 /* 3.67.0 — KPI scorecard, customer segments, cohort tables, the permissions matrix */

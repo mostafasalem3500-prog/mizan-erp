@@ -246,7 +246,7 @@ function DemoBar() {
   const copy = () => { navigator.clipboard?.writeText(link).then(() => toast("نُسخ رابط نسخة الديمو"), () => toast(link)); };
   return (
     <div className="demo-bar" data-demo-bar role="note">
-      <span><b>👁 نسخة الديمو</b> — للاطلاع فقط: البيانات وهمية، ولا يمكن الإضافة أو التعديل هنا.</span>
+      <span><b>👁 نسخة الديمو</b> — للاطلاع فقط<span className="demo-more">: البيانات وهمية، ولا يمكن الإضافة أو التعديل هنا.</span></span>
       <span className="demo-bar-act">
         <button className="btn sm" onClick={copy} data-demo-copy title={link}>نسخ رابط الديمو</button>
         <a className="btn sm primary" href="/register" data-demo-register>أنشئ حسابك لتجربة الإدخال</a>

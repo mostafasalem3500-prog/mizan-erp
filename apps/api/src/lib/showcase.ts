@@ -1,12 +1,12 @@
 import { pool } from "../db/pool";
-import { IS_DESKTOP } from "./country";
+import { IS_DESKTOP, ASSOC } from "./country";
 
 /**
  * 3.67.0 — the demo edition. A public link opens the showcase establishment (the one behind DEMO_EMAIL) for viewing
  * only, with no sign-in: nothing can be added or changed through it. Off where there is no showcase account, on the
- * desktop edition, or with DEMO_VIEW=0.
+ * desktop edition, on the associations edition (its own front), or with DEMO_VIEW=0.
  */
-export const demoViewEnabled = () => !!(process.env.DEMO_EMAIL || "").trim() && process.env.DEMO_VIEW !== "0" && !IS_DESKTOP;
+export const demoViewEnabled = () => !!(process.env.DEMO_EMAIL || "").trim() && process.env.DEMO_VIEW !== "0" && !IS_DESKTOP && !ASSOC;
 
 let cache: { at: number; value: { userId: string; companyId: string; name: string } | null } | null = null;
 /** The showcase user and his establishment (looked up at most once a minute). */
