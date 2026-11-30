@@ -9,13 +9,15 @@ exp=[x for x in A if x['type']=='EXPENSE' and not x['isGroup'] and 'إيجار' 
 rev=[x for x in A if x['type']=='REVENUE' and not x['isGroup']][0]
 bank=[x for x in A if x.get('isCashBank') and x.get('subtype')=='BANK'][0]
 today=datetime.date.today(); first=today.replace(day=1)
+# on a month's last day that month has ended too: one more month is due, and an early end is dated the day after
+tomorrow=today+datetime.timedelta(days=1); ME=1 if tomorrow.day==1 else 0; N=5+ME
 def months_back(n):
     y,m=first.year,first.month-n
     while m<=0: m+=12; y-=1
     return datetime.date(y,m,1).isoformat()
-d=today.isoformat(); y0=months_back(14)
+d=today.isoformat(); y0=months_back(14); fin=(tomorrow if ME else today).isoformat()
 def bal(acc_id):
-    rows=c(f'/reports/trial-balance?from={y0}&to={d}')['rows']
+    rows=c(f'/reports/trial-balance?from={y0}&to={fin}')['rows']
     r=[x for x in rows if x['id']==acc_id]
     return round(float(r[0]['closingDr'])-float(r[0]['closingCr']),2) if r else 0.0
 b0=bal(bank['id'])
@@ -28,20 +30,23 @@ ok(len(c('/amortizations'))==n0 and near(bal(bank['id']),b0),'…and nothing was
 a=c('/amortizations',base); aid=a['id']
 ok(a['number'].startswith('AMR') and a['payEntry'] and near(bal(K['PREPAID']['id']),12000) and near(bal(bank['id']),b0-13800) and near(bal(K['VAT_IN']['id']),1800),'payment recorded: prepaid 12,000, input VAT 1,800, bank −13,800')
 r=c('/amortizations/run',{})
-ok(len(r)==5 and all(near(x['amount'],1000) for x in r),'run: the five months that have ended are posted, 1,000 each')
-ok(near(bal(K['PREPAID']['id']),7000) and near(bal(exp['id']),5000),'prepaid 7,000 left, rent expense 5,000')
+ok(len(r)==N and all(near(x['amount'],1000) for x in r),f'run: the {N} months that have ended are posted, 1,000 each')
+ok(near(bal(K['PREPAID']['id']),12000-1000*N) and near(bal(exp['id']),1000*N),f'prepaid {12000-1000*N} left, rent expense {1000*N}')
 ok(len(c('/amortizations/run',{}))==0,'running again posts nothing twice')
 g=c(f'/amortizations/{aid}'); posted=[l for l in g['lines'] if l['posted']]
-ok(len(posted)==5 and all(l['periodEnd'][8:]>= '28' for l in posted) and near(posted[-1]['balanceAfter'],7000),'each month dated at month end, running balance 7,000')
+ok(len(posted)==N and all(l['periodEnd'][8:]>= '28' for l in posted) and near(posted[-1]['balanceAfter'],12000-1000*N),'each month dated at month end, with the running balance')
 # taking months back from the journal
 try: c(f"/journals/{posted[0]['entryId']}/reverse",{'date':d}); ok(False,'reversing an older month')
 except E as e: ok(str(e)[:3]=='409','an older month cannot be reversed while later months stand')
 c(f"/journals/{posted[-1]['entryId']}/reverse",{'date':d})
-g=c(f'/amortizations/{aid}'); ok(g['postedMonths']==4 and near(g['remaining'],8000),'reversing the last month gives it back to the schedule')
-c('/amortizations/run',{'id':aid}); g=c(f'/amortizations/{aid}'); ok(g['postedMonths']==5 and near(bal(K['PREPAID']['id']),7000),'…and it posts again')
+g=c(f'/amortizations/{aid}'); ok(g['postedMonths']==N-1 and near(g['remaining'],12000-1000*(N-1)),'reversing the last month gives it back to the schedule')
+c('/amortizations/run',{'id':aid}); g=c(f'/amortizations/{aid}'); ok(g['postedMonths']==N and near(bal(K['PREPAID']['id']),12000-1000*N),'…and it posts again')
 # early end: the rest at once
-g=c(f'/amortizations/{aid}/finish',{'date':d})
-ok(g['status']=='DONE' and near(g['remaining'],0) and near(bal(K['PREPAID']['id']),0) and near(bal(exp['id']),12000),'early end posts the 7,000 left; the whole 12,000 is now rent expense')
+if ME:
+    try: c(f'/amortizations/{aid}/finish',{'date':d}); ok(False,'early end on the day of the last posted month')
+    except E as e: ok(str(e)[:3]=='400','an early end must be dated after the last posted month')
+g=c(f'/amortizations/{aid}/finish',{'date':fin})
+ok(g['status']=='DONE' and near(g['remaining'],0) and near(bal(K['PREPAID']['id']),0) and near(bal(exp['id']),12000),'early end posts what is left; the whole 12,000 is now rent expense')
 try: c(f'/amortizations/{aid}',m='DELETE'); ok(False,'delete posted')
 except E as e: ok(str(e)[:3] in ('400','409'),'a schedule with posted months cannot be deleted')
 # deferred revenue: rounding on the last month
@@ -69,5 +74,5 @@ except E as e: ok(str(e)[:3] in ('400','404'),'another establishment cannot open
 try: call('/amortizations',dict(base,payAccountId=None),tok=t2); ok(False,'foreign account')
 except E as e: ok(str(e)[:3]=='400',"another establishment cannot use this establishment's accounts")
 ok(len(call('/amortizations',tok=t2))==0,'the other establishment sees no schedules')
-tb=c(f'/reports/trial-balance?from={y0}&to={d}'); ok(near(sum(float(r['closingDr']) for r in tb['rows']),sum(float(r['closingCr']) for r in tb['rows'])),'trial balance still balances')
+tb=c(f'/reports/trial-balance?from={y0}&to={fin}'); ok(near(sum(float(r['closingDr']) for r in tb['rows']),sum(float(r['closingCr']) for r in tb['rows'])),'trial balance still balances')
 print('FAILS',lib.fails)

@@ -8,6 +8,7 @@ t=register('r337'); c=lambda *a,**k: call(*a,tok=t,**k)
 A=c('/accounts')['rows']; K={x.get('systemKey'):x for x in A if x.get('systemKey')}
 ok(all(k in K for k in ['ROU_ASSET','ROU_ACC_DEP','LEASE_LIABILITY','ROU_DEPRECIATION','LEASE_INTEREST']) and K['LEASE_LIABILITY']['type']=='LIABILITY' and K['LEASE_INTEREST']['subtype']=='OTHER_EXPENSE','chart: right-of-use asset, its depreciation, lease liability, lease interest (finance cost)')
 d=datetime.date.today(); dt=d.isoformat()
+ME=1 if (d+datetime.timedelta(days=1)).day==1 else 0; NM=5+ME   # on a month's last day that month has ended too
 def bal(key, to=dt):
     r=[x for x in c(f'/reports/trial-balance?from=2000-01-01&to={to}')['rows'] if x['id']==K[key]['id']]
     return round(float(r[0]['closingDr'])-float(r[0]['closingCr']),2) if r else 0.0
@@ -40,12 +41,12 @@ ok(near(pr['pv'],pv) and near(pr['rou'],pv+1000) and near(pr['totalInterest'],18
 l=c('/leases',L)
 ok(near(bal('ROU_ASSET'),pv+1000) and near(bal('LEASE_LIABILITY'),-pv),'commencement: Dr right-of-use / Cr lease liability, Cr bank for direct costs')
 ls=c('/leases'); row=[x for x in ls['rows'] if x['id']==l['id']][0]
-ok(row['dueMonths']==5 and row['duePayments']==6,f"five ended months and six payments (in advance) due ({row['dueMonths']}, {row['duePayments']})")
+ok(row['dueMonths']==NM and row['duePayments']==6,f"{NM} ended months and six payments (in advance) due ({row['dueMonths']}, {row['duePayments']})")
 c('/leases/run',{'id':l['id']})
 g=c(f"/leases/{l['id']}")
 posted=[x for x in g['months'] if x['posted']]
 si=round(sum(x['interest'] for x in posted),2); sd=round(sum(x['depreciation'] for x in posted),2)
-ok(len(posted)==5 and near(bal('ROU_ACC_DEP'),-sd) and near(bal('LEASE_INTEREST'),si) and near(bal('ROU_DEPRECIATION'),sd),f'five months posted: depreciation {sd}, interest {si}')
+ok(len(posted)==NM and near(bal('ROU_ACC_DEP'),-sd) and near(bal('LEASE_INTEREST'),si) and near(bal('ROU_DEPRECIATION'),sd),f'{NM} months posted: depreciation {sd}, interest {si}')
 ok(near(bal('LEASE_LIABILITY'),-(pv+si)) and near(g['liability'],pv+si),'the liability grows by the interest until payments are recorded')
 vat_rate=14 if EG else 15
 for k in range(6): c(f"/leases/{l['id']}/pay",{'vat':round(5000*vat_rate/100,2)})

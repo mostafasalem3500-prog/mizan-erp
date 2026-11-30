@@ -10,6 +10,8 @@ EG='3200' in B; R=0.14 if EG else 0.15
 t=register('r351'); c=lambda *a,**k: call(*a,tok=t,**k)
 d=time.strftime('%Y-%m-%d'); y=time.strftime('%Y')
 T=datetime.date.today()
+# on a month's last day that month has ended too: an annual plan started two months back has earned three months
+ME=1 if (T+datetime.timedelta(days=1)).day==1 else 0; EARN=100*(2+ME); LEFT=1200-EARN
 D=lambda n: (T+datetime.timedelta(days=n)).isoformat()
 def addm(s, k):
     x=datetime.date.fromisoformat(s); m=x.month-1+k; yy=x.year+m//12; mm=m%12+1
@@ -74,8 +76,8 @@ m0=T.replace(day=1).isoformat(); st6=addm(m0,-2)
 rev0=-bal('SUBSCRIPTION_REVENUE'); def0=-bal('DEFERRED_REVENUE')
 s6=c('/subs',{'partnerId':p6['id'],'planId':year['id'],'startDate':st6})
 ok(len(s6['invoices'])==1 and near(s6['invoices'][0]['net'],1200) and len(s6['deferred'])==1,'annual: one invoice of 1200 and a deferred schedule')
-ok(near(s6['deferred'][0]['earned'],200) and near(s6['deferredLeft'],1000),f"two months ended: 200 earned, 1,000 left ({s6['deferred'][0]['earned']})")
-ok(near(-bal('SUBSCRIPTION_REVENUE')-rev0,200) and near(-bal('DEFERRED_REVENUE')-def0,1000),'ledger: revenue +200, deferred revenue +1,000')
+ok(near(s6['deferred'][0]['earned'],EARN) and near(s6['deferredLeft'],LEFT),f"months ended: {EARN} earned, {LEFT} left ({s6['deferred'][0]['earned']})")
+ok(near(-bal('SUBSCRIPTION_REVENUE')-rev0,EARN) and near(-bal('DEFERRED_REVENUE')-def0,LEFT),f'ledger: revenue +{EARN}, deferred revenue +{LEFT}')
 ok(s6['mrr']==100,'MRR of a year at 1,200 = 100')
 
 # ═══════════ 5) plan changes ═══════════
@@ -92,7 +94,8 @@ ok(s7['planName']=='نادي ماسي' and s7['pendingPlanName']=='نادي ذه
 s6b=c(f"/subs/{s6['id']}/change",{'planId':yearP['id']})
 l6=days(d,s6['currentTo']); sp6=days(s6['currentFrom'],s6['currentTo']); ch6=round(1200*l6/sp6,2)
 u6=[x for x in s6b['invoices'] if x['from']==d]
-ok(len(u6)==1 and near(u6[0]['net'],ch6) and len(s6b['deferred'])==2 and near(s6b['deferredLeft'],1000+ch6),f"annual upgrade: 1,200 × {l6}/{sp6} = {ch6} into deferred revenue, spread over the months left")
+upg=[x for x in s6b['deferred'] if near(x['total'],ch6)]; upE=upg[0]['earned'] if upg else 0   # on a month's last day the first month of the upgrade's own schedule has ended as well
+ok(len(u6)==1 and near(u6[0]['net'],ch6) and len(s6b['deferred'])==2 and len(upg)==1 and (upE>0)==bool(ME) and near(s6b['deferredLeft'],LEFT+ch6-upE),f"annual upgrade: 1,200 × {l6}/{sp6} = {ch6} into deferred revenue, spread over the months left")
 
 # ═══════════ 6) pause keeps the paid days ═══════════
 p8=cu('موقوف','0500000008')
@@ -147,10 +150,10 @@ p11=cu('سنوي ملغى','0500000011')
 s11=c('/subs',{'partnerId':p11['id'],'planId':year['id'],'startDate':st6})
 rv=-bal('SUBSCRIPTION_REVENUE'); df=-bal('DEFERRED_REVENUE')
 s11c=c(f"/subs/{s11['id']}/cancel",{'when':'NOW','credit':True})
-un=days(D(1),s11['currentTo']); sp=days(s11['currentFrom'],s11['currentTo']); cr=round(min(1000,1200*un/sp),2)
+un=days(D(1),s11['currentTo']); sp=days(s11['currentFrom'],s11['currentTo']); cr=round(min(LEFT,1200*un/sp),2)
 cn=[x for x in s11c['invoices'] if x['kind']=='CREDIT_NOTE']
 ok(len(cn)==1 and near(cn[0]['net'],cr),f"annual cancelled: credit 1,200 × {un}/{sp} = {cr}")
-ok(near(-bal('DEFERRED_REVENUE')-df,-1000) and near(-bal('SUBSCRIPTION_REVENUE')-rv,round(1000-cr,2)) and near(s11c['deferredLeft'],0),f"deferred 1,000 cleared: {cr} credited, {round(1000-cr,2)} earned now")
+ok(near(-bal('DEFERRED_REVENUE')-df,-LEFT) and near(-bal('SUBSCRIPTION_REVENUE')-rv,round(LEFT-cr,2)) and near(s11c['deferredLeft'],0),f"deferred {LEFT} cleared: {cr} credited, {round(LEFT-cr,2)} earned now")
 
 # ═══════════ 10) dashboard ═══════════
 db=c('/subs/dashboard'); lst=c('/subs')
@@ -158,7 +161,7 @@ mrr=round(sum(x['mrr'] for x in lst),2)
 ok(near(db['mrr'],mrr) and near(db['arr'],mrr*12,0.05),f"MRR {db['mrr']} = sum of active subscribers, ARR = 12 ×")
 ok(db['counts']['trial']==1 and db['counts']['paused']==0 and db['counts']['ended']==4,f"counts: 1 trial, 4 ended ({db['counts']})")
 ok(any(x['id']==s4['id'] for x in db['trialsEnding'])==False and db['churn']['lost']>=2,'churn counts the cancellations')
-ok(near(db['deferredLeft'],1000+ch6),'deferred revenue left on the dashboard')
+ok(near(db['deferredLeft'],LEFT+ch6-upE),'deferred revenue left on the dashboard')
 chk=c('/reports/integrity'); fails=[x for x in chk.get('checks',[]) if not x.get('ok')]
 ok(not fails,'integrity checks pass '+str([x.get('name') for x in fails][:3]))
 tb=c('/reports/trial-balance?from=2000-01-01&to=2099-12-31'); ok(tb['balanced'] and c('/reports/balance-sheet')['balanced'],'trial balance and balance sheet balanced')

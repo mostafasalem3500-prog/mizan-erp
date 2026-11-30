@@ -12,6 +12,7 @@ for _ in range(200):
 A=c('/accounts')['rows']; K={x.get('systemKey'):x for x in A if x.get('systemKey')}
 ok('DOUBTFUL_ALLOWANCE' in K and 'BAD_DEBT' in K and K['BAD_DEBT']['type']=='EXPENSE','chart: allowance for doubtful debts and its expense account')
 d=datetime.date.today().isoformat(); y0=f'{datetime.date.today().year-1}-01-01'
+NM=5+(1 if (datetime.date.today()+datetime.timedelta(days=1)).day==1 else 0)   # on a month's last day that month has ended too
 def bal(aid):
     r=[x for x in c(f'/reports/trial-balance?from={y0}&to={d}')['rows'] if x['id']==aid]
     return round(float(r[0]['closingDr'])-float(r[0]['closingCr']),2) if r else 0.0
@@ -47,9 +48,9 @@ ch=c(f"/fiscal-years/{fy[0]['id']}/close-check"); items={i.get('key') or i.get('
 ok('ecl' in items,'year-end check has the doubtful-debts line')
 # ── the demo dataset now has amortisation schedules ──
 am=[a for a in c('/amortizations') if not a['name'].startswith('اشتراك')]  # the subscriptions example adds its own schedules
-ok(len(am)==2 and {a['kind'] for a in am}=={'PREPAID','DEFERRED'} and all(a['postedMonths']==5 and a['dueMonths']==0 for a in am),'demo: a prepaid insurance and a deferred maintenance contract, five months posted, nothing due')
+ok(len(am)==2 and {a['kind'] for a in am}=={'PREPAID','DEFERRED'} and all(a['postedMonths']==NM and a['dueMonths']==0 for a in am),f'demo: a prepaid insurance and a deferred maintenance contract, {NM} months posted, nothing due')
 pre=[a for a in am if a['kind']=='PREPAID'][0]
-ok(near(pre['remaining'],9600-5*800) and near(bal(K['PREPAID']['id']),pre['remaining']),'demo prepaid balance in the books = schedule remaining')
+ok(near(pre['remaining'],9600-NM*800) and near(bal(K['PREPAID']['id']),pre['remaining']),'demo prepaid balance in the books = schedule remaining')
 # purge keeps the books consistent
 c('/demo/purge',{})
 ok(len(c('/amortizations'))==0 and near(bal(K['PREPAID']['id']),0),'deleting the demo data removes the schedules and their entries')
