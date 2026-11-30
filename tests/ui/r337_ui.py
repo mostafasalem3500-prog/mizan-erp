@@ -8,6 +8,7 @@ d = datetime.date.today()
 y, m = d.year, d.month - 3
 if m <= 0: m += 12; y -= 1
 start = f'{y}-{m:02d}-01'
+N = 3 + ((d + datetime.timedelta(days=1)).day == 1)   # on a month's last day that month has ended too
 with sync_playwright() as pw:
     b = pw.chromium.launch()
     pg, errs = signed_in(b, t)
@@ -31,7 +32,7 @@ with sync_playwright() as pw:
     pg.locator('[data-lease-list] tbody tr').first.click(); pg.wait_for_selector('[data-lease-schedule]')
     ok(pg.locator('[data-lease-schedule] tbody tr').count() == 36 and pg.locator('[data-lease-payments] tbody tr').count() == 36, 'schedule: 36 months and 36 payments')
     pg.click('[data-lease-run]'); pg.wait_for_timeout(1500)
-    ok(pg.locator('[data-lease-schedule] tbody a').count() == 3, 'three ended months posted, each linked to its entry')
+    ok(pg.locator('[data-lease-schedule] tbody a').count() == N, f'the {N} ended months posted, each linked to its entry')
     pg.click('[data-lease-pay]'); pg.wait_for_selector('[data-lease-payform]')
     ok(pg.locator('[data-lease-paysave]').is_disabled(), 'no payment account yet: the save button waits for one')
     pg.fill('[data-lease-payform] input[placeholder="الصندوق أو البنك"]', '1102'); pg.wait_for_selector('[data-lease-payform] .suggest div:not(.muted)'); pg.locator('[data-lease-payform] .suggest div').first.dispatch_event('mousedown')
