@@ -21,6 +21,8 @@ const n = (v: any) => Number(v || 0);
 export const MEASURES: Record<string, { ar: string; money: boolean; lines: boolean }> = {
   UNITS: { ar: "الوحدات المباعة", money: false, lines: true }, SALES: { ar: "صافي المبيعات", money: true, lines: true }, PROFIT: { ar: "مجمل الربح", money: true, lines: true },
   COLLECTED: { ar: "المحصَّل من فواتيره", money: true, lines: false }, INVOICES: { ar: "عدد الفواتير", money: false, lines: false }, NEW_CUSTOMERS: { ar: "عملاء جدد", money: false, lines: false },
+  // 3.69.0: what the rest of his team sold — the team leader's share of his team's work (his own sales are not counted twice)
+  TEAM_SALES: { ar: "صافي مبيعات فريقه (غير مبيعاته)", money: true, lines: false }, TEAM_PROFIT: { ar: "مجمل ربح فريقه (غير مبيعاته)", money: true, lines: false },
 };
 export const METHODS: Record<string, string> = { RATE: "نسبة أو مبلغ ثابت للوحدة", TIER_WHOLE: "شرائح — الشريحة التي يبلغها تُطبَّق على الكل", TIER_MARGINAL: "شرائح تصاعدية — كل شريحة على ما يقع فيها", TIER_FIXED: "مبلغ مقطوع حسب الشريحة التي يبلغها", TARGET_FIXED: "مكافأة مقطوعة حسب نسبة تحقيق الهدف" };
 export type Rule = { label: string; measure: string; method: string; rate: number; tiers: { from: number; value: number }[]; categoryIds: string[]; productIds: string[] };
@@ -128,8 +130,13 @@ export async function loadMeasures(t: Db, C: string, repId: string, from: string
     t.one(`SELECT COUNT(*)::int c FROM (SELECT DISTINCT ON (partner_id) partner_id, sales_rep_id, date FROM invoices WHERE company_id=$1 AND direction='SALE' AND kind='INVOICE' AND status='POSTED' AND partner_id IS NOT NULL ORDER BY partner_id, date, created_at) f
        JOIN partners pt ON pt.id=f.partner_id WHERE f.sales_rep_id=$2 AND f.date BETWEEN $3 AND $4 AND COALESCE(pt.code,'') <> 'WALKIN'`, [C, repId, from, to]),
   ]);
+  // the team: the other representatives who carry the same team name
+  const team = await t.one(`SELECT COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END),0) net, COALESCE(SUM(COALESCE(i.cost_total,0)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END),0) cost, COUNT(DISTINCT o.id)::int members
+       FROM sales_reps me JOIN sales_reps o ON o.company_id=me.company_id AND o.team=me.team AND o.id<>me.id
+       LEFT JOIN invoices i ON i.sales_rep_id=o.id AND i.company_id=me.company_id AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND i.date BETWEEN $3 AND $4
+       WHERE me.id=$2 AND me.company_id=$1 AND me.team IS NOT NULL AND btrim(me.team) <> ''`, [C, repId, from, to]);
   const L = lines.map((l: any) => { const s = l.kind === "CREDIT_NOTE" ? -1 : 1; return { productId: l.productId, categoryId: l.categoryId, ret: l.kind === "CREDIT_NOTE", prior: !!l.prior && l.kind === "CREDIT_NOTE", units: n(l.units) * s, net: n(l.net) * s, profit: (n(l.net) - n(l.cost)) * s }; });
-  return { lines: L, invoices: heads.invoices as number, newCustomers: fresh.c as number };
+  return { lines: L, invoices: heads.invoices as number, newCustomers: fresh.c as number, teamNet: r2(n(team.net)), teamProfit: r2(n(team.net) - n(team.cost)), teamMembers: team.members as number };
 }
 export type Loaded = Awaited<ReturnType<typeof loadMeasures>>;
 /** A rule's measured value from what was loaded. `collected` comes from the statement (receipts are per invoice, not per line). */
@@ -137,6 +144,8 @@ export function measureOf(rule: Rule, d: Loaded, collected: number): Measured {
   if (rule.measure === "COLLECTED") return { value: collected };
   if (rule.measure === "INVOICES") return { value: d.invoices };
   if (rule.measure === "NEW_CUSTOMERS") return { value: d.newCustomers };
+  if (rule.measure === "TEAM_SALES") return { value: d.teamNet };
+  if (rule.measure === "TEAM_PROFIT") return { value: d.teamProfit };
   const inScope = (l: any) => (!rule.categoryIds.length && !rule.productIds.length) || (l.productId && rule.productIds.includes(l.productId)) || (l.categoryId && rule.categoryIds.includes(l.categoryId));
   const key = rule.measure === "UNITS" ? "units" : rule.measure === "PROFIT" ? "profit" : "net";
   let value = 0, returns = 0;

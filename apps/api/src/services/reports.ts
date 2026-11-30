@@ -8,6 +8,9 @@ import { bad, r2, D, isDate, today, addDays, addMonths, monthEnd } from "../lib/
 import { provisionTotals } from "./hr";
 import { maintAlerts } from "./maintenance";
 import { fleetAlerts } from "./fleet";
+import { crmAlerts } from "./crm";
+import { incentiveAlerts } from "./incentives";
+import { costAlerts } from "./costing";
 import { stockSettingAlerts } from "./whsettings";
 import { debitNature, SUBTYPE_AR, normalizeSubtype } from "../accounting/coa";
 import { VAT_F, VAT_RATE, IS_EG, CFG } from "../lib/country";
@@ -645,6 +648,8 @@ export async function accountantAlerts(t: Db, companyId: string, td: string) {
   if (ma.urgent) items.push({ level: "warn", text: `${ma.urgent} أمر صيانة عاجل أو عالي الأولوية ما زال مفتوحاً`, to: "/maintenance/orders?status=OPEN_ALL", count: ma.urgent });
   if (ma.plansOverdue) items.push({ level: "warn", text: `${ma.plansOverdue} خطة صيانة وقائية فات موعدها ولم يُفتح أمرها`, to: "/maintenance/plans", count: ma.plansOverdue });
   if (ma.requested) items.push({ level: "info", text: `${ma.requested} بلاغ عطل بانتظار اعتماد مشرف الصيانة`, to: "/maintenance/orders?status=REQUESTED", count: ma.requested });
+  // 3.69.0: the customer pipeline, incentive schemes, and sales below cost
+  for (const x of [...(await crmAlerts(t, companyId)), ...(await incentiveAlerts(t, companyId)), ...(await costAlerts(t, companyId))]) items.push(x as any);
   const fleetA = await fleetAlerts(t, companyId);
   if (fleetA.expired) items.push({ level: "warn", text: `${fleetA.expired} وثيقة مركبة منتهية (رخصة سير، تأمين، فحص دوري أو رخصة سائق)`, to: "/fleet/documents", count: fleetA.expired });
   if (fleetA.soon) items.push({ level: "info", text: `${fleetA.soon} وثيقة مركبة تنتهي خلال 30 يوماً`, to: "/fleet/documents", count: fleetA.soon });
