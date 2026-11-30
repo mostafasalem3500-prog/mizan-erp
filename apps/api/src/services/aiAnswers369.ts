@@ -146,7 +146,8 @@ export function explainAnswer(r: any, cur: string): string {
   const a = r.a, b = r.b, br = r.bridge;
   const up = (v: number, f = "ارتفعت", m = "انخفضت") => (v >= 0 ? f : m);
   const head = `${a.label} (${a.from} → ${a.to}) مقابل ${b.label} (${b.from} → ${b.to})`;
-  const uneven = a.days !== b.days ? `\nتنبيه: الفترتان غير متساويتين (${a.days} يوماً مقابل ${b.days})، فجزء من الفرق سببه طول الفترة.` : "";
+  // two calendar months of 30 and 31 days are a fair comparison; a week against a month is not
+  const uneven = Math.abs(a.days - b.days) / Math.max(a.days, b.days, 1) > 0.1 ? `\nتنبيه: الفترتان غير متساويتين (${a.days} يوماً مقابل ${b.days})، فجزء من الفرق سببه طول الفترة.` : "";
   if (Math.abs(a.sales) < 0.005 && Math.abs(b.sales) < 0.005 && !a.expenses && !b.expenses) return `لا مبيعات ولا مصروفات في الفترتين (${head})، فلا تغيّر أفسّره.`;
   const list = (title: string, rows: any[], more = (x: any) => "") => (rows?.length ? `**${title}:** ${rows.map((x: any) => `${x.name} ${signed(x.diff)}${more(x)}`).join("، ")}` : "");
   if (r.metric === "expenses") {

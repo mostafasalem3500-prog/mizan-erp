@@ -10,6 +10,7 @@ import { api, q, useFetch, useAction, useCompanyContext, useToast, Modal, Field,
 import { nn, Fact } from "./Round368";
 import { RecordPanel } from "./RecordPanel";
 import { DocEditor } from "./Documents";
+import { PartnerEditor } from "./PartnerEditor";
 
 const LEAD_TONE: Record<string, string> = { NEW: "blue", CONTACTED: "amber", QUALIFIED: "teal", UNQUALIFIED: "gray", CONVERTED: "green" };
 const RATING_TONE: Record<string, string> = { HOT: "red", WARM: "amber", COLD: "gray" };
@@ -173,30 +174,30 @@ function ConvertModal({ lead, meta, onClose }: { lead: any; meta: any; onClose: 
   const nav = useNavigate();
   const { can } = useCompanyContext();
   const canNew = can("partners.write");
-  const [mode, setMode] = useState<"new" | "pick" | "none">(canNew ? "new" : "pick");
+  const [mode, setMode] = useState<"pick" | "none">("pick");
   const [partner, setPartner] = useState<any>(null);
+  const [form, setForm] = useState(false);
   const [withOpp, setWithOpp] = useState(true);
   const stages = (meta?.stages || []).filter((s: any) => s.kind === "OPEN" && s.isActive);
   const [f, setF] = useState<any>({ title: lead.interest || `فرصة ${lead.companyName || lead.name}`, amount: lead.expectedValue || "", expectedClose: "", stageId: "" });
-  const [np, setNp] = useState<any>({ name: lead.companyName || lead.name, kind: lead.companyName ? "COMPANY" : "INDIVIDUAL" });
   const { run, busy } = useAction();
   const go = () => run(async () => {
-    let partnerId = mode === "pick" ? partner?.id : null;
-    if (mode === "new") partnerId = (await api("/partners", { body: { name: np.name, kind: np.kind, isCustomer: true, phone: lead.phone || undefined, email: lead.email || undefined, city: lead.city || undefined, contactName: lead.companyName ? lead.name : undefined } })).id;
-    const r = await api(`/crm/leads/${lead.id}/convert`, { body: { partnerId, opportunity: withOpp ? { title: f.title, amount: f.amount, expectedClose: f.expectedClose || undefined, stageId: f.stageId || undefined } : false } });
+    const r = await api(`/crm/leads/${lead.id}/convert`, { body: { partnerId: mode === "pick" ? partner?.id : null, opportunity: withOpp ? { title: f.title, amount: f.amount, expectedClose: f.expectedClose || undefined, stageId: f.stageId || undefined } : false } });
     onClose(true);
     if (r.opportunity) nav(`/crm/opportunities/${r.opportunity.id}`);
   }, "تم التحويل");
-  const bad = (mode === "pick" && !partner) || (mode === "new" && !np.name.trim()) || (mode === "none" && !withOpp) || (withOpp && !f.title.trim());
+  const bad = (mode === "pick" && !partner) || (mode === "none" && !withOpp) || (withOpp && !f.title.trim());
+  // the customer's file is made with the program's own customer form, so what a tax invoice needs is asked for once, there
+  if (form) return <PartnerEditor role="CUSTOMER" p={{ kind: lead.companyName ? "COMPANY" : "INDIVIDUAL", name: lead.companyName || lead.name, phone: lead.phone || "", email: lead.email || "", city: lead.city || "", contactName: lead.companyName ? lead.name : "" }} onClose={(saved) => { setForm(false); if (saved && typeof saved === "object") { setPartner(saved); setMode("pick"); } }} />;
   return (
     <Modal title={`تحويل ${lead.name}`} onClose={() => onClose()} footer={<><div className="grow" /><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-convert-ok disabled={busy || bad} onClick={go}>تحويل</button></>}>
       <div className="hint">يصير العميل المحتمل عميلاً في ملف العملاء، وتُفتح له فرصة تتابعها حتى عرض السعر والفاتورة.</div>
-      <div className="seg mt" data-convert-mode>{canNew && <button className={mode === "new" ? "on" : ""} onClick={() => setMode("new")}>عميل جديد</button>}<button className={mode === "pick" ? "on" : ""} onClick={() => setMode("pick")}>عميل موجود</button><button className={mode === "none" ? "on" : ""} onClick={() => { setMode("none"); setWithOpp(true); }}>لاحقاً</button></div>
-      <div className="form-grid mt">
-        {mode === "new" && <><Field label="اسم العميل" span2><Input data-convert-name value={np.name} onChange={(e: any) => setNp({ ...np, name: e.target.value })} /></Field><Field label="النوع"><Select value={np.kind} onChange={(e: any) => setNp({ ...np, kind: e.target.value })}><option value="COMPANY">منشأة</option><option value="INDIVIDUAL">فرد</option></Select></Field></>}
-        {mode === "pick" && <Field label="العميل" span3><Picker value={partner} onChange={setPartner} fetcher={partnerFetcher("CUSTOMER")} label={(p: any) => p.name} placeholder="ابحث عن العميل" /></Field>}
-        {mode === "none" && <div className="hint" style={{ gridColumn: "1 / -1" }}>تُفتح الفرصة باسم جهة الاتصال، ويُسجَّل العميل عند أول عرض سعر أو فاتورة.</div>}
-      </div>
+      <div className="seg mt" data-convert-mode><button className={mode === "pick" ? "on" : ""} onClick={() => setMode("pick")}>له ملف عميل</button><button className={mode === "none" ? "on" : ""} data-convert-later onClick={() => { setMode("none"); setWithOpp(true); }}>يُسجَّل عميلاً لاحقاً</button></div>
+      {mode === "pick" ? <div className="mt">
+        {/* above the search box: its list of suggestions opens downwards */}
+        {canNew && !partner && <button className="btn sm" data-convert-new onClick={() => setForm(true)}>＋ ملف عميل جديد من بياناته</button>}
+        <div className="mt"><Field label={canNew && !partner ? "أو اختر عميلاً موجوداً" : "العميل"}><Picker value={partner} onChange={setPartner} fetcher={partnerFetcher("CUSTOMER")} label={(p: any) => p.name} placeholder="ابحث عن عميل موجود" /></Field></div>
+      </div> : <div className="hint mt">تُفتح الفرصة باسم جهة الاتصال، ويُسجَّل العميل عند أول عرض سعر أو فاتورة تُكتب لها.</div>}
       <label className="check mt"><input type="checkbox" data-convert-opp checked={withOpp} disabled={mode === "none"} onChange={(e) => setWithOpp(e.target.checked)} /> افتح له فرصة بيع</label>
       {withOpp && <div className="form-grid mt">
         <Field label="عنوان الفرصة" span2><Input data-convert-title value={f.title} onChange={(e: any) => setF({ ...f, title: e.target.value })} /></Field>
@@ -415,7 +416,7 @@ export function CrmSettingsPage() {
         {W && <button className="btn primary mt" data-crm-save disabled={busy} onClick={() => save()}>حفظ</button>}</div></div>
       <div className="card"><div className="card-h"><h3>نموذج «تواصل معنا» لموقعك</h3></div><div className="card-b">
         <div className="hint">رابط عام تضعه في موقعك أو حساباتك: من يملؤه يُسجَّل عندك «عميلاً محتملاً» من مصدر «الموقع الإلكتروني». لا يكشف شيئاً من بياناتك.</div>
-        <label className="check mt"><input type="checkbox" data-form-on disabled={!W} checked={s.formEnabled} onChange={(e) => save({ formEnabled: e.target.checked })} /> تفعيل النموذج</label>
+        <label className="check mt"><input type="checkbox" data-form-on disabled={!W} checked={s.formEnabled} onChange={(e) => { setS({ ...s, formEnabled: e.target.checked }); save({ formEnabled: e.target.checked }); }} /> تفعيل النموذج</label>
         {s.formEnabled && link && <><div className="form-grid mt"><Field label="عنوان يظهر أعلى النموذج" span2><Input disabled={!W} value={s.formTitle} onChange={(e: any) => setS({ ...s, formTitle: e.target.value })} onBlur={() => W && save()} placeholder="مثال: اطلب عرض سعر" /></Field></div>
           <div className="row mt" style={{ flexWrap: "wrap" }}><code className="num" data-form-link style={{ overflowWrap: "anywhere" }}>{link}</code><button className="btn sm" onClick={() => navigator.clipboard?.writeText(link).then(() => toast("نُسخ الرابط"))}>نسخ</button><a className="btn sm" href={link} target="_blank" rel="noreferrer">فتح</a>
             {W && <button className="btn sm danger" disabled={busy} onClick={() => confirmDlg("إصدار رابط جديد؟ الرابط الحالي سيتوقف.") && save({ renewForm: true })}>رابط جديد</button>}</div></>}

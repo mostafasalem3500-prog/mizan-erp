@@ -86,7 +86,7 @@ export async function seedCrmExample(t: Db, company: any, user: { id: string; na
   const round = (v: number, to = 1000) => Math.max(to, Math.round(v / to) * to);
   const targetsFor = async (date: string, factors: number[]) => {
     const pv = await inc.preview(t, C, s1.id, { period: date }), rows: any[] = [];
-    pv.lines.forEach((l, i) => { const f = factors[i % factors.length]; for (const k of l.kpis) { const a = Number(k.actual || 0); rows.push({ employeeId: l.employeeId, kpi: k.key, target: a > 0 ? round(a * f) : k.key === "CRM_WON" ? 15000 : 40000 }); } });
+    pv.lines.forEach((l, i) => { const f = factors[i % factors.length]; for (const k of l.kpis) { const a = Number(k.actual || 0); if (a <= 0 && k.key === "CRM_WON") continue; /* no opportunity won: no target, and the measure stays out of his score */ rows.push({ employeeId: l.employeeId, kpi: k.key, target: a > 0 ? round(a * f) : 40000 }); } });
     await inc.saveTargets(t, C, s1.id, { period: date, rows });
   };
   const elapsed = Number(td.slice(8)) / new Date(Date.UTC(Number(td.slice(0, 4)), Number(td.slice(5, 7)), 0)).getUTCDate();
