@@ -16,6 +16,7 @@ import { nextCharge, METHODS as ASSET_METHODS } from "./assets";
 import { listOpps, listLeads } from "./crm";
 import { board as incentiveBoard } from "./incentives";
 import { itemCosts } from "./costing";
+import { listContracts } from "./contracting";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type Col = { key: string; label: string; type?: "money" | "qty" | "int" | "pct" | "date" | "datetime" | "text" | "month"; sum?: boolean; avg?: boolean };
@@ -1227,4 +1228,61 @@ IMPL["inventory.costs"] = async (t, C, q) => {
   const rows = r.rows.filter((x) => !q.q || [x.sku, x.name, x.category].some((y) => String(y || "").includes(String(q.q))));
   return { columns: [{ key: "sku", label: "الرمز" }, { key: "name", label: "الصنف" }, { key: "category", label: "التصنيف" }, { key: "stockQty", label: "الرصيد", type: "qty" }, { key: "cost", label: "التكلفة", type: "money" }, { key: "lastCost", label: "آخر شراء", type: "money" }, { key: "risePct", label: "تغيّر الشراء %", type: "pct" }, { key: "price", label: "سعر البيع قبل الضريبة", type: "money" }, { key: "marginPct", label: "الهامش %", type: "pct" }, { key: "soldQty", label: "المباع", type: "qty", sum: true }, { key: "soldNet", label: "صافي المبيعات", type: "money", sum: true }, { key: "soldCost", label: "تكلفتها", type: "money", sum: true }, { key: "soldProfit", label: "مجمل الربح", type: "money", sum: true }, { key: "soldMarginPct", label: "هامش المباع %", type: "pct" }, { key: "belowLoss", label: "فرق البيع تحت التكلفة", type: "money", sum: true }, { key: "suggestNet", label: "السعر للهامش المستهدف", type: "money" }, { key: "notes", label: "ملاحظات" }],
     rows: rows.map((x) => ({ ...x, notes: x.flags.map((f) => FL[f] || f).join("، "), _link: `/costs?open=${x.id}` })) };
+};
+
+// ═════════ 3.70.0: contracting, purchase requisitions, foreign-currency revaluation ═════════
+MODULES.push({ key: "contract", label: "المقاولات والمستخلصات" });
+CATALOG.push(
+  { key: "contract.contracts", module: "contract", title: "العقود وموقفها", desc: "كل عقد مع المالك أو مقاول الباطن: قيمته بأوامر التغيير، المنفّذ ونسبته، المستحق، المحتجزات، والدفعة المقدمة الباقية", filters: ["q", "groupBy"], groupBy: [{ key: "contract", label: "العقد" }, { key: "partner", label: "الطرف" }, { key: "project", label: "المشروع" }, { key: "status", label: "الحالة" }], companyOnly: true },
+  { key: "contract.certificates", module: "contract", title: "المستخلصات المرحّلة", desc: "كل مستخلص في الفترة: أعمال الفترة والتراكمي والمحتجزات واسترداد الدفعة المقدمة والضريبة والصافي", filters: ["period", "q"], companyOnly: true },
+  { key: "contract.retention", module: "contract", title: "المحتجزات حسب العقد", desc: "ما حُجز وما حُصّل أو صُرف والرصيد لكل عقد — لمتابعة استردادها عند انتهاء الضمان", filters: ["q"], companyOnly: true },
+  { key: "purchases.requests", module: "purchases", title: "طلبات الشراء ودورتها", desc: "كل طلب: الطالب والقسم والتقدير وما رُسّي به وعدد العروض وكم يوماً من الطلب حتى أمر الشراء", filters: ["period", "q"], companyOnly: true },
+  { key: "fin.fx-revaluations", module: "financial", title: "إعادة تقييم العملات الأجنبية", desc: "أرباح وخسائر فروق العملة غير المحققة في كل إعادة تقييم، وحالة عكسها", filters: ["period"], companyOnly: true },
+);
+IMPL["contract.contracts"] = async (t, C, q) => {
+  const { rows } = await listContracts(t, C, {});
+  const list = rows.filter((x) => !q.q || [x.number, x.title, x.partnerName, x.projectName].some((y) => String(y || "").includes(String(q.q))));
+  const g = q.groupBy || "contract";
+  if (g !== "contract") {
+    const key = (x: any) => (g === "partner" ? x.partnerName : g === "project" ? x.projectName || "بلا مشروع" : x.statusName);
+    const by = new Map<string, any>();
+    for (const x of list) { const k = key(x); const a = by.get(k) || { grp: k, contracts: 0, value: 0, certified: 0, due: 0, retention: 0 }; a.contracts++; a.value = r2(a.value + x.value); a.certified = r2(a.certified + x.certified); a.due = r2(a.due + x.due); a.retention = r2(a.retention + x.retentionBalance); by.set(k, a); }
+    return { columns: [{ key: "grp", label: g === "partner" ? "الطرف" : g === "project" ? "المشروع" : "الحالة" }, { key: "contracts", label: "العقود", type: "int", sum: true }, { key: "value", label: "القيمة", type: "money", sum: true }, { key: "certified", label: "المنفّذ", type: "money", sum: true }, { key: "due", label: "المستحق", type: "money", sum: true }, { key: "retention", label: "المحتجزات", type: "money", sum: true }], rows: [...by.values()] };
+  }
+  return { columns: [{ key: "number", label: "الرقم" }, { key: "sideName", label: "النوع" }, { key: "title", label: "العقد" }, { key: "partnerName", label: "الطرف" }, { key: "projectName", label: "المشروع" }, { key: "value", label: "القيمة", type: "money", sum: true }, { key: "certified", label: "المنفّذ", type: "money", sum: true }, { key: "pctDone", label: "النسبة %", type: "pct" }, { key: "due", label: "المستحق", type: "money", sum: true }, { key: "retentionBalance", label: "المحتجزات", type: "money", sum: true }, { key: "advanceOutstanding", label: "دفعة مقدمة باقية", type: "money", sum: true }, { key: "statusName", label: "الحالة" }],
+    rows: list.map((x) => ({ ...x, _link: `/contracts/${x.id}` })) };
+};
+IMPL["contract.certificates"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const w = new W("p.company_id=? AND p.status='POSTED'", C); w.range("p.date", from, to).like(["p.number", "c.title", "pt.name"], q.q);
+  const rows = await t.rows(`SELECT p.id, p.number, p.date, p.is_final, c.side, c.title, pt.name partner, p.work_value, p.cum_value, p.retention, p.recovery_net, p.vat, p.net_due, i.number invoice FROM proj_certificates p JOIN proj_contracts c ON c.id=p.contract_id JOIN partners pt ON pt.id=c.partner_id LEFT JOIN invoices i ON i.id=p.invoice_id WHERE ${w.sql} ORDER BY p.date DESC, p.number DESC`, w.params);
+  return { columns: [{ key: "number", label: "المستخلص" }, { key: "date", label: "التاريخ", type: "date" }, { key: "side", label: "النوع" }, { key: "title", label: "العقد" }, { key: "partner", label: "الطرف" }, { key: "workValue", label: "أعمال الفترة", type: "money", sum: true }, { key: "cumValue", label: "التراكمي", type: "money" }, { key: "retention", label: "المحتجزات", type: "money", sum: true }, { key: "recoveryNet", label: "استرداد الدفعة", type: "money", sum: true }, { key: "vat", label: "الضريبة", type: "money", sum: true }, { key: "netDue", label: "الصافي", type: "money", sum: true }, { key: "invoice", label: "الفاتورة" }],
+    rows: rows.map((r: any) => ({ ...r, side: r.side === "CLIENT" ? (r.isFinal ? "مالك — ختامي" : "مالك") : r.isFinal ? "مقاول باطن — ختامي" : "مقاول باطن", workValue: Number(r.workValue), cumValue: Number(r.cumValue), retention: Number(r.retention), recoveryNet: Number(r.recoveryNet), vat: Number(r.vat), netDue: Number(r.netDue), _link: `/contract-certificates/${r.id}` })) };
+};
+IMPL["contract.retention"] = async (t, C, q) => {
+  const { rows } = await listContracts(t, C, {});
+  const list = rows.filter((x) => x.status !== "DRAFT" && (!q.q || [x.number, x.title, x.partnerName].some((y) => String(y || "").includes(String(q.q)))));
+  const held = new Map((await t.rows(`SELECT contract_id, COALESCE(SUM(amount) FILTER (WHERE kind='HELD'),0) held, COALESCE(SUM(amount) FILTER (WHERE kind='RELEASED'),0) released, MAX(date) FILTER (WHERE kind='RELEASED') last FROM proj_retention_moves WHERE company_id=$1 GROUP BY 1`, [C])).map((r: any) => [r.contractId, r]));
+  return { columns: [{ key: "number", label: "العقد" }, { key: "sideName", label: "النوع" }, { key: "partnerName", label: "الطرف" }, { key: "held", label: "المحجوز", type: "money", sum: true }, { key: "released", label: "المحصّل / المصروف", type: "money", sum: true }, { key: "balance", label: "الرصيد", type: "money", sum: true }, { key: "last", label: "آخر تحصيل", type: "date" }, { key: "statusName", label: "حالة العقد" }],
+    rows: list.map((x) => { const h: any = held.get(x.id) || {}; return { ...x, held: Number(h.held || 0), released: Number(h.released || 0), balance: x.retentionBalance, last: h.last || null, _link: `/contracts/${x.id}?tab=ret` }; }).filter((x) => x.held > 0) };
+};
+IMPL["purchases.requests"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const w = new W("r.company_id=?", C); w.range("r.date", from, to).like(["r.number", "r.requested_by", "r.department"], q.q);
+  const rows = await t.rows(`SELECT r.id, r.number, r.date, r.requested_by, r.department, r.status, r.lines, r.updated_at,
+      (SELECT COUNT(*) FROM invoices WHERE request_id=r.id AND kind='QUOTATION')::int quotes,
+      (SELECT COALESCE(SUM(taxable),0) FROM invoices WHERE request_id=r.id AND kind='ORDER') ordered,
+      (SELECT MIN(created_at) FROM invoices WHERE request_id=r.id AND kind='ORDER') ordered_at
+    FROM purchase_requests r WHERE ${w.sql} ORDER BY r.date DESC`, w.params);
+  const ST: Record<string, string> = { DRAFT: "مسودة", SUBMITTED: "بانتظار الاعتماد", APPROVED: "معتمد", REJECTED: "مرفوض", RFQ: "عروض أسعار", ORDERED: "صدر أمر الشراء", CANCELLED: "ملغى" };
+  return { columns: [{ key: "number", label: "الطلب" }, { key: "date", label: "التاريخ", type: "date" }, { key: "requestedBy", label: "الطالب" }, { key: "department", label: "القسم" }, { key: "estimate", label: "التقدير", type: "money", sum: true }, { key: "ordered", label: "رُسّي بـ", type: "money", sum: true }, { key: "diff", label: "الفرق عن التقدير", type: "money", sum: true }, { key: "quotes", label: "العروض", type: "int" }, { key: "days", label: "أيام حتى أمر الشراء", type: "int" }, { key: "statusName", label: "الحالة" }],
+    rows: rows.map((r: any) => { const est = r2((r.lines || []).reduce((a: number, l: any) => a + Number(l.estPrice || 0) * Number(l.qty || 0), 0)); const ord = r2(Number(r.ordered)); const d0 = String(r.date instanceof Date ? r.date.toISOString() : r.date).slice(0, 10);
+      return { id: r.id, number: r.number, date: d0, requestedBy: r.requestedBy, department: r.department, estimate: est, ordered: ord, diff: r.status === "ORDERED" ? r2(ord - est) : 0, quotes: r.quotes, days: r.orderedAt ? Math.max(0, Math.round((new Date(r.orderedAt).getTime() - Date.parse(d0)) / 864e5)) : null, statusName: ST[r.status] || r.status, _link: `/purchase-requests/${r.id}` }; }) };
+};
+IMPL["fin.fx-revaluations"] = async (t, C, q) => {
+  const { from, to } = period(q);
+  const rows = await t.rows(`SELECT f.id, f.date, f.gain, f.loss, f.status, f.lines, e.number entry FROM fx_revaluations f LEFT JOIN journal_entries e ON e.id=f.entry_id WHERE f.company_id=$1 AND f.date BETWEEN $2 AND $3 ORDER BY f.date DESC`, [C, from, to]);
+  const ST: Record<string, string> = { POSTED: "لم يُعكس بعد", REVERSED: "معكوس", CANCELLED: "ملغى" };
+  return { columns: [{ key: "date", label: "التاريخ", type: "date" }, { key: "entry", label: "القيد" }, { key: "documents", label: "المستندات", type: "int" }, { key: "gain", label: "أرباح غير محققة", type: "money", sum: true }, { key: "loss", label: "خسائر غير محققة", type: "money", sum: true }, { key: "net", label: "الصافي", type: "money", sum: true }, { key: "statusName", label: "الحالة" }],
+    rows: rows.map((r: any) => ({ date: String(r.date instanceof Date ? r.date.toISOString() : r.date).slice(0, 10), entry: r.entry, documents: (r.lines || []).length, gain: Number(r.gain), loss: Number(r.loss), net: r2(Number(r.gain) - Number(r.loss)), statusName: ST[r.status], _link: "/fx-revaluation" })) };
 };

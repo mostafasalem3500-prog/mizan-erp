@@ -644,6 +644,13 @@ export async function accountantAlerts(t: Db, companyId: string, td: string) {
   // 3.57.0: the activity sections and the HR file each raise what is about to slip
   const mfgLate = await n(`SELECT COUNT(*)::int c FROM mfg_orders WHERE company_id=$1 AND status IN ('CONFIRMED','IN_PROGRESS') AND due_date < $2`, [companyId, td]);
   if (mfgLate.c) items.push({ level: "warn", text: `${mfgLate.c} أمر تصنيع تجاوز تاريخ استحقاقه ولم يكتمل`, to: "/mfg/orders", count: mfgLate.c });
+  // 3.70.0: requisitions waiting, certificates left as drafts, contracts past their date, a revaluation not reversed
+  const prq = await n(`SELECT COUNT(*) FILTER (WHERE status='SUBMITTED')::int s, COUNT(*) FILTER (WHERE status IN ('SUBMITTED','APPROVED','RFQ') AND needed_by < $2)::int l FROM purchase_requests WHERE company_id=$1`, [companyId, td]);
+  if (prq.s) items.push({ level: "info", text: `${prq.s} طلب شراء بانتظار الاعتماد`, to: "/purchase-requests", count: prq.s });
+  if (prq.l) items.push({ level: "warn", text: `${prq.l} طلب شراء تجاوز تاريخ الحاجة ولم يصدر أمر شرائه`, to: "/purchase-requests", count: prq.l });
+  const ctr = await n(`SELECT (SELECT COUNT(*) FROM proj_certificates WHERE company_id=$1 AND status='DRAFT' AND created_at < now() - interval '7 days')::int d, (SELECT COUNT(*) FROM proj_contracts WHERE company_id=$1 AND status='ACTIVE' AND end_date < $2)::int l`, [companyId, td]);
+  if (ctr.d) items.push({ level: "warn", text: `${ctr.d} مستخلص مسودة منذ أكثر من أسبوع لم يُرحَّل`, to: "/contracts", count: ctr.d });
+  if (ctr.l) items.push({ level: "warn", text: `${ctr.l} عقد مقاولات تجاوز موعد إنجازه ولم يصدر مستخلصه الختامي`, to: "/contracts", count: ctr.l });
   // 3.68.0: maintenance, the fleet's papers, and the warehouses' own limits
   const ma = await maintAlerts(t, companyId);
   if (ma.down) items.push({ level: "warn", text: `${ma.down} معدة أو مركبة متوقفة بسبب عطل`, to: "/maintenance/orders?status=OPEN_ALL", count: ma.down });

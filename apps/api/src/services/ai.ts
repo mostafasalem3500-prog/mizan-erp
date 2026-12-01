@@ -3,6 +3,9 @@
  * A proposal is dry-run inside a rolled-back transaction (so the user sees the real journal entry), stored as
  * `pending`, and only the user's «تأكيد» (confirmPlan) executes it — with the user's own permissions.
  */
+import { listContracts } from "./contracting";
+import { listRequests } from "./purchasereq";
+import { preview as fxPreview } from "./fxreval";
 import { menuEngineering, setoffCandidates, foodCost } from "./round343";
 import { salesBreakdown, insights, heatmap } from "./round347";
 import { purchasePlan, kitchenPerformance } from "./round348";
@@ -299,6 +302,23 @@ async function runTool(t: Db, company: any, name: string, input: any, auth?: Aut
     const d: any = await fleetDashboard(t, C, { from: isDate(input.from) ? input.from : undefined, to: isDate(input.to) ? input.to : undefined });
     return { from: d.from, to: d.to, kpis: d.kpis, vehicles: d.vehicles.slice(0, 8).map((v: any) => ({ name: v.name, plate: v.plate, status: d.statuses[v.status] || v.status, total: v.total, fuel: v.fuel, maintenance: v.maintenance, distance: v.distance, costPerKm: v.costPerKm, per100: v.distance > 0 && v.liters > 0 ? r2((v.liters / v.distance) * 100) : null })),
       papers: d.papers.slice(0, 8).map((p: any) => ({ vehicle: p.vehicle, plate: p.plate, doc: p.kindAr, state: p.state, daysLeft: p.daysLeft })) };
+  }
+  // 3.70.0
+  if (name === "contracts_status") {
+    if (!perms(auth, "sales.read") && !perms(auth, "purchases.read")) return { error: "صلاحيتك لا تسمح بعرض العقود" };
+    const l = await listContracts(t, C, {});
+    const live = l.rows.filter((x: any) => ["ACTIVE", "COMPLETED"].includes(x.status));
+    const drafts = (await t.one(`SELECT COUNT(*)::int c FROM proj_certificates WHERE company_id=$1 AND status='DRAFT'`, [C])).c;
+    return { totals: l.totals, top: [...live].sort((a: any, b: any) => b.value - a.value).slice(0, 5), drafts, overdue: live.filter((x: any) => x.overdue).length };
+  }
+  if (name === "purchase_requests_status") {
+    if (!perms(auth, "purchases.read")) return { error: "صلاحيتك لا تسمح بعرض طلبات الشراء" };
+    const l = await listRequests(t, C, {});
+    return { total: l.rows.length, counts: l.counts, waiting: l.rows.filter((x: any) => x.status === "SUBMITTED").slice(0, 6), rfq: l.rows.filter((x: any) => x.status === "RFQ").slice(0, 6) };
+  }
+  if (name === "fx_revaluation") {
+    if (!perms(auth, "accounting.read")) return { error: "صلاحيتك لا تسمح بعرض إعادة تقييم العملات" };
+    return fxPreview(t, C, isDate(input.date) ? input.date : today());
   }
   if (name === "item_costs") { if (!perms(auth, "reports.read")) return { error: "صلاحيتك لا تسمح بعرض التكاليف والهوامش" }; return costStatus(t, C); }
   if (name === "explain_change") { if (!perms(auth, "reports.read")) return { error: "صلاحيتك لا تسمح بعرض التقارير" }; return explainChange(t, C, input); }

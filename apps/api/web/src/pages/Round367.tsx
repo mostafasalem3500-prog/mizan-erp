@@ -281,23 +281,24 @@ export function CouponsCard({ plans, canWrite }: { plans: any[]; canWrite: boole
   return (
     <div className="card" data-coupons><div className="card-h"><h3>كوبونات الخصم</h3>{canWrite && <button className="btn sm" data-coupon-new onClick={() => setEd({ pct: "", periods: "1" })}>＋ كوبون</button>}</div>
       {!data.length ? <Empty text="لا كوبونات — الكوبون يخفض سعر أول الفترات للمشترك الجديد" /> : <div className="table-wrap"><table className="tbl compact"><thead><tr><th>الرمز</th><th>الوصف</th><th className="n">الخصم</th><th className="n">فترات</th><th className="n">استُخدم</th><th>صالح حتى</th><th>الخطة</th><th></th></tr></thead>
-        <tbody>{data.map((c) => <tr key={c.id} data-coupon={c.code}><td><b className="num">{c.code}</b>{!c.usable && <span className="badge gray" style={{ marginInlineStart: 6 }}>غير صالح</span>}</td><td>{c.name}</td><td className="n">{c.pct}%</td><td className="n">{c.periods}</td><td className="n">{c.used}{c.maxUses ? ` / ${c.maxUses}` : ""}</td><td>{c.validUntil || "—"}</td><td>{c.planName || "كل الخطط"}</td>
-          <td>{canWrite && <><button className="btn sm ghost" onClick={() => setEd({ ...c, pct: String(c.pct), periods: String(c.periods), maxUses: c.maxUses ?? "", validUntil: c.validUntil || "" })}>تعديل</button><button className="btn sm ghost" aria-label="حذف الكوبون" onClick={() => confirmDlg(c.used ? "الكوبون مستخدم — سيوقَف ولا يُحذف. متابعة؟" : "حذف الكوبون؟") && run(async () => { await api(`/subs/coupons/${c.id}`, { method: "DELETE" }); reload(); }, "تم")}>🗑</button></>}</td></tr>)}</tbody></table></div>}
+        <tbody>{data.map((c) => <tr key={c.id} data-coupon={c.code}><td><b className="num">{c.code}</b>{!c.usable && <span className="badge gray" style={{ marginInlineStart: 6 }}>غير صالح</span>}</td><td>{c.name}</td><td className="n">{c.pct !== null ? `${c.pct}%` : `${c.amount} للفترة`}</td><td className="n">{c.periods}</td><td className="n">{c.used}{c.maxUses ? ` / ${c.maxUses}` : ""}</td><td>{c.validUntil || "—"}</td><td>{c.planName || "كل الخطط"}</td>
+          <td>{canWrite && <><button className="btn sm ghost" onClick={() => setEd({ ...c, pct: c.pct === null ? "" : String(c.pct), periods: String(c.periods), maxUses: c.maxUses ?? "", validUntil: c.validUntil || "" })}>تعديل</button><button className="btn sm ghost" aria-label="حذف الكوبون" onClick={() => confirmDlg(c.used ? "الكوبون مستخدم — سيوقَف ولا يُحذف. متابعة؟" : "حذف الكوبون؟") && run(async () => { await api(`/subs/coupons/${c.id}`, { method: "DELETE" }); reload(); }, "تم")}>🗑</button></>}</td></tr>)}</tbody></table></div>}
       {ed && <CouponModal c={ed} plans={plans} onClose={(s) => { setEd(null); if (s) reload(); }} />}
     </div>
   );
 }
 function CouponModal({ c, plans, onClose }: { c: any; plans: any[]; onClose: (saved?: boolean) => void }) {
-  const [f, setF] = useState<any>({ code: c.code || "", name: c.name || "", pct: c.pct, periods: c.periods, maxUses: c.maxUses ?? "", validUntil: c.validUntil || "", planId: c.planId || "", isActive: c.isActive !== false });
+  const [f, setF] = useState<any>({ code: c.code || "", name: c.name || "", kind: c.kind || "PCT", pct: c.pct ?? "", amount: c.amount ?? "", periods: c.periods, maxUses: c.maxUses ?? "", validUntil: c.validUntil || "", planId: c.planId || "", isActive: c.isActive !== false });
   const { run, busy } = useAction();
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
-  const save = () => run(async () => { await api(c.id ? `/subs/coupons/${c.id}` : "/subs/coupons", { method: c.id ? "PUT" : "POST", body: { ...f, pct: Number(f.pct), periods: Number(f.periods), maxUses: f.maxUses === "" ? null : Number(f.maxUses), validUntil: f.validUntil || null, planId: f.planId || null } }); onClose(true); }, "حُفظ الكوبون");
+  const save = () => run(async () => { await api(c.id ? `/subs/coupons/${c.id}` : "/subs/coupons", { method: c.id ? "PUT" : "POST", body: { ...f, pct: f.kind === "AMOUNT" ? null : Number(f.pct), amount: f.kind === "AMOUNT" ? Number(f.amount) : null, periods: Number(f.periods), maxUses: f.maxUses === "" ? null : Number(f.maxUses), validUntil: f.validUntil || null, planId: f.planId || null } }); onClose(true); }, "حُفظ الكوبون");
   return (
-    <Modal title={c.id ? "تعديل كوبون" : "كوبون خصم جديد"} onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-coupon-save disabled={busy || !f.code || !(Number(f.pct) > 0)} onClick={save}>حفظ</button></>}>
+    <Modal title={c.id ? "تعديل كوبون" : "كوبون خصم جديد"} onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-coupon-save disabled={busy || !f.code || !(Number(f.kind === "AMOUNT" ? f.amount : f.pct) > 0)} onClick={save}>حفظ</button></>}>
       <div className="form-grid">
         <Field label="رمز الكوبون" hint="حروف لاتينية وأرقام"><Input data-coupon-code value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} dir="ltr" /></Field>
         <Field label="الوصف"><Input value={f.name} onChange={set("name")} /></Field>
-        <Field label="نسبة الخصم %"><NumInput data-coupon-pct value={f.pct} onChange={set("pct")} /></Field>
+        <Field label="نوع الخصم"><Select data-coupon-kind value={f.kind} onChange={set("kind")}><option value="PCT">نسبة مئوية</option><option value="AMOUNT">مبلغ ثابت من كل فترة</option></Select></Field>
+        {f.kind === "AMOUNT" ? <Field label="مبلغ الخصم من الفترة (قبل الضريبة)"><NumInput data-coupon-amount value={f.amount} onChange={set("amount")} /></Field> : <Field label="نسبة الخصم %"><NumInput data-coupon-pct value={f.pct} onChange={set("pct")} /></Field>}
         <Field label="لعدد من الفترات" hint="كم فاتورة دورية يُطبَّق عليها"><NumInput data-coupon-periods value={f.periods} onChange={set("periods")} /></Field>
         <Field label="حد مرات الاستخدام" hint="فارغ = بلا حد"><NumInput value={f.maxUses} onChange={set("maxUses")} /></Field>
         <Field label="صالح حتى"><Input type="date" value={f.validUntil} onChange={set("validUntil")} /></Field>
@@ -342,6 +343,11 @@ export function RentalsKpiPage() {
   );
 }
 
+/** 3.70.0 — damage valued after the return invoice: billed on an invoice of its own. */
+function ChargeDamages({ contractId, onDone }: { contractId: string; onDone: () => void }) {
+  const { run, busy } = useAction();
+  return <button className="btn sm primary" data-charge-damages disabled={busy} onClick={() => confirmDlg("فوترة الأضرار المقيَّمة في محاضر الاستلام على المستأجر؟") && run(async () => { await api(`/rentals/contracts/${contractId}/charge-damages`, { method: "POST" }); onDone(); }, "صدرت فاتورة الأضرار")}>فوترة الأضرار</button>;
+}
 /** Hand-over records of a rental contract: what each asset was like when delivered and when it came back. */
 export function InspectionsCard({ contractId, canWrite }: { contractId: string; canWrite: boolean }) {
   const { data, reload } = useFetch<any>(`/rentals/contracts/${contractId}/inspections`);
@@ -349,13 +355,13 @@ export function InspectionsCard({ contractId, canWrite }: { contractId: string; 
   const [print, setPrint] = useState<any>(null);
   if (!data) return null;
   return (
-    <div className="card" data-inspections><div className="card-h"><h3>محاضر التسليم والاستلام</h3></div>
+    <div className="card" data-inspections><div className="card-h"><h3>محاضر التسليم والاستلام</h3>{canWrite && ["RETURNED", "CLOSED"].includes(data.status) && data.assets.some((a: any) => a.in?.damageAmount > 0 && !a.in?.charged) && <ChargeDamages contractId={contractId} onDone={reload} />}</div>
       <div className="table-wrap"><table className="tbl compact"><thead><tr><th>الأصل</th><th>التسليم</th><th>الاستلام</th><th>الفرق</th><th></th></tr></thead>
         <tbody>{data.assets.map((a: any) => <tr key={a.assetId} data-inspect-asset={a.code}>
           <td>{a.name} <span className="small muted">{a.code}</span></td>
           {(["out", "in"] as const).map((k) => { const x = a[k]; return <td key={k} className="small">{x ? <>{x.date}{x.meter !== null && <> · عداد {nn(x.meter, 0)}</>}{x.fuelPct !== null && <> · وقود {x.fuelPct}%</>}{x.failed > 0 && <span className="badge amber" style={{ marginInlineStart: 4 }}>{x.failed} ملاحظة</span>} <button className="btn sm ghost" onClick={() => setPrint({ a, x, kind: k })}>🖨</button></> : <span className="muted">لم يُسجَّل</span>}
             {canWrite && data.status !== "CANCELLED" && <button className="btn sm ghost" data-inspect={k} onClick={() => setEd({ a, kind: k === "out" ? "OUT" : "IN", cur: x })}>{x ? "تعديل" : k === "out" ? "＋ محضر تسليم" : "＋ محضر استلام"}</button>}</td>; })}
-          <td className="small" data-inspect-diff>{a.meterUsed !== null && <div>استخدام {nn(a.meterUsed, 0)} {a.meterUnit || ""}</div>}{a.fuelDiff !== null && a.fuelDiff !== 0 && <div className={a.fuelDiff < 0 ? "neg-val" : ""}>الوقود {a.fuelDiff > 0 ? "+" : ""}{a.fuelDiff}%</div>}{a.damages.length > 0 && <div className="neg-val" data-inspect-damages>أضرار جديدة: {a.damages.map((d: any) => d.name).join("، ")}</div>}</td>
+          <td className="small" data-inspect-diff>{a.meterUsed !== null && <div>استخدام {nn(a.meterUsed, 0)} {a.meterUnit || ""}</div>}{a.fuelDiff !== null && a.fuelDiff !== 0 && <div className={a.fuelDiff < 0 ? "neg-val" : ""}>الوقود {a.fuelDiff > 0 ? "+" : ""}{a.fuelDiff}%</div>}{a.damages.length > 0 && <div className="neg-val" data-inspect-damages>أضرار جديدة: {a.damages.map((d: any) => d.name).join("، ")}</div>}{a.in?.damageAmount > 0 && <div data-inspect-damage-amount>قيمة الأضرار {money(a.in.damageAmount)} — {a.in.charged ? "فُوترت" : "لم تُفوتر بعد"}</div>}</td>
           <td></td></tr>)}</tbody></table></div>
       {ed && <InspectionModal contractId={contractId} a={ed.a} kind={ed.kind} cur={ed.cur} onClose={(s) => { setEd(null); if (s) reload(); }} />}
       {print && <Modal wide title={print.kind === "out" ? "محضر تسليم" : "محضر استلام"} onClose={() => setPrint(null)} footer={<><button className="btn" onClick={() => setPrint(null)}>إغلاق</button><PrintBtn /></>}>
@@ -372,10 +378,10 @@ export function InspectionsCard({ contractId, canWrite }: { contractId: string; 
 function InspectionModal({ contractId, a, kind, cur, onClose }: { contractId: string; a: any; kind: "OUT" | "IN"; cur: any; onClose: (saved?: boolean) => void }) {
   const base: any[] = cur?.items?.length ? cur.items : (kind === "IN" && a.out?.items?.length ? a.out.items.map((i: any) => ({ name: i.name, ok: true, note: "" })) : a.checklist.map((name: string) => ({ name, ok: true, note: "" })));
   const [items, setItems] = useState<any[]>(base);
-  const [f, setF] = useState<any>({ date: cur?.date || today(), meter: cur?.meter ?? (kind === "OUT" ? a.meter ?? "" : ""), fuelPct: cur?.fuelPct ?? "", notes: cur?.notes || "", receiver: cur?.receiver || "" });
+  const [f, setF] = useState<any>({ date: cur?.date || today(), meter: cur?.meter ?? (kind === "OUT" ? a.meter ?? "" : ""), fuelPct: cur?.fuelPct ?? "", notes: cur?.notes || "", receiver: cur?.receiver || "", damageAmount: cur?.damageAmount || "" });
   const { run, busy } = useAction();
   const upd = (i: number, patch: any) => setItems(items.map((x, k) => (k === i ? { ...x, ...patch } : x)));
-  const save = () => run(async () => { await api(`/rentals/contracts/${contractId}/inspections`, { body: { kind, assetId: a.assetId, ...f, meter: f.meter === "" ? null : Number(f.meter), fuelPct: f.fuelPct === "" ? null : Number(f.fuelPct), items } }); onClose(true); }, "حُفظ المحضر");
+  const save = () => run(async () => { await api(`/rentals/contracts/${contractId}/inspections`, { body: { kind, assetId: a.assetId, ...f, meter: f.meter === "" ? null : Number(f.meter), fuelPct: f.fuelPct === "" ? null : Number(f.fuelPct), damageAmount: kind === "IN" ? Number(f.damageAmount || 0) : 0, items } }); onClose(true); }, "حُفظ المحضر");
   return (
     <Modal wide title={`${kind === "OUT" ? "محضر تسليم" : "محضر استلام"} — ${a.name}`} onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-inspect-save disabled={busy} onClick={save}>حفظ</button></>}>
       <div className="form-grid">
@@ -383,6 +389,7 @@ function InspectionModal({ contractId, a, kind, cur, onClose }: { contractId: st
         <Field label={`قراءة العداد${a.meterUnit ? ` (${a.meterUnit})` : ""}`} hint={kind === "IN" && a.out?.meter !== null && a.out?.meter !== undefined ? `عند التسليم ${a.out.meter}` : undefined}><NumInput data-inspect-meter value={f.meter} onChange={(e: any) => setF({ ...f, meter: e.target.value })} /></Field>
         <Field label="الوقود %"><NumInput data-inspect-fuel value={f.fuelPct} onChange={(e: any) => setF({ ...f, fuelPct: e.target.value })} /></Field>
         <Field label={kind === "OUT" ? "اسم المستلم (المستأجر)" : "اسم المسلِّم (المستأجر)"}><Input value={f.receiver} onChange={(e) => setF({ ...f, receiver: e.target.value })} /></Field>
+        {kind === "IN" && <Field label="قيمة الأضرار قبل الضريبة" hint={cur?.charged ? "فُوترت — لا تتغير" : "تُضاف إلى فاتورة الإرجاع، أو تُفوتر وحدها إن كان العقد مُرجعاً"}><NumInput data-inspect-damage disabled={!!cur?.charged} value={f.damageAmount} onChange={(e: any) => setF({ ...f, damageAmount: e.target.value })} /></Field>}
       </div>
       <table className="tbl compact" data-inspect-items><thead><tr><th>البند</th><th style={{ width: 130 }}>الحالة</th><th>ملاحظة</th><th></th></tr></thead>
         <tbody>{items.map((x, i) => <tr key={i}><td><Input value={x.name} aria-label="البند" onChange={(e) => upd(i, { name: e.target.value })} /></td>

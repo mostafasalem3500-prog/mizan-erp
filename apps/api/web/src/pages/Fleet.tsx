@@ -303,9 +303,10 @@ export function IncidentsPage() {
 }
 function IncidentModal({ vehicleId, onClose }: { vehicleId?: string; onClose: (s?: boolean) => void }) {
   const meta = useMeta();
-  const [f, setF] = useState<any>({ vehicleId: vehicleId || "", kind: "VIOLATION", date: today(), reference: "", description: "", place: "", driverName: "", amount: "", borneBy: "COMPANY" });
+  const [f, setF] = useState<any>({ vehicleId: vehicleId || "", kind: "VIOLATION", date: today(), reference: "", description: "", place: "", driverName: "", amount: "", borneBy: "COMPANY", employeeId: "" });
   const { run, busy } = useAction();
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
+  const emps = useFetch<any[]>(f.borneBy === "DRIVER" ? "/employees" : null, [f.borneBy]);
   return (
     <Modal title="مخالفة مرورية / حادث" onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-incident-save disabled={busy || !f.vehicleId} onClick={() => run(async () => { await api("/fleet/incidents", { body: { ...f, amount: Number(f.amount || 0) } }); onClose(true); }, "سُجّلت")}>حفظ</button></>}>
       <div className="form-grid">
@@ -316,6 +317,7 @@ function IncidentModal({ vehicleId, onClose }: { vehicleId?: string; onClose: (s
         <Field label={f.kind === "VIOLATION" ? "قيمة المخالفة" : "تكلفة الإصلاح / التحمل"}><NumInput data-incident-amount value={f.amount} onChange={set("amount")} /></Field>
         <Field label="يتحمله"><Select data-incident-borne value={f.borneBy} onChange={set("borneBy")}>{opts(meta?.borne)}</Select></Field>
         <Field label="السائق" hint="سائق المركبة في ذلك اليوم إن تُرك"><Input value={f.driverName} onChange={set("driverName")} /></Field>
+        {f.borneBy === "DRIVER" && <Field label="ملف الموظف (السائق)" hint="تُسدَّد عنه وتُخصم من راتبه سلفةً بالأقساط — يُعرف تلقائياً من تكليف المركبة إن تُرك"><Select data-incident-employee value={f.employeeId} onChange={set("employeeId")}><option value="">— تلقائياً من تكليف المركبة —</option>{(emps.data || []).filter((e: any) => e.isActive !== false).map((e: any) => <option key={e.id} value={e.id}>{e.name}</option>)}</Select></Field>}
         <Field label="المكان"><Input value={f.place} onChange={set("place")} /></Field>
         <Field label="الوصف" span3><Input value={f.description} onChange={set("description")} /></Field>
       </div>
@@ -324,12 +326,16 @@ function IncidentModal({ vehicleId, onClose }: { vehicleId?: string; onClose: (s
 }
 function PayIncidentModal({ i, onClose }: { i: any; onClose: (s?: boolean) => void }) {
   const { can } = useCompanyContext();
-  const [f, setF] = useState<any>({ date: today(), payAccountId: "" });
+  const [f, setF] = useState<any>({ date: today(), payAccountId: "", installment: "" });
   const { run, busy } = useAction();
   const books = i.borneBy === "COMPANY" && i.amount > 0 && can("expenses.write");
-  return <Modal narrow title={`سداد — ${i.kindAr} ${i.reference || ""}`} onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-pay-save disabled={busy} onClick={() => run(async () => { await api(`/fleet/incidents/${i.id}/pay`, { body: { date: f.date, payAccountId: books ? f.payAccountId || null : null } }); onClose(true); }, "أُقفلت")}>تأكيد</button></>}>
+  // 3.70.0: what the driver bears, paid by the establishment, becomes an advance to him recovered from his salary
+  const driver = i.borneBy === "DRIVER" && i.amount > 0 && can("payments.write");
+  return <Modal narrow title={`سداد — ${i.kindAr} ${i.reference || ""}`} onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-pay-save disabled={busy} onClick={() => run(async () => { await api(`/fleet/incidents/${i.id}/pay`, { body: { date: f.date, payAccountId: books || driver ? f.payAccountId || null : null, installment: Number(f.installment) || undefined } }); onClose(true); }, "أُقفلت")}>تأكيد</button></>}>
     <Field label="تاريخ السداد"><Input type="date" value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
-    {books ? <Field label="الدفع من" hint="يُسجَّل مصروفاً؛ اتركه فارغاً لإقفالها بلا قيد"><PayAccount data-pay-account value={f.payAccountId} onChange={(v) => setF({ ...f, payAccountId: v })} empty="— بلا قيد —" /></Field> : <p className="small muted">{i.borneBy === "COMPANY" ? "تُقفل بلا قيد (تسجيل المصروف يحتاج صلاحية المصروفات)." : `يتحملها ${i.borneByAr}: تُقفل بلا قيد على المنشأة.`}</p>}
+    {driver && <><Field label="سددتها المنشأة من" hint="تُسجَّل سلفةً على السائق (مدين: سلف وعهد الموظفين) وتُخصم من راتبه؛ اتركه فارغاً إن سددها هو"><PayAccount data-pay-account value={f.payAccountId} onChange={(v) => setF({ ...f, payAccountId: v })} empty="— سددها السائق بنفسه —" /></Field>
+      {f.payAccountId && <Field label="القسط الشهري من راتبه" hint="فارغ = تُخصم كاملة من الراتب القادم"><NumInput data-pay-installment value={f.installment} placeholder={String(i.amount)} onChange={(e: any) => setF({ ...f, installment: e.target.value })} /></Field>}</>}
+    {books ? <Field label="الدفع من" hint="يُسجَّل مصروفاً؛ اتركه فارغاً لإقفالها بلا قيد"><PayAccount data-pay-account value={f.payAccountId} onChange={(v) => setF({ ...f, payAccountId: v })} empty="— بلا قيد —" /></Field> : driver ? null : <p className="small muted">{i.borneBy === "COMPANY" ? "تُقفل بلا قيد (تسجيل المصروف يحتاج صلاحية المصروفات)." : `يتحملها ${i.borneByAr}: تُقفل بلا قيد على المنشأة.`}</p>}
     <p className="small"><b>{money(i.amount)}</b> — {i.vehicle} ({i.plate})</p></Modal>;
 }
 

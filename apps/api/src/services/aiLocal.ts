@@ -10,6 +10,7 @@ import { LESSONS } from "../shared/lessons";
 
 import { fixTypos, numberWords, nearestExamples, capabilities } from "./aiUnderstand";
 import { crmAnswer, incentiveAnswer, myTargetsAnswer, commissionAnswer, assetAnswer, maintAnswer, fleetAnswer, costsAnswer, explainAnswer } from "./aiAnswers369";
+import { contractsAnswer, requestsAnswer, fxAnswer } from "./aiAnswers370";
 export type LocalCtx = { accounts: any[]; cash: any[]; today: string; vatRate: number; currency: string; subscription?: { active: boolean; readOnly: boolean; daysLeft: number | null; reason?: string; plan?: string; maxUsers?: number; desktop?: boolean; device?: string | null } };
 type Out = { content: any[]; stop_reason: string; usage: { input_tokens: number; output_tokens: number }; escalate?: string; suggest?: string[] };
 
@@ -791,6 +792,9 @@ async function agentCore(body: { messages: any[] }, ctx: LocalCtx): Promise<Out>
     if (prev.name === "asset_status") return say(assetAnswer(res, ctx.currency), ["ما حالة الصيانة؟", "ما حالة الأسطول؟", "افحص الدفاتر"]);
     if (prev.name === "maintenance_status") return say(maintAnswer(res, ctx.currency), ["ما حالة الأسطول؟", "ما حالة الأصول الثابتة؟", "أين تذهب المصروفات؟"]);
     if (prev.name === "fleet_status") return say(fleetAnswer(res, ctx.currency), ["ما حالة الصيانة؟", "ما حالة الأصول الثابتة؟", "أين تذهب المصروفات؟"]);
+    if (prev.name === "contracts_status") return say(contractsAnswer(res, ctx.currency), ["من لم يسدد؟", "ما ربحية المشاريع؟", "ما حالة طلبات الشراء؟"]);
+    if (prev.name === "purchase_requests_status") return say(requestsAnswer(res, ctx.currency), ["ما حالة المقاولات والمستخلصات؟", "ماذا أطلب من المخزون؟", "مستحقات الموردين"]);
+    if (prev.name === "fx_revaluation") return say(fxAnswer(res, ctx.currency), ["من لم يسدد؟", "افحص الدفاتر", "حلّل الوضع المالي"]);
     if (prev.name === "item_costs") return say(costsAnswer(res, ctx.currency), ["ما الأكثر مبيعاً؟", "ماذا أطلب من المخزون؟", "لماذا تغيّر الربح؟"]);
     if (prev.name === "explain_change") return say(explainAnswer(res, ctx.currency), res.metric === "expenses" ? ["أين تذهب المصروفات؟", "لماذا تغيّر الربح؟", "حلّل الوضع المالي"] : res.metric === "sales" ? ["لماذا تغيّر الربح؟", "المبيعات حسب العميل", "ما حالة فرص البيع؟"] : ["لماذا تغيّرت المبيعات؟", "لماذا تغيّرت المصروفات؟", "ما الأصناف التي تُباع بأقل من تكلفتها؟"]);
     if (prev.name === "business_query") return say(dataAnswer(res, ctx.currency), whyChips(res) || NEXT[res.metric] || NEXT.summary);
@@ -871,6 +875,10 @@ async function agentCore(body: { messages: any[] }, ctx: LocalCtx): Promise<Out>
       if (/(حاله|وضع|ملخص|تقرير|قيمه|اجمالي|كم) (ال)?(اصول الثابته|اصول ثابته|اصولنا الثابته)|(حاله|وضع|ملخص|تقرير) (ال)?(اصول|اهلاك)|(كم|اجمالي|مجموع|قيمه|مبلغ) (ال)?(اهلاك|مجمع الاهلاك)|(ال)?اهلاك (هذا |ه)?(الشهر|الشهري|السنه)|(ال)?اهلاك (ال)?(متاخر|مرحل|غير المرحل)|صافي القيمه الدفتريه|القيمه الدفتريه (لل|ل)?اصول|(ال)?اصول (ال)?(مهلكه|المهلكه بالكامل)|هل (ال)?اهلاك (مرحل|متاخر)/.test(n)) return call("asset_status", {});
       if (/(حاله|وضع|ملخص|تقرير|اخبار|متابعه) (ال)?(صيانه|اعطال|معدات)|(اوامر|امر) (ال)?(عمل|صيانه)|(بلاغات|بلاغ) (ال)?(اعطال|عطل|صيانه)|(كم|عدد) (ال)?(اعطال|عطل)|(ال)?صيانه (ال)?(وقائيه|دوريه)|(ال)?(معدات|اجهزه|الات|مكائن|مكاين) (ال)?(متوقفه|معطله|عطلانه|واقفه)|(^| )(mttr|mtbf)( |$|؟)|جاهزيه (ال)?(معدات|الات)|(تكلفه|تكاليف) (ال)?صيانه|متوسط زمن (ال)?اصلاح/.test(n)) return call("maintenance_status", P);
       if (/(حاله|وضع|ملخص|تقرير|اخبار|تكلفه|تكاليف|مصاريف|مصروفات) (ال)?(اسطول|سيارات|مركبات)|(استهلاك|تكلفه|مصروف|مصاريف|مصروفات) (ال)?وقود|(كم|عدد) (ال)?(سيارات|مركبات|مخالفات)|(ال)?(استمارات|استماره|رخص السير|تامين السيارات|تامين المركبات|فحص دوري|رخص القياده|وثائق السيارات|وثائق المركبات) .{0,16}(تنتهي|منتهي|المنتهيه|قريب|تجديد)|تكلفه (ال)?(كيلو|كيلومتر|كم)( |$|؟)|مخالفات (ال)?(مرور|مروريه|سيارات|مركبات)|(ال)?(سيارات|مركبات) (ال)?(متوقفه|في الصيانه)/.test(n)) return call("fleet_status", P);
+      // 3.70.0: contracting, purchase requisitions, foreign-currency revaluation
+      if (/(حاله|وضع|ملخص|تقرير|متابعه) (ال)?(مقاولات|عقود|مستخلصات|مشاريع المقاولات)|(ال)?مستخلصات|(ال)?مستخلص |(كم|اجمالي|مجموع|قيمه) (ال)?(محتجزات|ضمان الاعمال)|(ال)?محتجزات|(ال)?دفعات (ال)?مقدمه (ل|من )?(العقود|المالك|المقاول)|مقاولي (ال)?باطن|مقاول (ال)?باطن|(ال)?عقود (مع )?(ال)?(مالك|ملاك)|نسبه (ال)?(انجاز|الانجاز|التنفيذ)/.test(n)) return call("contracts_status", {});
+      if (/(حاله|وضع|ملخص|تقرير|متابعه|كم) (ال)?طلبات (ال)?شراء|طلب(ات)? (ال)?شراء (بانتظار|تنتظر|معلقه|متاخره|معتمده)|(ال)?(عروض|عرض) (ال)?(اسعار|سعر) (ال)?(موردين|مورد)|مقارنه (ال)?(عروض|اسعار) (ال)?(موردين|الموردين)|ترسيه/.test(n)) return call("purchase_requests_status", {});
+      if (/اعاده تقييم (ال)?(عملات|عمله|ارصده|رصيد)|(فروق|فرق) (ال)?(عمله|عملات|صرف) (ال)?غير (ال)?محققه|تقييم (ال)?(ارصده|رصيد|مستندات|فواتير) (ب)?(ال)?(عملات|عمله|دولار)|(ال)?ارصده (ب)?(ال)?(عملات|عمله) (ال)?اجنبيه/.test(n)) return call("fx_revaluation", {});
       if (/(اصناف|منتجات|بضاعه|سلع) .{0,28}(اقل من (ال)?تكلف|تحت (ال)?تكلف|دون (ال)?تكلف|بخساره|خاسره|هامش(ها)? (ضعيف|منخفض|قليل)|ارتفعت تكلف|زادت تكلف|غلي سعر|غليت)|(تباع|نبيع|بعنا|بنبيع|يباع) .{0,14}(باقل من|تحت|دون) .{0,8}(تكلف)|(هوامش|هامش) (ال)?(اصناف|منتجات|ربح الاصناف)|(تكاليف|تكلفه) (ال)?(اصناف|منتجات|بضاعه)|(ال)?(اسعار|سعر) (ال)?(مقترحه|مقترح)|(تسعير|اسعر|نسعر) (ال)?(اصناف|منتجات)|(ارتفاع|زياده|غلاء) (ال)?(تكلفه|تكاليف|اسعار الشراء|اسعار الموردين)|تحليل (ال)?(تكاليف|هوامش)|(حاله|وضع|ملخص|تقرير) (ال)?(تكاليف|هوامش)/.test(n)) return call("item_costs", {});
     }
   }

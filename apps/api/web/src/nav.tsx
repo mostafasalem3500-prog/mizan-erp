@@ -11,7 +11,7 @@ import { useFavs } from "./pages/Learn";
 export type NavItem = { to: string; label: string; perm: string; sa?: boolean; eg?: boolean; company?: boolean; action?: boolean; /** only for a user who is a sales representative */ rep?: boolean };
 export type NavGroup = { key: string; ic: string; label: string; to?: string; perm?: string; items?: NavItem[] };
 /** 3.54.0: the activity-specific sections sit in their own menu tab, so the accounting menu stays short. */
-export const SECTOR_KEYS = ["sectors", "resto", "mfg", "rent", "subs", "estore", "maint", "fleet"];
+export const SECTOR_KEYS = ["sectors", "resto", "mfg", "rent", "subs", "estore", "maint", "fleet", "contract"];
 const tabOf = (key?: string) => (key && SECTOR_KEYS.includes(key) ? "sector" : "main");
 
 export const NAV_TREE: NavGroup[] = [
@@ -53,6 +53,14 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/mfg/reports", label: "تقارير التصنيع والانحرافات", perm: "mfg.read", company: true },
     { to: "/mfg/kpi", label: "مؤشرات التصنيع والتوقفات (OEE)", perm: "mfg.read", company: true },
     { to: "/reports-center?m=mfg", label: "تقارير التصنيع التفصيلية", perm: "reports.read", company: true },
+  ] },
+  { key: "contract", ic: "🏗️", label: "المقاولات والمستخلصات", items: [
+    { to: "/contracts?new=1", label: "عقد جديد", perm: "sales.write", action: true, company: true },
+    { to: "/contracts", label: "عقود المالكين ومستخلصاتها", perm: "sales.read", company: true },
+    { to: "/contracts?tab=SUBCONTRACT", label: "عقود مقاولي الباطن", perm: "purchases.read", company: true },
+    { to: "/projects", label: "المشاريع وربحيتها", perm: "reports.read", company: true },
+    { to: "/purchase-requests", label: "طلبات الشراء للمشاريع", perm: "purchases.read", company: true },
+    { to: "/reports-center?m=contract", label: "تقارير المقاولات التفصيلية", perm: "reports.read", company: true },
   ] },
   { key: "rent", ic: "🔑", label: "التأجير", items: [
     { to: "/rentals/contracts?new=1", label: "عقد إيجار جديد", perm: "sales.write", action: true },
@@ -110,6 +118,8 @@ export const NAV_TREE: NavGroup[] = [
   { key: "purchases", ic: "📦", label: "المشتريات", items: [
     { to: "/purchases/invoices?new=INVOICE", label: "فاتورة مشتريات جديدة", perm: "purchases.write", action: true },
     { to: "/suppliers?new=1", label: "مورد جديد", perm: "partners.write", action: true },
+    { to: "/purchase-requests?new=1", label: "طلب شراء جديد", perm: "purchases.read", action: true, company: true },
+    { to: "/purchase-requests", label: "طلبات الشراء ومقارنة العروض", perm: "purchases.read", company: true },
     { to: "/purchases/invoices", label: "فواتير المشتريات", perm: "purchases.read" },
     { to: "/purchases/orders", label: "أوامر الشراء", perm: "purchases.read" },
     { to: "/purchases/returns", label: "مرتجعات المشتريات", perm: "purchases.read" },
@@ -190,6 +200,7 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/assets", label: "الأصول الثابتة والإهلاك", perm: "assets.read", company: true },
     { to: "/fixed-assets/policy", label: "سياسة الإهلاك وفئات الأصول", perm: "assets.read", company: true },
     { to: "/fixed-assets/movement", label: "حركة الأصول وفحص الاحتساب", perm: "assets.read", company: true },
+    { to: "/fx-revaluation", label: "إعادة تقييم أرصدة العملات الأجنبية", perm: "accounting.read", company: true },
     { to: "/amortizations", label: "المدفوع مقدماً والإيرادات المؤجلة", perm: "accounting.read", company: true },
     { to: "/ecl", label: "مخصص الديون المشكوك فيها", perm: "accounting.read", company: true },
     { to: "/leases", label: "عقود الإيجار (حق الاستخدام)", perm: "accounting.read", company: true },
@@ -205,6 +216,7 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/hr/documents", label: "وثائق الموظفين وانتهاؤها", perm: "hr.read", company: true },
     { to: "/payroll", label: "مسيرات الرواتب", perm: "hr.read", company: true },
     { to: "/payroll/attendance", label: "الحضور والانصراف", perm: "hr.read", company: true },
+    { to: "/hr/shifts", label: "الورديات ومواعيدها", perm: "hr.read", company: true },
     { to: "/payroll/items", label: "الإضافي والحسميات والجزاءات", perm: "hr.read", company: true },
     { to: "/payroll/employees", label: "الموظفون", perm: "hr.read", company: true },
     { to: "/incentives", label: "الحوافز والأهداف", perm: "hr.read", company: true },
