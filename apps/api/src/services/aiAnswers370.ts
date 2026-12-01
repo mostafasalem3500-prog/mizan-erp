@@ -17,6 +17,7 @@ export function contractsAnswer(r: any, cur: string): string {
     r.top?.length ? `\n**أكبر العقود:**\n${r.top.map((x: any) => `- ${x.number} «${x.title}» — ${x.partnerName}: ${Math.round(x.pctDone)}% منفّذ، مستحق ${money(x.due)}${x.overdue ? " ⚠ تجاوز موعد الإنجاز" : ""}`).join("\n")}` : "",
     r.drafts ? `⚠ ${r.drafts} مستخلص مسودة لم يُرحَّل` : "",
     r.overdue ? `⚠ ${r.overdue} عقد تجاوز موعد إنجازه` : "",
+    r.retentionDue?.length ? `\n**محتجزات حان موعدها (انتهاء الضمان):**\n${r.retentionDue.map((x: any) => `- ${x.number} «${x.title}»: ${money(x.balance)} ${cur} — ${x.side === "CLIENT" ? "تُحصَّل من المالك" : "تُصرف لمقاول الباطن"} في ${x.due}`).join("\n")}` : "",
     "\n[العقود](/contracts) · [عقود مقاولي الباطن](/contracts?tab=SUBCONTRACT) · [تقارير المقاولات](/reports-center?m=contract)",
   ]);
 }

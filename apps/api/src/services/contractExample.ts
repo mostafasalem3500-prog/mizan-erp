@@ -6,13 +6,14 @@
  *    a third certificate left as a draft;
  *  • a subcontract for the electrical works with one certificate posted (retention payable);
  *  • a requisition awaiting approval, and one sent to three suppliers with their prices typed in, ready to award;
- *  • an evening shift with one employee on it.
+ *  • an evening shift with one employee on it, and (3.71) a morning shift with a second employee rotating between the two;
+ *  • (3.71) a 12-month warranty on the owner's contract.
  */
 import { Db } from "../db/pool";
 import { today, addDays } from "../lib/core";
 import * as ct from "./contracting";
 import * as pr from "./purchasereq";
-import { saveShift, assignShift } from "./hrshifts";
+import { saveShift, assignShift, setRotation } from "./hrshifts";
 import { createPayment } from "./payments";
 
 export async function seedContractExample(t: Db, company: any, user: { id: string; name: string }) {
@@ -27,7 +28,7 @@ export async function seedContractExample(t: Db, company: any, user: { id: strin
 
   // ── the owner's contract ──
   let k = await ct.saveContract(t, C, user.name, { title: "إنشاء مبنى إداري — حي الروضة", partnerId: owner.id, projectId: prj.id, reference: "RD-2026-118", contractDate: D(-80), startDate: D(-75), endDate: D(120),
-    advancePct: 10, retentionPct: 5, taxCode: "S", isDemo: true, items: [
+    advancePct: 10, retentionPct: 5, warrantyMonths: 12, taxCode: "S", isDemo: true, items: [
       { code: "1.1", description: "أعمال الحفر والردم", unit: "م3", qty: 2400, rate: 28 },
       { code: "1.2", description: "خرسانة عادية للنظافة", unit: "م3", qty: 120, rate: 320 },
       { code: "2.1", description: "خرسانة مسلحة للقواعد والأعمدة والأسقف", unit: "م3", qty: 850, rate: 520 },
@@ -77,6 +78,9 @@ export async function seedContractExample(t: Db, company: any, user: { id: strin
 
   // ── an evening shift ──
   const sh = await saveShift(t, C, { name: "الوردية المسائية", workStart: "16:00", workHours: 8, graceMinutes: 15, otThreshold: 0.5, weekend: [5], isDemo: true });
-  const emp = await t.maybe(`SELECT id FROM employees WHERE company_id=$1 AND is_demo AND is_active ORDER BY code DESC LIMIT 1`, [C]);
-  if (emp) await assignShift(t, C, sh.id, [emp.id]);
+  const emps = await t.rows(`SELECT id FROM employees WHERE company_id=$1 AND is_demo AND is_active ORDER BY code DESC LIMIT 2`, [C]);
+  if (emps[0]) await assignShift(t, C, sh.id, [emps[0].id]);
+  // 3.71.0: a morning shift, and a second employee rotating morning ⇄ evening every week from the Saturday four weeks ago
+  const mo = await saveShift(t, C, { name: "الوردية الصباحية", workStart: "07:00", workHours: 8, graceMinutes: 10, otThreshold: 0.5, weekend: [5], isDemo: true });
+  if (emps[1]) { const d = new Date(`${td}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 28 - ((d.getUTCDay() + 1) % 7)); await setRotation(t, C, { employeeIds: [emps[1].id], shifts: [mo.id, sh.id], weeks: 1, from: d.toISOString().slice(0, 10) }); }
 }

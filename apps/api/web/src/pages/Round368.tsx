@@ -271,6 +271,8 @@ function UnimpairModal({ a, onClose }: { a: any; onClose: (s?: boolean) => void 
 /** 3.70.0 — part of the asset sold or scrapped: its share of cost, depreciation and residual value leaves the register. */
 function PartialModal({ a, onClose }: { a: any; onClose: (s?: boolean) => void }) {
   const [f, setF] = useState<any>({ date: today(), qty: "", pct: "", proceeds: "", vatAmount: "", accountId: "", note: "", quantity: a.quantity ?? "" });
+  // 3.71.0: the sale tax is filled from the proceeds (it was only a placeholder, so a part sold went out without its output tax)
+  useEffect(() => { setF((x: any) => ({ ...x, vatAmount: x.proceeds ? (Number(x.proceeds) * VAT()).toFixed(2) : "" })); }, [f.proceeds]);
   const { run, busy } = useAction();
   const share = a.quantity ? Number(f.qty) / a.quantity : Number(f.pct) / 100;
   const costOut = Math.round(a.cost * share * 100) / 100, accOut = Math.round(a.accumulated * share * 100) / 100, gain = Number(f.proceeds || 0) - (costOut - accOut);
@@ -284,7 +286,7 @@ function PartialModal({ a, onClose }: { a: any; onClose: (s?: boolean) => void }
       {a.quantity ? <Field label={`العدد المستبعد من ${nn(a.quantity, 3)}`}><NumInput data-partial-qty value={f.qty} onChange={(e: any) => setF({ ...f, qty: e.target.value })} /></Field>
         : <Field label="النسبة المستبعدة %" hint="أو سجّل للأصل كمية (عدد الوحدات) من «تعديل البيانات» ليُستبعد بالعدد"><NumInput data-partial-pct value={f.pct} onChange={(e: any) => setF({ ...f, pct: e.target.value })} /></Field>}
       <Field label="المتحصلات قبل الضريبة (إن بيع)"><NumInput data-partial-proceeds value={f.proceeds} onChange={(e: any) => setF({ ...f, proceeds: e.target.value })} /></Field>
-      {Number(f.proceeds) > 0 && <><Field label="ضريبة البيع"><NumInput value={f.vatAmount} placeholder={String(Math.round(Number(f.proceeds) * VAT() * 100) / 100)} onChange={(e: any) => setF({ ...f, vatAmount: e.target.value })} /></Field>
+      {Number(f.proceeds) > 0 && <><Field label="ضريبة البيع"><NumInput data-partial-vat value={f.vatAmount} onChange={(e: any) => setF({ ...f, vatAmount: e.target.value })} /></Field>
         <Field label="استُلمت في"><PayAccount data-partial-account value={f.accountId} onChange={(v) => setF({ ...f, accountId: v })} /></Field></>}
       {share > 0 && share < 1 && <p className="small">يخرج من التكلفة {money(costOut)} ومن مجمع الإهلاك {money(accOut)} — القيمة الدفترية الخارجة {money(costOut - accOut)} — {gain >= 0 ? "ربح" : "خسارة"} {money(Math.abs(gain))}</p>}
       <p className="small muted">يُرحَّل إهلاك الأشهر السابقة أولاً، ثم يُستبعد الجزء بنسبته من التكلفة والمجمع والقيمة التخريدية، ويُهلك الباقي على العمر الباقي.</p>
