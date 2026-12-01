@@ -24,7 +24,7 @@ ok(all(p.get('phone') for p in cus if p['code']!='WALKIN'), 'every demo customer
 print('FAILS',lib.fails)
 pr=c('/projects'); rows=pr.get('rows') or pr
 P=[x for x in rows if x.get('kind')=='PROJECT']; CC=[x for x in rows if x.get('kind')=='CENTER']
-ok(len(P)==2 and len(CC)==2, f'demo has 2 projects and 2 cost centres ({len(P)}/{len(CC)})')
+ok(len(P)==3 and len(CC)==2, f'demo has 3 projects (the third is the contracting example) and 2 cost centres ({len(P)}/{len(CC)})')
 det=c(f"/projects/{P[0]['id']}"); print('  project keys', [k for k in det.keys()][:14]); print('  ', {k:det[k] for k in det if k in ('revenue','cost','profit','margin','totals')})
 # purge then load again must work and keep the books tied
 c('/demo/purge',{}); pr=c('/projects'); rows=pr['rows'] if isinstance(pr,dict) else pr; ok(len(rows)==0,'purging the demo removes its centres and projects'); tb=c(f'/reports/trial-balance?from={y}-01-01&to={d}'); ok(near(tb['totals']['debit'],0),'purging leaves empty books')
@@ -34,7 +34,7 @@ for _ in range(600):
     if s.get('demoLoaded') and not (s.get('demoJob') or {}).get('running'): break
     time.sleep(1)
 it=c('/reports/integrity'); ch=it.get('checks') or it; ok(all(x['ok'] for x in ch),'after reloading the demo the integrity checks still pass')
-pr=c('/projects'); rows=pr.get('rows') or pr; ok(len(rows)==4,'reload does not duplicate centres/projects')
+pr=c('/projects'); rows=pr.get('rows') or pr; ok(len(rows)==5,'reload does not duplicate centres/projects')
 print('FAILS',lib.fails)
 dr=c(f'/reports/daily?date={d}'); neg=[a for a in dr['cash'] if a['closing']<0]; ok(not neg, 'no cash or bank account of the demo is overdrawn: '+', '.join(f"{a['name']} {a['closing']}" for a in neg))
 print('FAILS',lib.fails)
