@@ -213,7 +213,11 @@ export async function getRequest(t: Db, C: string, id: string) {
     decidedBy: r.decidedBy, decidedAt: r.decidedAt, decisionNote: r.decisionNote, award: r.award, isDemo: r.isDemo,
     estimate: r2((r.lines || []).reduce((a: number, l: any) => a + n(l.estPrice) * n(l.qty), 0)),
     quotes: docs.filter((d) => d.kind === "QUOTATION").map((d) => ({ id: d.id, number: d.number, status: d.status, partnerName: d.partnerName, total: n(d.total), leadDays: d.leadDays })),
-    orders: docs.filter((d) => d.kind === "ORDER").map((d) => ({ id: d.id, number: d.number, status: d.status, partnerName: d.partnerName, total: n(d.total) })) };
+    orders: docs.filter((d) => d.kind === "ORDER").map((d) => ({ id: d.id, number: d.number, status: d.status, partnerName: d.partnerName, total: n(d.total) })),
+    // 3.71.0: the suppliers' invoices for the orders (converted from them), so the request shows what was received and billed
+    invoices: docs.filter((d) => d.kind === "INVOICE").map((d) => ({ id: d.id, number: d.number, status: d.status, partnerName: d.partnerName, total: n(d.total) })),
+    received: r2(docs.filter((d) => d.kind === "INVOICE" && d.status === "POSTED").reduce((a: number, d: any) => a + n(d.total), 0)),
+    ordered: r2(docs.filter((d) => d.kind === "ORDER").reduce((a: number, d: any) => a + n(d.total), 0)) };
 }
 export async function listRequests(t: Db, C: string, q: any = {}, mineOf?: string | null) {
   const st = STATUS_AR[q.status] ? q.status : null;

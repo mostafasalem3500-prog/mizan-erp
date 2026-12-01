@@ -309,7 +309,10 @@ async function runTool(t: Db, company: any, name: string, input: any, auth?: Aut
     const l = await listContracts(t, C, {});
     const live = l.rows.filter((x: any) => ["ACTIVE", "COMPLETED"].includes(x.status));
     const drafts = (await t.one(`SELECT COUNT(*)::int c FROM proj_certificates WHERE company_id=$1 AND status='DRAFT'`, [C])).c;
-    return { totals: l.totals, top: [...live].sort((a: any, b: any) => b.value - a.value).slice(0, 5), drafts, overdue: live.filter((x: any) => x.overdue).length };
+    const soon = new Date(Date.now() + 33 * 864e5).toISOString().slice(0, 10);
+    return { totals: l.totals, top: [...live].sort((a: any, b: any) => b.value - a.value).slice(0, 5), drafts, overdue: live.filter((x: any) => x.overdue).length,
+      // 3.71.0: retention whose warranty ends within 30 days
+      retentionDue: l.rows.filter((x: any) => x.retentionBalance > 0 && x.retentionDue && x.retentionDue <= soon).map((x: any) => ({ number: x.number, title: x.title, side: x.side, balance: x.retentionBalance, due: x.retentionDue })) };
   }
   if (name === "purchase_requests_status") {
     if (!perms(auth, "purchases.read")) return { error: "صلاحيتك لا تسمح بعرض طلبات الشراء" };

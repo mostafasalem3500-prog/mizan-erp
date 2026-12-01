@@ -57,6 +57,8 @@ r370.get("/contract-certificates/:id", h(async (req) => { await guard(req, "cert
 r370.put("/contract-certificates/:id", h(async (req) => { await guard(req, "certificate", true); const c = await ct.getCertificate(db, cid(req), p(req).id); return tx((t) => ct.saveCertificate(t, cid(req), actor(req), c.contractId, req.body || {}, c.id)); }));
 r370.delete("/contract-certificates/:id", h(async (req) => { await guard(req, "certificate", true); await tx((t) => ct.deleteCertificate(t, cid(req), p(req).id)); return { ok: true }; }));
 r370.post("/contract-certificates/:id/post", h(async (req) => { await guard(req, "certificate", true); const r = await tx((t) => ct.postCertificate(t, req.company, actor(req), p(req).id, { overrideCreditLimit: overCredit(req) })); await audit(req, "POST", "contract_certificate", r.id, { number: r.number, work: r.workValue, retention: r.retention, recovery: r.recoveryNet }); return r; }));
+// 3.71.0: the last posted certificate cancelled by a credit note on its invoice and a debit note giving back the recovery
+r370.post("/contract-certificates/:id/cancel", h(async (req) => { await guard(req, "certificate", true); const r = await tx((t) => ct.cancelCertificate(t, req.company, actor(req), p(req).id, req.body || {})); await audit(req, "CANCEL", "contract_certificate", r.id, { number: r.number, reason: r.cancelReason }); return r; }));
 r370.post("/contracts/:id/retention/release", h(async (req) => {
   await guard(req, "contract", true); if (!can(req.auth.role, "payments.write")) deny("تحصيل المحتجزات أو صرفها يحتاج صلاحية السندات");
   const r = await tx((t) => ct.releaseRetention(t, cid(req), actor(req), p(req).id, req.body || {})); await audit(req, "RETENTION_RELEASE", "contract", r.id, { amount: num(req.body?.amount) }); return r;
@@ -94,6 +96,7 @@ r370.get("/hr/shifts", perm("hr.read"), h(async (req) => sh.listShifts(db, cid(r
 r370.post("/hr/shifts", perm("hr.write"), h(async (req) => { const r = await tx((t) => sh.saveShift(t, cid(req), req.body || {})); await audit(req, "CREATE", "hr_shift", r.id, { name: r.name }); return r; }));
 r370.put("/hr/shifts/:id", perm("hr.write"), h(async (req) => tx((t) => sh.saveShift(t, cid(req), req.body || {}, p(req).id))));
 r370.delete("/hr/shifts/:id", perm("hr.write"), h(async (req) => { await tx((t) => sh.deleteShift(t, cid(req), p(req).id)); await audit(req, "DELETE", "hr_shift", p(req).id, {}); return { ok: true }; }));
+r370.post("/hr/shifts/rotation", perm("hr.write"), h(async (req) => { const r = await tx((t) => sh.setRotation(t, cid(req), req.body || {})); await audit(req, "UPDATE", "hr_shift", null, { rotation: req.body?.shifts, employees: req.body?.employeeIds?.length }); return r; }));
 r370.post("/hr/shifts/assign", perm("hr.write"), h(async (req) => tx((t) => sh.assignShift(t, cid(req), req.body?.shiftId || null, req.body?.employeeIds))));
 
 // ─────────────────────────── rentals ───────────────────────────

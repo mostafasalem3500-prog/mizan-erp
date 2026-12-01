@@ -651,6 +651,11 @@ export async function accountantAlerts(t: Db, companyId: string, td: string) {
   const ctr = await n(`SELECT (SELECT COUNT(*) FROM proj_certificates WHERE company_id=$1 AND status='DRAFT' AND created_at < now() - interval '7 days')::int d, (SELECT COUNT(*) FROM proj_contracts WHERE company_id=$1 AND status='ACTIVE' AND end_date < $2)::int l`, [companyId, td]);
   if (ctr.d) items.push({ level: "warn", text: `${ctr.d} مستخلص مسودة منذ أكثر من أسبوع لم يُرحَّل`, to: "/contracts", count: ctr.d });
   if (ctr.l) items.push({ level: "warn", text: `${ctr.l} عقد مقاولات تجاوز موعد إنجازه ولم يصدر مستخلصه الختامي`, to: "/contracts", count: ctr.l });
+  // 3.71.0: retention whose warranty ends within 30 days (or has ended) and is still held
+  const rd = await n(`SELECT COUNT(*) FILTER (WHERE side='CLIENT')::int c, COUNT(*) FILTER (WHERE side='SUBCONTRACT')::int s FROM proj_contracts WHERE company_id=$1 AND retention_held - retention_released > 0.004
+      AND handover_date IS NOT NULL AND warranty_months IS NOT NULL AND (handover_date + make_interval(months => warranty_months)) <= ($2::date + 30)`, [companyId, td]);
+  if (rd.c) items.push({ level: "warn", text: `${rd.c} عقد انتهى ضمانه أو ينتهي خلال 30 يوماً ومحتجزاته لدى المالك لم تُحصَّل`, to: "/contracts", count: rd.c });
+  if (rd.s) items.push({ level: "info", text: `${rd.s} عقد مقاول باطن انتهى ضمانه أو ينتهي خلال 30 يوماً ومحتجزاته لم تُصرف`, to: "/contracts?tab=SUBCONTRACT", count: rd.s });
   // 3.68.0: maintenance, the fleet's papers, and the warehouses' own limits
   const ma = await maintAlerts(t, companyId);
   if (ma.down) items.push({ level: "warn", text: `${ma.down} معدة أو مركبة متوقفة بسبب عطل`, to: "/maintenance/orders?status=OPEN_ALL", count: ma.down });
