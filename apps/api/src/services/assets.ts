@@ -286,6 +286,8 @@ export async function updateAsset(t: Db, C: string, id: string, b: any) {
   if (b.categoryId !== undefined) { const c = b.categoryId ? await t.one(`SELECT id, name FROM asset_categories WHERE id=$1 AND company_id=$2`, [b.categoryId, C], "فئة الأصل غير موجودة") : null; set.categoryId = c?.id || null; if (c) set.category = c.name; }
   for (const [k, max] of [["location", 200], ["custodian", 120], ["serialNo", 80], ["tag", 60], ["notes", 1000]] as [string, number][]) if (b[k] !== undefined) set[k] = text(b[k], max);
   if (b.warrantyEnd !== undefined) set.warrantyEnd = isDate(b.warrantyEnd) ? b.warrantyEnd : null;
+  // 3.70.0: how many units the asset is (10 computers), so a part of it can be disposed of by count
+  if (b.quantity !== undefined) { const q = b.quantity === null || b.quantity === "" ? null : r3(num(b.quantity)); if (q !== null && !(q > 0)) throw bad("الكمية يجب أن تكون أكبر من صفر"); set.quantity = q; }
   if (!Object.keys(set).length) return a;
   return t.update("fixed_assets", { id, companyId: C }, set);
 }
@@ -462,8 +464,77 @@ export async function impairAsset(t: Db, C: string, user: string, id: string, b:
   a = await t.one(`SELECT * FROM fixed_assets WHERE id=$1`, [a.id]);
   const left = r2(nbv - amount);
   await rebase(t, C, a, { months: Math.max(1, months), salvage: Math.min(num(a.salvageValue), left), date });
-  await event(t, C, a, user, "IMPAIRMENT", date, amount, { nbvBefore: nbv, nbvAfter: left }, b.note, e!.id);
+  await event(t, C, a, user, "IMPAIRMENT", date, amount, { nbvBefore: nbv, nbvAfter: left, monthsLeft: Math.max(1, months) }, b.note, e!.id);
   return t.one(`SELECT * FROM fixed_assets WHERE id=$1`, [a.id]);
+}
+
+/**
+ * 3.70.0 — an impairment reversed (IAS 36.117): the value came back. Never more than was impaired, and never above what the
+ * asset would carry had it not been impaired — the depreciation the impairment saved since then (straight line over the
+ * months that were left when it was recorded) comes off the impairment that may be written back.
+ */
+export async function reverseImpairment(t: Db, C: string, user: string, id: string, b: any) {
+  const date = b.date || today(); if (!isDate(date)) throw bad("التاريخ غير صحيح");
+  const amount = r2(num(b.amount)); if (amount <= 0) throw bad("مبلغ عكس الاضمحلال يجب أن يكون أكبر من صفر");
+  let a = await catchUp(t, C, user, await locked(t, C, id), date);
+  const imp = num(a.impairment); if (!(imp > 0)) throw bad("لا اضمحلال مسجَّل على هذا الأصل");
+  const evs = await t.rows(`SELECT date, kind, amount, data FROM asset_events WHERE asset_id=$1 AND kind IN ('IMPAIRMENT','IMPAIRMENT_REVERSAL') ORDER BY date, created_at`, [a.id]);
+  let saved = 0;
+  for (const e of evs.filter((x: any) => x.kind === "IMPAIRMENT")) {
+    const left = Math.max(1, num(e.data?.monthsLeft) || 1), passed = Math.max(0, monthsDiff(firstOf(ds(e.date)), firstOf(date)));
+    saved += num(e.amount) * Math.min(1, passed / left);
+  }
+  const cap = r2(Math.max(0, imp - saved));
+  if (amount > cap + 0.001) throw bad(`أقصى ما يُعكس الآن ${cap} — ${saved > 0 ? `الاضمحلال المسجل ${r2(imp)} ناقص ما وفّره من إهلاك منذ تسجيله (${r2(saved)})` : "مبلغ الاضمحلال المسجل"}`);
+  const gainAcc = await ensureNear(t, C, "IMPAIRMENT_REVERSAL", "OTHER_INCOME", "عكس خسائر اضمحلال الأصول", "Impairment Reversals", 30);
+  const e = await post(t, C, { date, type: "ASSET", sourceType: "ASSET", sourceId: a.id, reference: a.code, branchId: a.branchId || null, memo: `عكس اضمحلال ${a.code} — ${a.name}`, isDemo: a.isDemo, createdBy: user,
+    lines: [{ account: a.accDepAccountId, debit: amount, description: `عكس اضمحلال ${a.name}` }, { account: gainAcc, credit: amount, costCenterId: a.costCenterId || null, description: `عكس اضمحلال ${a.name}` }] });
+  const months = monthsLeft(a), nbv = r2(num(a.cost) - num(a.accumulated));
+  await t.exec(`UPDATE fixed_assets SET accumulated = accumulated - $2, impairment = impairment - $2 WHERE id=$1`, [a.id, amount]);
+  a = await t.one(`SELECT * FROM fixed_assets WHERE id=$1`, [a.id]);
+  await rebase(t, C, a, { months: Math.max(1, months), date });
+  await event(t, C, a, user, "IMPAIRMENT_REVERSAL", date, amount, { nbvBefore: nbv, nbvAfter: r2(nbv + amount), cap }, b.note, e!.id);
+  return t.one(`SELECT * FROM fixed_assets WHERE id=$1`, [a.id]);
+}
+
+/**
+ * 3.70.0 — part of an asset sold or scrapped (3 of 10 computers, a share of a building): the same share of its cost, its
+ * accumulated depreciation and its residual value leaves the register; the rest goes on depreciating over the months left.
+ */
+export async function partialDispose(t: Db, C: string, user: string, id: string, b: any) {
+  const date = b.date || today(); if (!isDate(date)) throw bad("التاريخ غير صحيح");
+  let a = await catchUp(t, C, user, await locked(t, C, id), date);
+  const qty = num(a.quantity);
+  let share = 0;
+  if (b.qty !== undefined && b.qty !== null && b.qty !== "") { if (!(qty > 0)) throw bad("لم تُسجَّل كمية للأصل — حدد النسبة المستبعدة"); share = num(b.qty) / qty; }
+  else share = num(b.pct) / 100;
+  if (!(share > 0) || share >= 1) throw bad(qty > 0 ? `الكمية المستبعدة بين 0 و${qty} (للكل استخدم «استبعاد / بيع»)` : "النسبة المستبعدة بين 0 و100% (للكل استخدم «استبعاد / بيع»)");
+  const cost = num(a.cost), acc = num(a.accumulated), imp = num(a.impairment);
+  const costOut = r2(cost * share), accOut = r2(acc * share), impOut = r2(imp * share), salvageOut = r2(num(a.salvageValue) * share);
+  const nbvOut = r2(costOut - accOut);
+  const p = r2(num(b.proceeds)), vat = r2(num(b.vatAmount));
+  if (p < 0 || vat < 0) throw bad("المتحصلات لا تكون سالبة");
+  if (vat > 0 && !(p > 0)) throw bad("لا ضريبة دون متحصلات بيع");
+  const gainLoss = r2(p - nbvOut);
+  const label = qty > 0 ? `${r3(qty * share)} من ${qty}` : `${r2(share * 100)}%`;
+  const lines: any[] = [];
+  if (accOut > 0) lines.push({ account: a.accDepAccountId, debit: accOut, description: `استبعاد جزئي ${a.name} (${label})` });
+  lines.push({ account: a.assetAccountId, credit: costOut, description: `استبعاد جزئي ${a.name} (${label})` });
+  if (p > 0) {
+    if (b.partnerId) { await t.one(`SELECT id FROM partners WHERE id=$1 AND company_id=$2`, [b.partnerId, C], "العميل غير موجود"); lines.push({ key: "AR", debit: r2(p + vat), partnerId: b.partnerId, description: `بيع جزء من ${a.name}` }); }
+    else { if (b.accountId) await t.one(`SELECT id FROM accounts WHERE id=$1 AND company_id=$2 AND is_cash_bank`, [b.accountId, C], "اختر صندوقاً أو بنكاً"); lines.push({ ...(b.accountId ? { account: b.accountId } : { key: "CASH" }), debit: r2(p + vat), description: `متحصلات بيع جزء من ${a.name}` }); }
+    if (vat > 0) lines.push({ key: "VAT_OUT", credit: vat, description: `ضريبة بيع جزء من أصل ${a.code}` });
+  }
+  if (gainLoss > 0) lines.push({ key: "OTHER_INCOME", credit: gainLoss, description: `ربح بيع جزء من ${a.name}` });
+  if (gainLoss < 0) lines.push({ key: "GENERAL_EXPENSE", debit: -gainLoss, costCenterId: a.costCenterId || null, description: `خسارة استبعاد جزء من ${a.name}` });
+  const e = await post(t, C, { date, type: "ASSET", sourceType: "ASSET", sourceId: a.id, reference: a.code, branchId: a.branchId || null, memo: `استبعاد جزئي ${a.code} — ${a.name} (${label})`, createdBy: user, isDemo: a.isDemo, lines });
+  const months = monthsLeft(a);
+  await t.exec(`UPDATE fixed_assets SET cost = cost - $2, accumulated = accumulated - $3, impairment = impairment - $4, partial_out = partial_out + $5, salvage_value = salvage_value - $6, quantity = CASE WHEN quantity IS NULL THEN NULL ELSE quantity * (1 - $7::numeric) END WHERE id=$1`,
+    [a.id, costOut, accOut, impOut, r2(accOut - impOut), salvageOut, share]);
+  a = await t.one(`SELECT * FROM fixed_assets WHERE id=$1`, [a.id]);
+  if (a.method !== "NONE" && a.status === "ACTIVE") await rebase(t, C, a, { months: Math.max(1, months), salvage: num(a.salvageValue), date });
+  await event(t, C, a, user, "PARTIAL_DISPOSAL", date, p, { share: r2(share * 100), label, costOut, accOut, impOut, nbvOut, gainLoss, vat }, b.note, e!.id);
+  return { asset: await t.one(`SELECT * FROM fixed_assets WHERE id=$1`, [a.id]), costOut, accOut, nbvOut, gainLoss, proceeds: p };
 }
 
 /** A move to another branch, cost centre, place or keeper: the next months' depreciation follows the new centre. */
@@ -545,7 +616,8 @@ const shape = (f: any) => {
     method: f.method, methodAr: METHODS[f.method] || f.method, dbRate: f.dbRate === null || f.dbRate === undefined ? null : num(f.dbRate), convention: f.convention, conventionAr: CONVENTIONS[f.convention], depStart: ds(f.depStart) || null, lastDepreciation: ds(f.lastDepreciation) || null, status: f.status,
     openingAccumulated: num(f.openingAccumulated), openingDate: ds(f.openingDate) || null, totalUnits: f.totalUnits === null || f.totalUnits === undefined ? null : num(f.totalUnits), unitsUsed: num(f.unitsUsed), unitName: f.unitName,
     branchId: f.branchId, costCenterId: f.costCenterId, location: f.location, custodian: f.custodian, serialNo: f.serialNo, tag: f.tag, warrantyEnd: ds(f.warrantyEnd) || null, notes: f.notes, disposedAt: ds(f.disposedAt) || null, disposalProceeds: f.disposalProceeds === null || f.disposalProceeds === undefined ? null : num(f.disposalProceeds),
-    assetAccountId: f.assetAccountId, accDepAccountId: f.accDepAccountId, depExpAccountId: f.depExpAccountId, isDemo: f.isDemo };
+    assetAccountId: f.assetAccountId, accDepAccountId: f.accDepAccountId, depExpAccountId: f.depExpAccountId, isDemo: f.isDemo,
+    quantity: f.quantity === null || f.quantity === undefined ? null : num(f.quantity), partialOut: num(f.partialOut) };
 };
 /** The months still to come for an asset, from where its depreciation stands. */
 function projection(f: any) {
@@ -603,7 +675,7 @@ export async function assetMovement(t: Db, C: string, from: string, to: string) 
   if (!isDate(from) || !isDate(to) || from > to) throw bad("الفترة غير صحيحة");
   const assets = await t.rows(`SELECT f.*, c.name class_name FROM fixed_assets f LEFT JOIN asset_categories c ON c.id=f.category_id WHERE f.company_id=$1 AND f.acquisition_date <= $2`, [C, to]);
   const deps = await t.rows(`SELECT asset_id, period_end, amount FROM asset_depreciations WHERE company_id=$1`, [C]);
-  const evs = await t.rows(`SELECT asset_id, date, kind, amount FROM asset_events WHERE company_id=$1 AND kind IN ('ADDITION','IMPAIRMENT')`, [C]);
+  const evs = await t.rows(`SELECT asset_id, date, kind, amount, data FROM asset_events WHERE company_id=$1 AND kind IN ('ADDITION','IMPAIRMENT','IMPAIRMENT_REVERSAL','PARTIAL_DISPOSAL')`, [C]);
   const day0 = (d: string) => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };
   const before = day0(from), groups = new Map<string, any>();
   const zero = () => ({ assets: 0, costOpen: 0, additions: 0, costOut: 0, costClose: 0, accOpen: 0, broughtIn: 0, charge: 0, impairment: 0, accOut: 0, accClose: 0 });
@@ -611,12 +683,15 @@ export async function assetMovement(t: Db, C: string, from: string, to: string) 
     const acq = ds(f.acquisitionDate), gone = ds(f.disposedAt) || (f.status === "DISPOSED" ? acq : "");
     const myDeps = deps.filter((d: any) => d.assetId === f.id).map((d: any) => ({ date: ds(d.periodEnd), amount: num(d.amount) }));
     const adds = evs.filter((e: any) => e.assetId === f.id && e.kind === "ADDITION").map((e: any) => ({ date: ds(e.date), amount: num(e.amount) }));
-    const imps = evs.filter((e: any) => e.assetId === f.id && e.kind === "IMPAIRMENT").map((e: any) => ({ date: ds(e.date), amount: num(e.amount) }));
+    // 3.70.0: an impairment reversed counts as a negative impairment; a part sold takes cost and accumulated depreciation out
+    const imps = evs.filter((e: any) => e.assetId === f.id && (e.kind === "IMPAIRMENT" || e.kind === "IMPAIRMENT_REVERSAL")).map((e: any) => ({ date: ds(e.date), amount: e.kind === "IMPAIRMENT" ? num(e.amount) : -num(e.amount) }));
+    const parts = evs.filter((e: any) => e.assetId === f.id && e.kind === "PARTIAL_DISPOSAL").map((e: any) => ({ date: ds(e.date), cost: num(e.data?.costOut), acc: num(e.data?.accOut) }));
     const sum = (l: any[], upto?: string, after?: string) => r2(l.filter((x) => (!upto || x.date <= upto) && (!after || x.date > after)).reduce((s, x) => s + x.amount, 0));
-    const cost0 = r2(num(f.cost) - sum(adds)), acc0 = r2(num(f.accumulated) - sum(myDeps) - sum(imps)); // what it was recorded with
+    const psum = (k: "cost" | "acc", upto?: string, after?: string) => r2(parts.filter((x) => (!upto || x.date <= upto) && (!after || x.date > after)).reduce((s, x) => s + x[k], 0));
+    const cost0 = r2(num(f.cost) - sum(adds) + psum("cost")), acc0 = r2(num(f.accumulated) - sum(myDeps) - sum(imps) + psum("acc")); // what it was recorded with
     const exists = (d: string) => acq <= d && !(gone && gone <= d);
-    const costAt = (d: string) => (exists(d) ? r2(cost0 + sum(adds, d)) : 0);
-    const accAt = (d: string) => (exists(d) ? r2(acc0 + sum(myDeps, d) + sum(imps, d)) : 0);
+    const costAt = (d: string) => (exists(d) ? r2(cost0 + sum(adds, d) - psum("cost", d)) : 0);
+    const accAt = (d: string) => (exists(d) ? r2(acc0 + sum(myDeps, d) + sum(imps, d) - psum("acc", d)) : 0);
     const outNow = !!gone && gone >= from && gone <= to, inNow = acq >= from;
     if (!exists(before) && !inNow) continue; // left before the period began
     const name = f.className || f.category || "غير مصنّف", g = groups.get(name) || { name, ...zero() };
@@ -626,6 +701,7 @@ export async function assetMovement(t: Db, C: string, from: string, to: string) 
     g.broughtIn = r2(g.broughtIn + (inNow ? acc0 : 0));
     g.charge = r2(g.charge + sum(myDeps.filter((x) => x.date >= from), outNow ? "9999-12-31" : to));
     g.impairment = r2(g.impairment + sum(imps.filter((x) => x.date >= from), to));
+    g.costOut = r2(g.costOut + psum("cost", to, day0(from))); g.accOut = r2(g.accOut + psum("acc", to, day0(from)));
     if (outNow) { g.costOut = r2(g.costOut + num(f.cost)); g.accOut = r2(g.accOut + num(f.accumulated)); }
     g.costClose = r2(g.costClose + costAt(to)); g.accClose = r2(g.accClose + accAt(to));
     groups.set(name, g);
@@ -644,7 +720,7 @@ export async function verifyAssets(t: Db, C: string) {
   const checks: any[] = [];
   const add = (key: string, label: string, bad: any[], level: "bad" | "warn" | "info", okText: string, hint?: string) => checks.push({ key, label, level: bad.length ? level : "ok", count: bad.length, text: bad.length ? hint || "" : okText, sample: bad.slice(0, 8) });
   // 1) what the register says was depreciated = what it started with + the months posted + impairment
-  add("sum", "مجمع إهلاك كل أصل = الافتتاحي + الأشهر المرحّلة + الاضمحلال", live.filter((a: any) => Math.abs(num(a.accumulated) - (num(a.openingAccumulated) + (sums.get(a.id) || 0) + num(a.impairment))) > 0.01).map((a: any) => ({ code: a.code, name: a.name, expected: r2(num(a.openingAccumulated) + (sums.get(a.id) || 0) + num(a.impairment)), actual: num(a.accumulated) })), "bad", "مطابق", "مجمع الإهلاك في السجل لا يساوي مجموع ما رُحّل للأصل");
+  add("sum", "مجمع إهلاك كل أصل = الافتتاحي + الأشهر المرحّلة + الاضمحلال", live.filter((a: any) => Math.abs(num(a.accumulated) - (num(a.openingAccumulated) + (sums.get(a.id) || 0) + num(a.impairment) - num(a.partialOut))) > 0.01).map((a: any) => ({ code: a.code, name: a.name, expected: r2(num(a.openingAccumulated) + (sums.get(a.id) || 0) + num(a.impairment)), actual: num(a.accumulated) })), "bad", "مطابق", "مجمع الإهلاك في السجل لا يساوي مجموع ما رُحّل للأصل");
   // 2) never more than the depreciable amount
   add("cap", "لا أصل أُهلك بأكثر من قيمته القابلة للإهلاك", live.filter((a: any) => a.method !== "NONE" && num(a.accumulated) > r2(num(a.cost) - num(a.salvageValue)) + 0.01).map((a: any) => ({ code: a.code, name: a.name, expected: r2(num(a.cost) - num(a.salvageValue)), actual: num(a.accumulated) })), "bad", "سليم", "مجمع الإهلاك تجاوز التكلفة ناقص القيمة التخريدية");
   // 3) the amount posted so far is what the asset's method gives for the months that passed

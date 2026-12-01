@@ -25,6 +25,17 @@ export function settingsOf(company: any): AttSettings {
   const s = company.accounting?.attendance || {};
   return { workStart: HM.test(s.workStart || "") ? s.workStart : DEF.workStart, workHours: num(s.workHours) > 0 ? num(s.workHours) : DEF.workHours, graceMinutes: s.graceMinutes === undefined ? DEF.graceMinutes : Math.max(0, Math.round(num(s.graceMinutes))), overtimeAfter: s.overtimeAfter === undefined ? DEF.overtimeAfter : Math.max(0, num(s.overtimeAfter)), weekend: Array.isArray(s.weekend) ? s.weekend.map(Number).filter((d: number) => d >= 0 && d <= 6) : DEF.weekend };
 }
+/** 3.70.0: an employee on a work shift is measured by the shift's hours and rest days, not the establishment's. */
+export function settingsFor(base: AttSettings, shift: any | null | undefined): AttSettings {
+  if (!shift) return base;
+  return { workStart: HM.test(shift.workStart || "") ? shift.workStart : base.workStart, workHours: num(shift.workHours) > 0 ? num(shift.workHours) : base.workHours,
+    graceMinutes: shift.graceMinutes === null || shift.graceMinutes === undefined ? base.graceMinutes : Math.max(0, Math.round(num(shift.graceMinutes))),
+    overtimeAfter: shift.otThreshold === null || shift.otThreshold === undefined ? base.overtimeAfter : Math.max(0, num(shift.otThreshold)), weekend: Array.isArray(shift.weekend) ? shift.weekend.map(Number) : base.weekend };
+}
+async function shiftsOf(t: Db, companyId: string) {
+  const rows = await t.rows(`SELECT * FROM hr_shifts WHERE company_id=$1`, [companyId]);
+  return new Map(rows.map((r: any) => [r.id, r]));
+}
 export async function saveSettings(t: Db, companyId: string, b: any) {
   if (b.workStart && !HM.test(b.workStart)) throw bad("بداية الدوام بصيغة HH:MM");
   if (b.workHours !== undefined && !(num(b.workHours) > 0 && num(b.workHours) <= 16)) throw bad("ساعات الدوام بين 1 و16");
@@ -48,8 +59,9 @@ const dow = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
 export async function saveDay(t: Db, company: any, user: string, date: string, rows: any[], source = "MANUAL") {
   if (!isDate(date)) throw bad("التاريخ غير صحيح");
   if (date > today()) throw bad("لا يُسجَّل حضور يوم لم يأتِ");
-  const s = settingsOf(company); const off = s.weekend.includes(dow(date));
-  const emps = await t.rows(`SELECT id FROM employees WHERE company_id=$1`, [company.id]); const ok = new Set(emps.map((e) => e.id));
+  const base = settingsOf(company), shifts = await shiftsOf(t, company.id);
+  const emps = await t.rows(`SELECT id, shift_id FROM employees WHERE company_id=$1`, [company.id]); const ok = new Set(emps.map((e) => e.id));
+  const shiftOf = new Map(emps.map((e) => [e.id, e.shiftId ? shifts.get(e.shiftId) || null : null]));
   let saved = 0;
   for (const r of rows || []) {
     if (!ok.has(r.employeeId)) continue;
@@ -57,10 +69,12 @@ export async function saveDay(t: Db, company: any, user: string, date: string, r
     if (r.status === "" || r.status === null) { await t.exec(`DELETE FROM attendance WHERE employee_id=$1 AND date=$2`, [r.employeeId, date]); continue; }
     const tin = status === "PRESENT" ? hm(r.timeIn) : null, tout = status === "PRESENT" ? hm(r.timeOut) : null;
     if (status === "PRESENT" && ((r.timeIn && !tin) || (r.timeOut && !tout))) throw bad("صيغة الوقت HH:MM");
+    const sh = shiftOf.get(r.employeeId) || null, s = settingsFor(base, sh), off = s.weekend.includes(dow(date));
     const c = compute(s, status, tin, tout, off);
     await t.exec(`INSERT INTO attendance(company_id, employee_id, date, status, time_in, time_out, hours, late_minutes, overtime_hours, note, source, created_by, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now())
       ON CONFLICT (employee_id, date) DO UPDATE SET status=EXCLUDED.status, time_in=EXCLUDED.time_in, time_out=EXCLUDED.time_out, hours=EXCLUDED.hours, late_minutes=EXCLUDED.late_minutes, overtime_hours=EXCLUDED.overtime_hours, note=EXCLUDED.note, source=EXCLUDED.source, created_by=EXCLUDED.created_by, updated_at=now()`,
       [company.id, r.employeeId, date, status, tin, tout, c.hours, c.lateMinutes, c.overtimeHours, r.note ? String(r.note).slice(0, 200) : null, source, user]);
+    await t.exec(`UPDATE attendance SET shift_id=$3 WHERE employee_id=$1 AND date=$2`, [r.employeeId, date, sh?.id || null]);
     saved++;
   }
   return { saved };
@@ -87,7 +101,9 @@ export async function importRows(t: Db, company: any, user: string, rows: any[])
 export async function monthSheet(t: Db, company: any, period: string) {
   if (!/^\d{4}-\d{2}$/.test(period || "")) throw bad("الشهر بصيغة YYYY-MM");
   const s = settingsOf(company); const from = `${period}-01`; const last = new Date(Date.UTC(+period.slice(0, 4), +period.slice(5, 7), 0)).getUTCDate(); const to = `${period}-${String(last).padStart(2, "0")}`;
-  const emps = await t.rows(`SELECT id, code, name, department, basic, housing, transport, other_allow FROM employees WHERE company_id=$1 AND (is_active OR termination_date >= $2) AND (hire_date IS NULL OR hire_date <= $3) ORDER BY code`, [company.id, from, to]);
+  const shifts = await shiftsOf(t, company.id);
+  const leaves = await t.rows(`SELECT employee_id, from_date, to_date FROM employee_leaves WHERE company_id=$1 AND COALESCE(status,'APPROVED')='APPROVED' AND from_date <= $3 AND to_date >= $2`, [company.id, from, to]);
+  const emps = await t.rows(`SELECT id, code, name, department, basic, housing, transport, other_allow, shift_id FROM employees WHERE company_id=$1 AND (is_active OR termination_date >= $2) AND (hire_date IS NULL OR hire_date <= $3) ORDER BY code`, [company.id, from, to]);
   const rows = await t.rows(`SELECT employee_id, date, status, time_in, time_out, hours, late_minutes, overtime_hours, note FROM attendance WHERE company_id=$1 AND date BETWEEN $2 AND $3`, [company.id, from, to]);
   const D = (v: any) => String(v instanceof Date ? v.toISOString() : v).slice(0, 10);
   const days = Array.from({ length: last }, (_, i) => { const d = `${period}-${String(i + 1).padStart(2, "0")}`; return { date: d, off: s.weekend.includes(dow(d)), future: d > today() }; });
@@ -95,8 +111,13 @@ export async function monthSheet(t: Db, company: any, period: string) {
   return { period, settings: s, days, posted, employees: emps.map((e) => {
     const mine = rows.filter((r) => r.employeeId === e.id); const map: Record<string, any> = {};
     for (const r of mine) map[D(r.date)] = { status: r.status, timeIn: r.timeIn, timeOut: r.timeOut, hours: Number(r.hours), late: r.lateMinutes, overtime: Number(r.overtimeHours), note: r.note };
-    return { id: e.id, code: e.code, name: e.name, department: e.department, days: map,
-      summary: { present: mine.filter((r) => r.status === "PRESENT").length, absent: mine.filter((r) => r.status === "ABSENT").length, leave: mine.filter((r) => r.status === "LEAVE").length, lateMinutes: mine.reduce((a, r) => a + r.lateMinutes, 0), lateDays: mine.filter((r) => r.lateMinutes > 0).length, overtimeHours: r2(mine.reduce((a, r) => a + Number(r.overtimeHours), 0)), hours: r2(mine.reduce((a, r) => a + Number(r.hours), 0)) } };
+    // 3.70.0: an approved leave fills the days it covers that have nothing recorded (shown, not stored — the leave is the record)
+    let fromLeave = 0;
+    for (const l of leaves.filter((x) => x.employeeId === e.id)) for (const d of days) if (d.date >= D(l.fromDate) && d.date <= D(l.toDate) && !map[d.date]) { map[d.date] = { status: "LEAVE", hours: 0, late: 0, overtime: 0, fromLeave: true }; fromLeave++; }
+    const sh = e.shiftId ? shifts.get(e.shiftId) : null, es = settingsFor(s, sh);
+    return { id: e.id, code: e.code, name: e.name, department: e.department, days: map, shiftId: sh?.id || null, shiftName: sh?.name || null, shiftColor: sh?.color || null,
+      offDays: days.filter((d) => es.weekend.includes(dow(d.date))).map((d) => d.date), workStart: es.workStart, workHours: es.workHours, leaveFromLeaves: fromLeave,
+      summary: { present: mine.filter((r) => r.status === "PRESENT").length, absent: mine.filter((r) => r.status === "ABSENT").length, leave: mine.filter((r) => r.status === "LEAVE").length + fromLeave, lateMinutes: mine.reduce((a, r) => a + r.lateMinutes, 0), lateDays: mine.filter((r) => r.lateMinutes > 0).length, overtimeHours: r2(mine.reduce((a, r) => a + Number(r.overtimeHours), 0)), hours: r2(mine.reduce((a, r) => a + Number(r.hours), 0)) } };
   }) };
 }
 /** Month totals → payroll transactions (absence days, lateness hours, overtime hours). Re-running replaces what is still open. */

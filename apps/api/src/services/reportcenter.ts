@@ -779,9 +779,13 @@ IMPL["fin.partner-balances"] = async (t, companyId, q) => {
       (SELECT COUNT(*)::int FROM invoices i WHERE i.partner_id=p.id AND i.direction='${dir}' AND i.status='POSTED' AND i.kind='INVOICE' AND i.total-i.amount_paid>0.001 AND i.date <= ${T}${BI}) open_docs,
       (SELECT MAX(i.date) FROM invoices i WHERE i.partner_id=p.id AND i.direction='${dir}' AND i.status='POSTED' AND i.date <= ${T}${BI}) last_doc,
       (SELECT MAX(pm.date) FROM payments pm WHERE pm.partner_id=p.id AND pm.status='POSTED' AND pm.direction='${role === "CUSTOMER" ? "IN" : "OUT"}' AND pm.date <= ${T}) last_payment,
-      COALESCE((SELECT SUM(i.total*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) FROM invoices i WHERE i.partner_id=p.id AND i.direction='${dir}' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE') AND i.date BETWEEN ${T}::date - 365 AND ${T}${BI}),0) volume_12m
+      COALESCE((SELECT SUM(i.total*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) FROM invoices i WHERE i.partner_id=p.id AND i.direction='${dir}' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE') AND i.date BETWEEN ${T}::date - 365 AND ${T}${BI}),0) volume_12m,
+      ${role === "CUSTOMER" ? `COALESCE((SELECT SUM(l.credit-l.debit) FROM journal_lines l JOIN accounts a ON a.id=l.account_id JOIN journal_entries e ON e.id=l.entry_id WHERE l.partner_id=p.id AND a.system_key='AP' AND e.status='POSTED' AND e.date <= ${T}),0)` : "0"} owed
     FROM partners p WHERE ${w.sql} ORDER BY balance DESC`, w.params);
-  let out = rows.map((r) => ({ ...r, balance: r2(r.balance), overdue: r2(r.overdue), volume12m: r2(r.volume12m), available: role === "CUSTOMER" && Number(r.creditLimit) > 0 ? r2(Number(r.creditLimit) - Number(r.balance)) : null, overLimit: role === "CUSTOMER" && Number(r.creditLimit) > 0 && Number(r.balance) > Number(r.creditLimit) ? "تجاوز" : "", _link: `/${role === "CUSTOMER" ? "customers" : "suppliers"}?q=${encodeURIComponent(r.code)}` }));
+  // 3.70.0: the limit is measured as posting measures it — on the net, less what we owe the same party as a supplier, unless the company says gross
+  const netting = role === "CUSTOMER" && (await t.one(`SELECT COALESCE(accounting->>'creditNetting','NET') m FROM companies WHERE id=$1`, [companyId])).m !== "GROSS";
+  const exposure = (r: any) => r2(Number(r.balance) - (netting ? Math.max(0, Number(r.owed)) : 0));
+  let out = rows.map(({ owed, ...r }: any) => ({ ...r, balance: r2(r.balance), overdue: r2(r.overdue), volume12m: r2(r.volume12m), available: role === "CUSTOMER" && Number(r.creditLimit) > 0 ? r2(Number(r.creditLimit) - exposure({ ...r, owed })) : null, overLimit: role === "CUSTOMER" && Number(r.creditLimit) > 0 && exposure({ ...r, owed }) > Number(r.creditLimit) + 0.005 ? "تجاوز" : "", _link: `/${role === "CUSTOMER" ? "customers" : "suppliers"}?q=${encodeURIComponent(r.code)}` }));
   if (q.nonzero === "1") out = out.filter((r) => Math.abs(r.balance) > 0.004 || r.overdue);
   if ((q.groupBy || "partner") === "city") {
     const by = new Map<string, any>();

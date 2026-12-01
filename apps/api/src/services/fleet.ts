@@ -15,6 +15,7 @@ import { Db } from "../db/pool";
 import { bad, conflict, num, r2, isDate, today, addDays } from "../lib/core";
 import { nextNumber } from "../accounting/engine";
 import { createExpense, cancelExpense } from "./expenses";
+import { createLoan, cancelLoan } from "./hr";
 import { ensureNear } from "./manufacturing";
 import * as maint from "./maintenance";
 
@@ -263,7 +264,7 @@ export async function closeTrip(t: Db, C: string, id: string, b: any) {
 }
 
 // ───────────────────────── violations and accidents ─────────────────────────
-const shapeInc = (i: any) => ({ id: i.id, vehicleId: i.vehicleId, vehicle: i.vehicle, plate: i.plate, kind: i.kind, kindAr: INCIDENT_KINDS[i.kind], date: ds(i.date), reference: i.reference, description: i.description, place: i.place, driverName: i.driverName, amount: num(i.amount), borneBy: i.borneBy, borneByAr: BORNE[i.borneBy], status: i.status, statusAr: INCIDENT_STATUS[i.status], paidDate: ds(i.paidDate) || null, expenseId: i.expenseId, notes: i.notes });
+const shapeInc = (i: any) => ({ employeeId: i.employeeId || null, loanId: i.loanId || null, id: i.id, vehicleId: i.vehicleId, vehicle: i.vehicle, plate: i.plate, kind: i.kind, kindAr: INCIDENT_KINDS[i.kind], date: ds(i.date), reference: i.reference, description: i.description, place: i.place, driverName: i.driverName, amount: num(i.amount), borneBy: i.borneBy, borneByAr: BORNE[i.borneBy], status: i.status, statusAr: INCIDENT_STATUS[i.status], paidDate: ds(i.paidDate) || null, expenseId: i.expenseId, notes: i.notes });
 const INC_SQL = `SELECT i.*, v.name vehicle, v.plate FROM fleet_incidents i JOIN fleet_vehicles v ON v.id=i.vehicle_id`;
 export async function listIncidents(t: Db, C: string, o: { vehicleId?: string; kind?: string; status?: string } = {}) {
   const args: any[] = [C]; let w = "";
@@ -279,8 +280,11 @@ export async function saveIncident(t: Db, C: string, b: any, id?: string, o: { i
   const amount = r2(num(b.amount)); if (amount < 0) throw bad("المبلغ لا يكون سالباً");
   // who was driving that day, when the form leaves it empty
   const drv = text(b.driverName, 120) || (await t.maybe(`SELECT driver_name FROM fleet_assignments WHERE vehicle_id=$1 AND from_date <= $2 AND (to_date IS NULL OR to_date >= $2) ORDER BY from_date DESC LIMIT 1`, [v.id, b.date]))?.driverName || v.driverName;
-  const row: any = { vehicleId: v.id, kind: b.kind, date: b.date, reference: text(b.reference, 60), description: text(b.description, 500), place: text(b.place, 160), driverName: drv, amount, borneBy: borne, notes: text(b.notes, 500) };
-  if (id) { const cur = await t.one(`SELECT * FROM fleet_incidents WHERE id=$1 AND company_id=$2`, [id, C], "غير موجود"); if (cur.expenseId) throw conflict("سُدّدت وقُيّدت — ألغِ السداد أولاً"); if (b.status && INCIDENT_STATUS[b.status] && b.status !== "PAID") row.status = b.status; await t.update("fleet_incidents", { id, companyId: C }, row); }
+  // 3.70.0: the employee who was driving — chosen, or the one assigned that day, or the vehicle's — so a fine he bears reaches his payroll
+  let employeeId: string | null = b.employeeId && /^[0-9a-f-]{36}$/i.test(b.employeeId) ? (await t.one(`SELECT id FROM employees WHERE id=$1 AND company_id=$2`, [b.employeeId, C], "الموظف غير موجود")).id : null;
+  if (!employeeId) employeeId = (await t.maybe(`SELECT employee_id FROM fleet_assignments WHERE vehicle_id=$1 AND from_date <= $2 AND (to_date IS NULL OR to_date >= $2) AND employee_id IS NOT NULL ORDER BY from_date DESC LIMIT 1`, [v.id, b.date]))?.employeeId || (v.employeeId && (!text(b.driverName, 120) || text(b.driverName, 120) === v.driverName) ? v.employeeId : null);
+  const row: any = { vehicleId: v.id, kind: b.kind, date: b.date, reference: text(b.reference, 60), description: text(b.description, 500), place: text(b.place, 160), driverName: drv, employeeId, amount, borneBy: borne, notes: text(b.notes, 500) };
+  if (id) { const cur = await t.one(`SELECT * FROM fleet_incidents WHERE id=$1 AND company_id=$2`, [id, C], "غير موجود"); if (cur.expenseId || cur.loanId) throw conflict("سُدّدت وقُيّدت — ألغِ السداد أولاً"); if (b.status && INCIDENT_STATUS[b.status] && b.status !== "PAID") row.status = b.status; await t.update("fleet_incidents", { id, companyId: C }, row); }
   else id = (await t.insert("fleet_incidents", { companyId: C, ...row, isDemo: !!o.isDemo })).id;
   return shapeInc(await t.one(`${INC_SQL} WHERE i.id=$1`, [id]));
 }
@@ -294,19 +298,29 @@ export async function payIncident(t: Db, C: string, user: string, id: string, b:
     const acc = await fleetAccounts(t, C);
     expenseId = await expense(t, C, user, v, { accountId: i.kind === "VIOLATION" ? acc.fines : await maint.maintAccount(t, C), date, amount: num(i.amount), description: `${INCIDENT_KINDS[i.kind]} ${i.reference || ""} — ${v.name} (${v.plate})`.replace(/\s+/g, " "), payAccountId: b.payAccountId, taxCode: i.kind === "VIOLATION" ? "O" : b.taxCode || "S", isDemo: i.isDemo });
   }
-  await t.update("fleet_incidents", { id, companyId: C }, { status: "PAID", paidDate: date, expenseId });
+  // 3.70.0: a fine the driver bears, paid by the establishment, is an advance to him (Dr employee advances / Cr cash),
+  // recovered from his salary in instalments by the payroll — the way any employee advance is
+  let loanId: string | null = null;
+  if (i.borneBy === "DRIVER" && num(i.amount) > 0 && b.payAccountId) {
+    if (!i.employeeId) throw bad("المخالفة على السائق وليس له ملف موظف — اختر الموظف في المخالفة أولاً، أو سجّل سدادها بلا حساب دفع");
+    const loan = await createLoan(t, C, user, { employeeId: i.employeeId, amount: num(i.amount), installment: num(b.installment) > 0 ? num(b.installment) : num(i.amount), accountId: b.payAccountId, date, isDemo: !!i.isDemo,
+      notes: `${INCIDENT_KINDS[i.kind]} ${i.reference || ""} — ${v.name} (${v.plate}) — يتحملها السائق وتُخصم من راتبه`.replace(/\s+/g, " ") });
+    loanId = loan.id;
+  }
+  await t.update("fleet_incidents", { id, companyId: C }, { status: "PAID", paidDate: date, expenseId, loanId });
   return shapeInc(await t.one(`${INC_SQL} WHERE i.id=$1`, [id]));
 }
 export async function unpayIncident(t: Db, C: string, user: string, id: string) {
   const i = await t.one(`SELECT * FROM fleet_incidents WHERE id=$1 AND company_id=$2 FOR UPDATE`, [id, C], "غير موجود");
   if (i.status !== "PAID") throw conflict("ليست مسددة");
   if (i.expenseId) await cancelExpense(t, C, user, i.expenseId);
-  await t.update("fleet_incidents", { id, companyId: C }, { status: "OPEN", paidDate: null, expenseId: null });
+  if (i.loanId) await cancelLoan(t, C, user, i.loanId);
+  await t.update("fleet_incidents", { id, companyId: C }, { status: "OPEN", paidDate: null, expenseId: null, loanId: null });
   return { ok: true };
 }
 export async function deleteIncident(t: Db, C: string, id: string) {
   const i = await t.one(`SELECT * FROM fleet_incidents WHERE id=$1 AND company_id=$2`, [id, C], "غير موجود");
-  if (i.expenseId) throw conflict("سُدّدت وقُيّدت — ألغِ السداد أولاً");
+  if (i.expenseId || i.loanId) throw conflict("سُدّدت وقُيّدت — ألغِ السداد أولاً");
   await t.exec(`DELETE FROM fleet_incidents WHERE id=$1`, [id]);
   return { ok: true };
 }
