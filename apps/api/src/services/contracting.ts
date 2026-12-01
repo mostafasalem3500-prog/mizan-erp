@@ -92,7 +92,7 @@ export async function saveContract(t: Db, C: string, user: string, b: any, id?: 
   if (cur) {
     if (cur.status !== "DRAFT" && (cur.partnerId !== partnerId)) throw conflict("الطرف لا يتغير بعد اعتماد العقد");
     row = await t.update("proj_contracts", { id: cur.id }, head);
-  } else row = await t.insert("proj_contracts", { companyId: C, number: await nextNumber(t, C, side === "CLIENT" ? "CTR" : "SUB", date), ...head, isDemo: !!b.isDemo, createdBy: user });
+  } else row = await t.insert("proj_contracts", { companyId: C, number: await nextNumber(t, C, side === "CLIENT" ? "CTR" : "SCT", date), ...head, isDemo: !!b.isDemo, createdBy: user });
   if (b.items !== undefined) {
     if (cur && cur.status !== "DRAFT") throw conflict("جدول الكميات بعد اعتماد العقد يتغير بأوامر التغيير فقط");
     const items = cleanItems(b.items);
@@ -148,7 +148,7 @@ export async function advanceInvoice(t: Db, company: any, user: string, id: stri
     notes: `دفعة مقدمة — عقد ${ct.number} «${ct.title}»`, isDemo: !!ct.isDemo, pricesIncludeVat: false,
     lines: [{ description: `دفعة مقدمة ${r2(net / value * 100)}% من قيمة العقد ${ct.number}`, qty: 1, unitPrice: net, taxCode: ct.taxCode, accountId: A.advances }] } as any);
   await t.exec(`UPDATE invoices SET contract_id=$2 WHERE id=$1`, [inv.id, ct.id]);
-  const posted = await postInvoice(t, company, inv.id, user);
+  const posted = await postInvoice(t, company, inv.id, user, { overrideCreditLimit: !!b.overrideCreditLimit });
   await t.exec(`UPDATE proj_contracts SET advance_invoice_id=$2, advance_net=$3, updated_at=now() WHERE id=$1`, [ct.id, inv.id, r2(n(posted.taxable))]);
   return getContract(t, C, ct.id);
 }
@@ -275,7 +275,7 @@ export async function deleteCertificate(t: Db, C: string, id: string) {
 }
 
 /** Posts a certificate: the work invoice, the advance recovered by a credit note on the advance invoice, and retention. */
-export async function postCertificate(t: Db, company: any, user: string, id: string) {
+export async function postCertificate(t: Db, company: any, user: string, id: string, opts: { overrideCreditLimit?: boolean } = {}) {
   const C = company.id;
   const c0 = await t.one(`SELECT * FROM proj_certificates WHERE id=$1 AND company_id=$2 FOR UPDATE`, [uid(id), C], "المستخلص غير موجود");
   if (c0.status !== "DRAFT") throw conflict("المستخلص مرحَّل مسبقاً");
@@ -294,7 +294,7 @@ export async function postCertificate(t: Db, company: any, user: string, id: str
       supplierRef: sale ? undefined : `${c0.number}`, notes: `${label}${c0.periodTo ? ` — أعمال حتى ${iso(c0.periodTo)}` : ""}${c0.approvedRef ? ` — اعتماد ${c0.approvedRef}` : ""}`,
       lines: c.lines.filter((l) => l.thisQty > 0).map((l) => ({ description: `${l.code} — ${l.description}`, qty: l.thisQty, unitPrice: l.rate, taxCode: ct.taxCode, accountId: A.work })) } as any);
     await t.exec(`UPDATE invoices SET contract_id=$2 WHERE id=$1`, [inv.id, ct.id]);
-    await postInvoice(t, company, inv.id, user);
+    await postInvoice(t, company, inv.id, user, { overrideCreditLimit: !!opts.overrideCreditLimit });
     invId = inv.id;
   }
   const inv = invId ? await t.one(`SELECT * FROM invoices WHERE id=$1`, [invId]) : null;

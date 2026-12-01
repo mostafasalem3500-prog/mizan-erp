@@ -35,18 +35,18 @@ export async function seedContractExample(t: Db, company: any, user: { id: strin
       { code: "4.1", description: "اللياسة والدهانات", unit: "م2", qty: 6400, rate: 22 },
     ] });
   k = await ct.activateContract(t, C, k.id);
-  k = await ct.advanceInvoice(t, company, user.name, k.id, { date: D(-74) });
+  k = await ct.advanceInvoice(t, company, user.name, k.id, { date: D(-74), overrideCreditLimit: true });
   if (k.advance.total > 0) await createPayment(t, C, user.name, { direction: "IN", partnerId: owner.id, date: D(-70), amount: k.advance.total, accountId: bank.id, allocations: [{ invoiceId: k.advance.invoiceId, amount: k.advance.total }], notes: "تحصيل الدفعة المقدمة — مثال", isDemo: true } as any);
   const I = Object.fromEntries(k.items.map((x: any) => [x.code, x.id]));
   const cert = async (date: number, cum: Record<string, number>, extra: any = {}) => ct.saveCertificate(t, C, user.name, k.id, { date: D(date), periodTo: D(date - 1), lines: Object.entries(cum).map(([c, q]) => ({ itemId: I[c], cumQty: q })), ...extra });
   const c1 = await cert(-45, { "1.1": 2400, "1.2": 120, "2.1": 300 }, { approvedRef: "استشاري-14" });
-  const p1 = await ct.postCertificate(t, company, user.name, c1.id);
+  const p1 = await ct.postCertificate(t, company, user.name, c1.id, { overrideCreditLimit: true });
   if (p1.invoiceId && p1.netDue > 0) await createPayment(t, C, user.name, { direction: "IN", partnerId: owner.id, date: D(-30), amount: p1.netDue, accountId: bank.id, allocations: [{ invoiceId: p1.invoiceId, amount: p1.netDue }], notes: "تحصيل المستخلص الأول — مثال", isDemo: true } as any);
   // the owner asked for a canopy: a new item, and more concrete
   k = await ct.saveVariation(t, C, user.name, k.id, { title: "مظلة المدخل وزيادة الخرسانة", reason: "طلب المالك بالخطاب 22", date: D(-32), lines: [{ itemId: I["2.1"], qtyDelta: 40 }, { code: "5.1", description: "مظلة حديدية للمدخل الرئيسي", unit: "مقطوعية", qtyDelta: 1, rate: 36000 }] });
   k = await ct.decideVariation(t, C, user.name, k.variations[0].id, true);
   const c2 = await cert(-15, { "1.1": 2400, "1.2": 120, "2.1": 760, "3.1": 1800 }, { approvedRef: "استشاري-19" });
-  await ct.postCertificate(t, company, user.name, c2.id);
+  await ct.postCertificate(t, company, user.name, c2.id, { overrideCreditLimit: true });
   await cert(0, { "2.1": 890, "3.1": 3200, "4.1": 2000 }, { notes: "بانتظار اعتماد الاستشاري" });
 
   // ── a subcontract for the electrical works ──

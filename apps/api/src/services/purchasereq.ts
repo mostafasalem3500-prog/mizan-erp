@@ -46,7 +46,7 @@ export async function saveRequest(t: Db, C: string, who: { name: string; id: str
   const v: any = { date, neededBy: b.neededBy || null, department: txt(b.department, 80), costCenterId: cc, warehouseId: wh, priority: PRIORITY_AR[b.priority] ? b.priority : "NORMAL",
     lines: JSON.stringify(await cleanLines(t, C, b.lines)), notes: txt(b.notes, 1000), status: "DRAFT", updatedAt: new Date() };
   const row = cur ? await t.update("purchase_requests", { id: cur.id }, v)
-    : await t.insert("purchase_requests", { companyId: C, number: await nextNumber(t, C, "PRQ", date), requestedBy: who.name, requesterId: who.id, ...v, isDemo: !!b.isDemo });
+    : await t.insert("purchase_requests", { companyId: C, number: await nextNumber(t, C, "PRS", date), requestedBy: who.name, requesterId: who.id, ...v, isDemo: !!b.isDemo });
   if (b.submit) return submitRequest(t, C, row.id);
   return getRequest(t, C, row.id);
 }

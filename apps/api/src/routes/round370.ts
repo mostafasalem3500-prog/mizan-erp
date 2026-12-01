@@ -31,6 +31,8 @@ async function contractSide(C: string, id: string, via: "contract" | "variation"
   if (!r) throw new AppError(404, "غير موجود");
   return r.side as string;
 }
+/** a manager may post over the customer's credit limit, as with invoices (the audit log keeps it) */
+const overCredit = (req: Request) => !!req.body?.overrideCreditLimit && (can(req.auth.role, "override.credit") || !!(req as any).auth.superAdmin);
 const guard = async (req: Request, via: "contract" | "variation" | "certificate", write: boolean) => { if (!canSide(req, await contractSide(cid(req), p(req).id, via), write)) deny(); };
 
 r370.get("/contracts", h(async (req) => {
@@ -44,7 +46,7 @@ r370.put("/contracts/:id", h(async (req) => { await guard(req, "contract", true)
 r370.delete("/contracts/:id", h(async (req) => { await guard(req, "contract", true); await tx((t) => ct.deleteContract(t, cid(req), p(req).id)); await audit(req, "DELETE", "contract", p(req).id, {}); return { ok: true }; }));
 r370.post("/contracts/:id/activate", h(async (req) => { await guard(req, "contract", true); const r = await tx((t) => ct.activateContract(t, cid(req), p(req).id)); await audit(req, "ACTIVATE", "contract", r.id, { number: r.number, value: r.value }); return r; }));
 r370.post("/contracts/:id/status", h(async (req) => { await guard(req, "contract", true); const r = await tx((t) => ct.setContractStatus(t, cid(req), p(req).id, String(req.body?.status || ""))); await audit(req, "STATUS", "contract", r.id, { status: r.status }); return r; }));
-r370.post("/contracts/:id/advance", h(async (req) => { await guard(req, "contract", true); const r = await tx((t) => ct.advanceInvoice(t, req.company, actor(req), p(req).id, req.body || {})); await audit(req, "ADVANCE", "contract", r.id, { amount: r.advance.net }); return r; }));
+r370.post("/contracts/:id/advance", h(async (req) => { await guard(req, "contract", true); const r = await tx((t) => ct.advanceInvoice(t, req.company, actor(req), p(req).id, { ...(req.body || {}), overrideCreditLimit: overCredit(req) })); await audit(req, "ADVANCE", "contract", r.id, { amount: r.advance.net }); return r; }));
 r370.post("/contracts/:id/variations", h(async (req) => { await guard(req, "contract", true); return tx((t) => ct.saveVariation(t, cid(req), actor(req), p(req).id, req.body || {})); }));
 r370.put("/contracts/:id/variations/:vid", h(async (req) => { await guard(req, "contract", true); return tx((t) => ct.saveVariation(t, cid(req), actor(req), p(req).id, req.body || {}, String(req.params.vid))); }));
 r370.post("/contract-variations/:id/approve", h(async (req) => { await guard(req, "variation", true); const r = await tx((t) => ct.decideVariation(t, cid(req), actor(req), p(req).id, true)); await audit(req, "APPROVE", "contract_variation", p(req).id, { contract: r.number }); return r; }));
@@ -54,7 +56,7 @@ r370.post("/contracts/:id/certificates", h(async (req) => { await guard(req, "co
 r370.get("/contract-certificates/:id", h(async (req) => { await guard(req, "certificate", false); return ct.getCertificate(db, cid(req), p(req).id); }));
 r370.put("/contract-certificates/:id", h(async (req) => { await guard(req, "certificate", true); const c = await ct.getCertificate(db, cid(req), p(req).id); return tx((t) => ct.saveCertificate(t, cid(req), actor(req), c.contractId, req.body || {}, c.id)); }));
 r370.delete("/contract-certificates/:id", h(async (req) => { await guard(req, "certificate", true); await tx((t) => ct.deleteCertificate(t, cid(req), p(req).id)); return { ok: true }; }));
-r370.post("/contract-certificates/:id/post", h(async (req) => { await guard(req, "certificate", true); const r = await tx((t) => ct.postCertificate(t, req.company, actor(req), p(req).id)); await audit(req, "POST", "contract_certificate", r.id, { number: r.number, work: r.workValue, retention: r.retention, recovery: r.recoveryNet }); return r; }));
+r370.post("/contract-certificates/:id/post", h(async (req) => { await guard(req, "certificate", true); const r = await tx((t) => ct.postCertificate(t, req.company, actor(req), p(req).id, { overrideCreditLimit: overCredit(req) })); await audit(req, "POST", "contract_certificate", r.id, { number: r.number, work: r.workValue, retention: r.retention, recovery: r.recoveryNet }); return r; }));
 r370.post("/contracts/:id/retention/release", h(async (req) => {
   await guard(req, "contract", true); if (!can(req.auth.role, "payments.write")) deny("تحصيل المحتجزات أو صرفها يحتاج صلاحية السندات");
   const r = await tx((t) => ct.releaseRetention(t, cid(req), actor(req), p(req).id, req.body || {})); await audit(req, "RETENTION_RELEASE", "contract", r.id, { amount: num(req.body?.amount) }); return r;

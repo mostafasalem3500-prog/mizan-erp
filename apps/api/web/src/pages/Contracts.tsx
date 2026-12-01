@@ -186,13 +186,22 @@ export function ContractPage() {
   );
 }
 
+/** posts; when the owner's credit limit refuses it, a manager may post over it after confirming (the audit log keeps it) */
+async function postOverCredit(url: string, body: any, canOverride: boolean) {
+  try { return await api(url, { method: "POST", body }); } catch (e: any) {
+    if (e?.code === "CREDIT_LIMIT" && canOverride && confirmDlg(e.message + "\n\nالترحيل مع تجاوز حد الائتمان؟ (يُسجل في سجل التدقيق)")) return api(url, { method: "POST", body: { ...body, overrideCreditLimit: true } });
+    throw e;
+  }
+}
+
 function AdvanceModal({ k, onClose, onDone }: { k: any; onClose: () => void; onDone: () => void }) {
   const { run, busy } = useAction();
+  const { can } = useCompanyContext();
   const toast = useToast();
   const [amount, setAmount] = useState(String(Math.round(k.value * k.advancePct) / 100));
   const [date, setDate] = useState(today());
   const net = n0(amount), vat = Math.round(net * k.taxRate) / 100;
-  return <Modal narrow title="فاتورة الدفعة المقدمة" onClose={onClose} footer={<><button className="btn" onClick={onClose}>إلغاء</button><button className="btn primary" data-advance-save disabled={busy || !(net > 0)} onClick={() => run(async () => { await api(`/contracts/${k.id}/advance`, { method: "POST", body: { amount: net, date } }); toast("صدرت فاتورة الدفعة المقدمة"); onDone(); })}>إصدار الفاتورة</button></>}>
+  return <Modal narrow title="فاتورة الدفعة المقدمة" onClose={onClose} footer={<><button className="btn" onClick={onClose}>إلغاء</button><button className="btn primary" data-advance-save disabled={busy || !(net > 0)} onClick={() => run(async () => { await postOverCredit(`/contracts/${k.id}/advance`, { amount: net, date }, can("override.credit")); toast("صدرت فاتورة الدفعة المقدمة"); onDone(); })}>إصدار الفاتورة</button></>}>
     <p className="small muted">{k.side === "CLIENT" ? "فاتورة ضريبية للمالك بالدفعة المقدمة؛ قيمتها التزام (دفعات مقدمة من عملاء العقود) لا إيراد، وتُسترد من المستخلصات بإشعار دائن عليها." : "فاتورة مشتريات من المقاول بالدفعة المقدمة؛ قيمتها أصل (دفعات مقدمة لمقاولي الباطن) تُسترد من مستخلصاته."}</p>
     <Field label={`المبلغ قبل الضريبة (${k.advancePct}% من ${money(k.value)})`}><NumInput data-advance-amount value={amount} onChange={(e: any) => setAmount(e.target.value)} /></Field>
     <Field label="التاريخ"><Input type="date" value={date} onChange={(e: any) => setDate(e.target.value)} /></Field>
@@ -258,7 +267,7 @@ export function CertificatePage() {
   const save = (post = false) => run(async () => {
     let r = c;
     if (dirty) { r = await api(`/contract-certificates/${c.id}`, { method: "PUT", body: { ...h, lines: lines.map((l: any) => ({ itemId: l.itemId, cumQty: l.cumQty })) } }); setEdit(null); setHead(null); }
-    if (post) { await api(`/contract-certificates/${c.id}/post`, { method: "POST" }); toast(`رُحّل المستخلص — صدرت فاتورته${c.recoveryNet > 0 ? " وإشعار استرداد الدفعة المقدمة" : ""}`); } else toast("حُفظ المستخلص");
+    if (post) { await postOverCredit(`/contract-certificates/${c.id}/post`, {}, can("override.credit")); toast(`رُحّل المستخلص — صدرت فاتورته${c.recoveryNet > 0 ? " وإشعار استرداد الدفعة المقدمة" : ""}`); } else toast("حُفظ المستخلص");
     reload();
   });
   return (

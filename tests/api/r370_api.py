@@ -106,7 +106,7 @@ refused(409,lambda: c(f"/journals/{c1['retentionEntryId']}/reverse",{}),'a reten
 refused(400,lambda: c('/contracts',{'side':'SUBCONTRACT','title':'x','partnerId':owner['id'],'items':items}),'a subcontract with a party that is not a supplier')
 s=c('/contracts',{'side':'SUBCONTRACT','title':'أعمال الكهرباء','partnerId':subc['id'],'projectId':prj['id'],'contractDate':D(-30),'items':[{'code':'E1','description':'تمديدات وتركيبات كهربائية','unit':'مقطوعية','qty':1,'rate':40000}],'advancePct':5,'retentionPct':10})
 s=c(f"/contracts/{s['id']}/activate",{}); s=c(f"/contracts/{s['id']}/advance",{'date':D(-30)})
-ok(s['number'].startswith('SUB') and s['advance']['net']==2000 and near(bal('SUB_ADVANCES'),2000),'subcontract: an advance of 5% (2,000) is an asset (advances to subcontractors)')
+ok(s['number'].startswith('SCT') and s['advance']['net']==2000 and near(bal('SUB_ADVANCES'),2000),'subcontract: an advance of 5% (2,000) is an asset (advances to subcontractors)')
 c('/payments',{'direction':'OUT','partnerId':subc['id'],'date':D(-29),'amount':round(2000*(1+R),2),'accountId':BANK})
 E1=s['items'][0]['id']
 sc=c(f"/contracts/{s['id']}/certificates",{'date':D(-3),'lines':[{'itemId':E1,'cumQty':0.6}]})
@@ -126,7 +126,7 @@ sups=[c('/partners',{'name':n,'isSupplier':True,'kind':'COMPANY','vatNumber':VAT
 refused(400,lambda: c('/purchase-requests',{'lines':[]}),'a request with no lines')
 rq=c('/purchase-requests',{'department':'المشاريع','neededBy':D(10),'priority':'HIGH','costCenterId':prj['id'],'lines':[{'productId':cement['id'],'qty':100},{'description':'نقل المواد إلى الموقع','qty':1,'estPrice':500}]})
 # estimate: 100 × 18 (the item's purchase price) + 500 = 2,300
-ok(rq['status']=='DRAFT' and rq['number'].startswith('PRQ') and rq['estimate']==2300 and rq['lines'][0]['estPrice']==18,'a requisition: two lines, estimated at 2,300')
+ok(rq['status']=='DRAFT' and rq['number'].startswith('PRS') and rq['estimate']==2300 and rq['lines'][0]['estPrice']==18,'a requisition: two lines, estimated at 2,300')
 refused(409,lambda: c(f"/purchase-requests/{rq['id']}/rfq",{'supplierIds':[sups[0]['id']]}),'no request for quotation before approval')
 rq=c(f"/purchase-requests/{rq['id']}/submit",{}); ok(rq['status']=='SUBMITTED','submitted for approval')
 refused(400,lambda: c(f"/purchase-requests/{rq['id']}/reject",{}),'a rejection needs its reason')
@@ -266,6 +266,19 @@ c(f"/invoices/{x['id']}/post",{})   # owes 1,000×(1+R); we owe him 800×(1+R) �
 rows=c('/reports/run/fin.partner-balances?role=CUSTOMER')['rows']
 mine=[r for r in rows if r.get('name')=='عميل ومورد']
 ok(mine and mine[0]['overLimit']=='' and near(mine[0]['available'],round(1000-200*(1+R),2)),'over the limit gross, not on the net: the report agrees with posting (available = 1,000 − the net it owes)')
+
+# ═════════════ 14) an owner over his credit limit: refused, and a manager posts over it ═════════════
+tight=c('/partners',{'name':'مالك بحد ائتمان','isCustomer':True,'kind':'COMPANY','vatNumber':VAT(41),'creditLimit':5000,**ADDR})
+kt=c('/contracts',{'title':'عقد صغير','partnerId':tight['id'],'items':[{'code':'1','description':'أعمال','qty':1,'rate':100000}],'advancePct':10,'retentionPct':5})
+kt=c(f"/contracts/{kt['id']}/activate",{})
+refused(409,lambda: c(f"/contracts/{kt['id']}/advance",{}),'the advance invoice is held to the owner\'s credit limit','حد الائتمان')
+ok(c(f"/contracts/{kt['id']}")['advance'].get('invoiceId') is None,'nothing is left behind by the refusal')
+kt=c(f"/contracts/{kt['id']}/advance",{'overrideCreditLimit':True})
+ok(kt['advance']['net']==10000,'a manager posts the advance over the limit')
+ct1=c(f"/contracts/{kt['id']}/certificates",{'date':D(0),'lines':[{'itemId':kt['items'][0]['id'],'cumQty':0.3}]})
+refused(409,lambda: c(f"/contract-certificates/{ct1['id']}/post",{}),'a certificate is held to the credit limit too','حد الائتمان')
+ct1=c(f"/contract-certificates/{ct1['id']}/post",{'overrideCreditLimit':True})
+ok(ct1['status']=='POSTED' and ct1['workValue']==30000,'and posted over it by a manager')
 
 integrity('books integrity at the end')
 print('FAILS', lib.fails); sys.exit(1 if lib.fails else 0)
