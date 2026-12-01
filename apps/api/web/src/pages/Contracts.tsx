@@ -66,7 +66,8 @@ export function ContractEditor({ contract, side, canClient = true, canSub = true
   const projects = useFetch<any>("/projects");
   const c = contract;
   const [f, setF] = useState<any>({ side: c?.side || side || "CLIENT", title: c?.title || "", reference: c?.reference || "", projectId: c?.projectId || "", contractDate: c?.contractDate || today(), startDate: c?.startDate || "", endDate: c?.endDate || "",
-    advancePct: c ? String(c.advancePct) : "", recoveryPct: c ? String(c.recoveryPct) : "", retentionPct: c ? String(c.retentionPct) : "", taxCode: c?.taxCode || "S", notes: c?.notes || "" });
+    advancePct: c ? String(c.advancePct) : "", recoveryPct: c ? String(c.recoveryPct) : "", retentionPct: c ? String(c.retentionPct) : "", taxCode: c?.taxCode || "S", notes: c?.notes || "",
+    warrantyMonths: c?.warrantyMonths === null || c?.warrantyMonths === undefined ? "" : String(c.warrantyMonths), handoverDate: c?.handoverDate || "" });
   const [partner, setPartner] = useState<any>(c ? { id: c.partnerId, name: c.partnerName } : null);
   const [items, setItems] = useState<Item[]>(c?.items?.length ? c.items.map((x: any) => ({ key: x.id, code: x.code, description: x.description, unit: x.unit || "", qty: String(x.qty), rate: String(x.rate) })) : [blank(1), blank(2)]);
   const draft = !c || c.status === "DRAFT";
@@ -94,6 +95,8 @@ export function ContractEditor({ contract, side, canClient = true, canSub = true
         <Field label="الدفعة المقدمة %" hint={draft ? "من قيمة العقد" : "تُحدد قبل الاعتماد"}><NumInput data-contract-advance disabled={!draft} value={f.advancePct} onChange={(e: any) => set("advancePct", e.target.value)} /></Field>
         <Field label="الاسترداد من كل مستخلص %" hint="افتراضياً نسبة الدفعة نفسها"><NumInput disabled={!draft} value={f.recoveryPct} placeholder={f.advancePct || "0"} onChange={(e: any) => set("recoveryPct", e.target.value)} /></Field>
         <Field label="المحتجزات (ضمان الأعمال) %"><NumInput data-contract-retention disabled={!draft} value={f.retentionPct} onChange={(e: any) => set("retentionPct", e.target.value)} /></Field>
+        <Field label="فترة الضمان (شهور)" hint="تستحق المحتجزات بنهايتها بعد الاستلام"><NumInput data-contract-warranty value={f.warrantyMonths} onChange={(e: any) => set("warrantyMonths", e.target.value)} /></Field>
+        <Field label="تاريخ الاستلام الابتدائي"><Input type="date" data-contract-handover value={f.handoverDate} onChange={(e: any) => set("handoverDate", e.target.value)} /></Field>
         <Field label="الضريبة"><Select disabled={!draft} value={f.taxCode} onChange={(e: any) => set("taxCode", e.target.value)}><option value="S">خاضع {CFG.vatRate}%</option><option value="Z">نسبة صفرية</option><option value="E">معفى</option><option value="O">خارج النطاق</option></Select></Field>
       </div>
       <h4 style={{ margin: "14px 0 6px" }}>جدول الكميات {!draft && <span className="small muted">— بعد الاعتماد يتغير بأوامر التغيير فقط</span>}</h4>
@@ -156,6 +159,8 @@ export function ContractPage() {
         <Fact label={sub ? "مقاول الباطن" : "المالك"}>{k.partnerName}</Fact><Fact label="المشروع">{k.projectId ? <Link to={`/projects/${k.projectId}`}>{k.projectName}</Link> : "—"}</Fact>
         <Fact label="تاريخ العقد">{k.contractDate}</Fact><Fact label="التنفيذ">{k.startDate || "—"} → {k.endDate || "—"}</Fact><Fact label="رقم الطرف">{k.reference || "—"}</Fact>
         <Fact label="الضريبة">{k.taxRate}%</Fact><Fact label="الاسترداد من كل مستخلص">{k.recoveryPct}%</Fact>
+        {k.warrantyMonths !== null && <Fact label="الضمان">{k.warrantyMonths} شهراً{k.handoverDate ? ` من الاستلام ${k.handoverDate}` : " — لم يُسجَّل الاستلام"}</Fact>}
+        {k.retention.dueDate && <Fact label="تستحق المحتجزات"><span data-retention-due className={k.retention.balance > 0 && k.retention.dueDate <= today() ? "neg" : ""}>{k.retention.dueDate}</span></Fact>}
         {k.advance.number && <Fact label="فاتورة الدفعة المقدمة"><Link to={`/doc/${k.advance.invoiceId}`}>{k.advance.number}</Link>{k.advance.unpaid > 0 && <span className="small muted"> — غير مسدد {money(k.advance.unpaid)}</span>}</Fact>}
         {k.project && <><Fact label="إيراد المشروع"><span className="num">{money(k.project.revenue)}</span></Fact><Fact label="تكلفة المشروع حتى الآن"><span className="num">{money(k.project.cost)}</span>{k.project.costPct !== null && <span className="small muted"> — {nn(k.project.costPct, 1)}% من الموازنة</span>}</Fact>
           <Fact label="هامش المشروع"><span className={"num " + (k.project.margin < 0 ? "neg" : "")} data-project-margin>{money(k.project.margin)}</span></Fact>{k.project.estimateAtCompletion !== null && !sub && <Fact label="التكلفة المتوقعة عند الإنجاز" ><span className="num">{money(k.project.estimateAtCompletion)}</span><span className="small muted"> بوتيرة الصرف الحالية</span></Fact>}</>}
@@ -167,7 +172,7 @@ export function ContractPage() {
       {tab === "certs" && <div className="card">{!k.certificates.length ? <div className="card-b"><Empty text={k.status === "ACTIVE" ? "لا مستخلصات بعد — «＋ مستخلص جديد» يفتح المستخلص بالكميات السابقة، وتكتب فيه الكميات التراكمية المنفذة حتى تاريخه" : "تبدأ المستخلصات بعد اعتماد العقد"} /></div> :
         <div className="table-wrap"><table className="tbl" data-certs><thead><tr><th>المستخلص</th><th>التاريخ</th><th className="n">أعمال الفترة</th><th className="n">التراكمي</th><th className="n">المحتجزات</th><th className="n">استرداد الدفعة</th><th className="n">الضريبة</th><th className="n">الصافي المستحق</th><th>الفاتورة</th><th>الحالة</th></tr></thead>
           <tbody>{k.certificates.map((c: any) => <tr key={c.id} className="clickable" data-cert={c.number} onClick={() => nav(`/contract-certificates/${c.id}`)}><td className="num">{c.number}{c.isFinal && <span className="badge teal" style={{ marginInlineStart: 6 }}>ختامي</span>}</td><td>{c.date}</td><td className="n">{money(c.workValue)}</td><td className="n">{money(c.cumValue)}</td><td className="n">{money(c.retention)}</td><td className="n">{money(c.recoveryNet)}</td><td className="n">{money(c.vat)}</td><td className="n"><b>{money(c.netDue)}</b></td>
-            <td>{c.invoiceNumber ? <Link to={`/doc/${c.invoiceId}`} onClick={(e) => e.stopPropagation()}>{c.invoiceNumber}</Link> : "—"}{c.invoiceDue > 0 && <span className="small muted"> باقٍ {money(c.invoiceDue)}</span>}</td><td><span className={`badge ${c.status === "POSTED" ? "green" : "amber"}`}>{CERT_AR[c.status]}</span></td></tr>)}</tbody></table></div>}</div>}
+            <td>{c.invoiceNumber ? <Link to={`/doc/${c.invoiceId}`} onClick={(e) => e.stopPropagation()}>{c.invoiceNumber}</Link> : "—"}{c.invoiceDue > 0 && <span className="small muted"> باقٍ {money(c.invoiceDue)}</span>}</td><td><span className={`badge ${c.status === "POSTED" ? "green" : c.status === "CANCELLED" ? "gray" : "amber"}`}>{CERT_AR[c.status]}</span></td></tr>)}</tbody></table></div>}</div>}
       {tab === "vo" && <div className="card">{!k.variations.length ? <div className="card-b"><Empty text="لا أوامر تغيير — زيادة كمية بند أو بند جديد يمر بأمر تغيير يُعتمد قبل أن يدخل في القيمة والمستخلصات" /></div> :
         <div className="table-wrap"><table className="tbl" data-vos><thead><tr><th>الرقم</th><th>التاريخ</th><th>العنوان</th><th>البنود</th><th className="n">القيمة</th><th>الحالة</th><th /></tr></thead>
           <tbody>{k.variations.map((v: any) => <tr key={v.id} data-vo={v.number}><td className="num">{v.number}</td><td>{v.date}</td><td>{v.title}{v.reason && <div className="small muted">{v.reason}</div>}</td>
@@ -177,7 +182,7 @@ export function ContractPage() {
               <button className="btn sm" onClick={() => run(async () => { await api(`/contract-variations/${v.id}/reject`, { method: "POST" }); reload(); })}>رفض</button><button className="link-btn" aria-label="حذف" onClick={() => confirmDlg("حذف أمر التغيير؟") && run(async () => { await api(`/contract-variations/${v.id}`, { method: "DELETE" }); reload(); })}>✕</button></>}</td></tr>)}</tbody></table></div>}</div>}
       {tab === "ret" && <div className="card"><div className="card-b"><p className="small muted">{sub ? "يُحجز من كل مستخلص لمقاول الباطن نسبة ضمان (دائن: محتجزات ضمان أعمال مقاولي الباطن) وتُصرف له بعد انتهاء فترة الضمان." : "يحجز المالك من كل مستخلص نسبة ضمان (مدين: محتجزات ضمان أعمال لدى العملاء) وتُحصَّل منه بعد الاستلام النهائي."}</p>
         {!k.retentionMoves.length ? <Empty text="لا محتجزات بعد" /> : <div className="table-wrap"><table className="tbl" data-ret-moves><thead><tr><th>التاريخ</th><th>الحركة</th><th>المستخلص</th><th className="n">المبلغ</th><th>ملاحظات</th></tr></thead>
-          <tbody>{k.retentionMoves.map((m: any) => <tr key={m.id}><td>{m.date}</td><td>{m.kind === "HELD" ? "حُجزت" : sub ? "صُرفت" : "حُصّلت"}</td><td className="num">{m.certificate || "—"}</td><td className={"n " + (m.kind === "HELD" ? "" : "pos")}>{money(m.amount)}</td><td>{m.notes || ""}</td></tr>)}</tbody></table></div>}</div></div>}
+          <tbody>{k.retentionMoves.map((m: any) => <tr key={m.id}><td>{m.date}</td><td>{m.kind === "HELD" ? (m.amount < 0 ? "أُلغيت مع المستخلص" : "حُجزت") : sub ? "صُرفت" : "حُصّلت"}</td><td className="num">{m.certificate || "—"}</td><td className={"n " + (m.kind === "HELD" ? "" : "pos")}>{money(m.amount)}</td><td>{m.notes || ""}</td></tr>)}</tbody></table></div>}</div></div>}
       {modal === "edit" && <ContractEditor contract={k} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
       {modal === "advance" && <AdvanceModal k={k} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />}
       {modal === "vo" && <VariationModal k={k} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); setTab("vo"); }} />}
@@ -247,6 +252,19 @@ function RetentionModal({ k, onClose, onDone }: { k: any; onClose: () => void; o
   </Modal>;
 }
 
+/** 3.71.0: cancelling the last posted certificate — credit note on its invoice, debit note giving back the recovery */
+function CancelCertModal({ c, onClose, onDone }: { c: any; onClose: () => void; onDone: () => void }) {
+  const { run, busy } = useAction();
+  const toast = useToast();
+  const [reason, setReason] = useState("");
+  const [date, setDate] = useState(today());
+  return <Modal narrow title={`إلغاء المستخلص ${c.number}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>تراجع</button><button className="btn danger" data-cancel-save disabled={busy || !reason.trim()} onClick={() => run(async () => { await api(`/contract-certificates/${c.id}/cancel`, { method: "POST", body: { reason, date } }); toast("أُلغي المستخلص"); onDone(); })}>إلغاء المستخلص</button></>}>
+    <p className="small">لا تُحذف الفاتورة الضريبية المرحّلة: يصدر <b>إشعار دائن</b> بكامل فاتورة المستخلص ({money(c.workValue)} وضريبتها){c.recoveryNet > 0 ? <>، و<b>إشعار مدين</b> على فاتورة الدفعة المقدمة يعيد ما استُرد ({money(c.recoveryNet)})</> : null}{c.retention > 0 ? <>، ويُعكس قيد المحتجزات ({money(c.retention)})</> : null}. ويبدأ المستخلص التالي من كميات المستخلص السابق.</p>
+    <Field label="سبب الإلغاء"><Input data-cancel-reason value={reason} onChange={(e: any) => setReason(e.target.value)} placeholder="خطأ في الكميات المعتمدة" /></Field>
+    <Field label="تاريخ الإلغاء"><Input type="date" value={date} onChange={(e: any) => setDate(e.target.value)} /></Field>
+  </Modal>;
+}
+
 // ═══════════════════════════ a certificate ═══════════════════════════
 export function CertificatePage() {
   const { id } = useParams();
@@ -257,6 +275,7 @@ export function CertificatePage() {
   const { run, busy } = useAction();
   const [edit, setEdit] = useState<Record<string, string> | null>(null);
   const [head, setHead] = useState<any>(null);
+  const [cancel, setCancel] = useState(false);
   if (!c) return <Loading />;
   const draft = c.status === "DRAFT", sub = c.side === "SUBCONTRACT", W = can(sub ? "purchases.write" : "sales.write") && draft;
   const cum = edit || Object.fromEntries(c.lines.map((l: any) => [l.itemId, String(l.cumQty)]));
@@ -277,8 +296,13 @@ export function CertificatePage() {
         {W && <><button className="btn sm" data-cert-save disabled={busy || !dirty} onClick={() => save(false)}>حفظ المسودة</button>
           <button className="btn sm primary" data-cert-post disabled={busy} onClick={() => confirmDlg(`ترحيل المستخلص ${c.number}؟ تصدر فاتورة ${sub ? "المشتريات" : "المبيعات"} بأعمال الفترة${c.recoveryNet > 0 ? "، وإشعار دائن باسترداد الدفعة المقدمة" : ""}${c.retention > 0 ? "، ويُحجز الضمان" : ""}.`) && save(true)}>ترحيل المستخلص</button>
           <button className="btn sm danger" onClick={() => confirmDlg("حذف المستخلص المسودة؟") && run(async () => { await api(`/contract-certificates/${c.id}`, { method: "DELETE" }); nav(`/contracts/${c.contractId}?tab=certs`); })}>حذف</button></>}
+        {c.cancellable && can(sub ? "purchases.write" : "sales.write") && <button className="btn sm danger" data-cert-cancel onClick={() => setCancel(true)}>إلغاء المستخلص</button>}
         <PrintBtn pdfName={`مستخلص ${c.number}`} />
       </div>
+      {c.status === "CANCELLED" && <div className="card" data-cert-cancelled><div className="card-b small">
+        <b>المستخلص ملغى</b>{c.cancelReason ? ` — ${c.cancelReason}` : ""}. أُلغيت فاتورته بإشعار دائن {c.cancelNoteId && <Link to={`/doc/${c.cancelNoteId}`}>{c.cancelNoteNumber}</Link>}
+        {c.cancelDebitId && <> وأُعيد استرداد الدفعة المقدمة بإشعار مدين <Link to={`/doc/${c.cancelDebitId}`}>{c.cancelDebitNumber}</Link></>}{c.retention > 0 ? "، وعُكس قيد محتجزاته" : ""}.</div></div>}
+      {cancel && <CancelCertModal c={c} onClose={() => setCancel(false)} onDone={() => { setCancel(false); reload(); }} />}
       <div className="card print-doc" data-cert-sheet>
         <div className="card-b">
           <div className="cert-head"><div><h2 style={{ margin: 0 }}>مستخلص أعمال {c.isFinal ? "ختامي " : ""}رقم {c.seq}</h2><div className="muted">{c.title} — عقد {c.contractNumber}</div></div>

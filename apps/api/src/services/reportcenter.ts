@@ -1272,12 +1272,13 @@ IMPL["purchases.requests"] = async (t, C, q) => {
   const rows = await t.rows(`SELECT r.id, r.number, r.date, r.requested_by, r.department, r.status, r.lines, r.updated_at,
       (SELECT COUNT(*) FROM invoices WHERE request_id=r.id AND kind='QUOTATION')::int quotes,
       (SELECT COALESCE(SUM(taxable),0) FROM invoices WHERE request_id=r.id AND kind='ORDER') ordered,
-      (SELECT MIN(created_at) FROM invoices WHERE request_id=r.id AND kind='ORDER') ordered_at
+      (SELECT MIN(created_at) FROM invoices WHERE request_id=r.id AND kind='ORDER') ordered_at,
+      (SELECT COALESCE(SUM(taxable),0) FROM invoices WHERE request_id=r.id AND kind='INVOICE' AND status='POSTED') invoiced
     FROM purchase_requests r WHERE ${w.sql} ORDER BY r.date DESC`, w.params);
   const ST: Record<string, string> = { DRAFT: "مسودة", SUBMITTED: "بانتظار الاعتماد", APPROVED: "معتمد", REJECTED: "مرفوض", RFQ: "عروض أسعار", ORDERED: "صدر أمر الشراء", CANCELLED: "ملغى" };
-  return { columns: [{ key: "number", label: "الطلب" }, { key: "date", label: "التاريخ", type: "date" }, { key: "requestedBy", label: "الطالب" }, { key: "department", label: "القسم" }, { key: "estimate", label: "التقدير", type: "money", sum: true }, { key: "ordered", label: "رُسّي بـ", type: "money", sum: true }, { key: "diff", label: "الفرق عن التقدير", type: "money", sum: true }, { key: "quotes", label: "العروض", type: "int" }, { key: "days", label: "أيام حتى أمر الشراء", type: "int" }, { key: "statusName", label: "الحالة" }],
+  return { columns: [{ key: "number", label: "الطلب" }, { key: "date", label: "التاريخ", type: "date" }, { key: "requestedBy", label: "الطالب" }, { key: "department", label: "القسم" }, { key: "estimate", label: "التقدير", type: "money", sum: true }, { key: "ordered", label: "رُسّي بـ", type: "money", sum: true }, { key: "diff", label: "الفرق عن التقدير", type: "money", sum: true }, { key: "invoiced", label: "فوتره المورد", type: "money", sum: true }, { key: "quotes", label: "العروض", type: "int" }, { key: "days", label: "أيام حتى أمر الشراء", type: "int" }, { key: "statusName", label: "الحالة" }],
     rows: rows.map((r: any) => { const est = r2((r.lines || []).reduce((a: number, l: any) => a + Number(l.estPrice || 0) * Number(l.qty || 0), 0)); const ord = r2(Number(r.ordered)); const d0 = String(r.date instanceof Date ? r.date.toISOString() : r.date).slice(0, 10);
-      return { id: r.id, number: r.number, date: d0, requestedBy: r.requestedBy, department: r.department, estimate: est, ordered: ord, diff: r.status === "ORDERED" ? r2(ord - est) : 0, quotes: r.quotes, days: r.orderedAt ? Math.max(0, Math.round((new Date(r.orderedAt).getTime() - Date.parse(d0)) / 864e5)) : null, statusName: ST[r.status] || r.status, _link: `/purchase-requests/${r.id}` }; }) };
+      return { id: r.id, number: r.number, date: d0, requestedBy: r.requestedBy, department: r.department, estimate: est, ordered: ord, diff: r.status === "ORDERED" ? r2(ord - est) : 0, invoiced: r2(Number(r.invoiced)), quotes: r.quotes, days: r.orderedAt ? Math.max(0, Math.round((new Date(r.orderedAt).getTime() - Date.parse(d0)) / 864e5)) : null, statusName: ST[r.status] || r.status, _link: `/purchase-requests/${r.id}` }; }) };
 };
 IMPL["fin.fx-revaluations"] = async (t, C, q) => {
   const { from, to } = period(q);

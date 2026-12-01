@@ -32,6 +32,19 @@ export function settingsFor(base: AttSettings, shift: any | null | undefined): A
     graceMinutes: shift.graceMinutes === null || shift.graceMinutes === undefined ? base.graceMinutes : Math.max(0, Math.round(num(shift.graceMinutes))),
     overtimeAfter: shift.otThreshold === null || shift.otThreshold === undefined ? base.overtimeAfter : Math.max(0, num(shift.otThreshold)), weekend: Array.isArray(shift.weekend) ? shift.weekend.map(Number) : base.weekend };
 }
+/** 3.71.0: the shift in force on a date — a rotation (every n weeks to the next shift in its list) or the fixed shift. */
+export function shiftOn(e: any, date: string, shifts: Map<string, any>): any | null {
+  const r = e.shiftRotation;
+  if (r && Array.isArray(r.shifts) && r.shifts.length && isDate(r.from)) {
+    const list = r.shifts.map((id: string) => shifts.get(id)).filter(Boolean);
+    if (list.length) {
+      const days = Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${r.from}T00:00:00Z`)) / 864e5);
+      const block = Math.floor(Math.floor(days / 7) / Math.max(1, Number(r.weeks) || 1));
+      return list[((block % list.length) + list.length) % list.length];
+    }
+  }
+  return e.shiftId ? shifts.get(e.shiftId) || null : null;
+}
 async function shiftsOf(t: Db, companyId: string) {
   const rows = await t.rows(`SELECT * FROM hr_shifts WHERE company_id=$1`, [companyId]);
   return new Map(rows.map((r: any) => [r.id, r]));
@@ -60,8 +73,8 @@ export async function saveDay(t: Db, company: any, user: string, date: string, r
   if (!isDate(date)) throw bad("التاريخ غير صحيح");
   if (date > today()) throw bad("لا يُسجَّل حضور يوم لم يأتِ");
   const base = settingsOf(company), shifts = await shiftsOf(t, company.id);
-  const emps = await t.rows(`SELECT id, shift_id FROM employees WHERE company_id=$1`, [company.id]); const ok = new Set(emps.map((e) => e.id));
-  const shiftOf = new Map(emps.map((e) => [e.id, e.shiftId ? shifts.get(e.shiftId) || null : null]));
+  const emps = await t.rows(`SELECT id, shift_id, shift_rotation FROM employees WHERE company_id=$1`, [company.id]); const ok = new Set(emps.map((e) => e.id));
+  const shiftOf = new Map(emps.map((e) => [e.id, shiftOn(e, date, shifts)]));
   let saved = 0;
   for (const r of rows || []) {
     if (!ok.has(r.employeeId)) continue;
@@ -103,7 +116,7 @@ export async function monthSheet(t: Db, company: any, period: string) {
   const s = settingsOf(company); const from = `${period}-01`; const last = new Date(Date.UTC(+period.slice(0, 4), +period.slice(5, 7), 0)).getUTCDate(); const to = `${period}-${String(last).padStart(2, "0")}`;
   const shifts = await shiftsOf(t, company.id);
   const leaves = await t.rows(`SELECT employee_id, from_date, to_date FROM employee_leaves WHERE company_id=$1 AND COALESCE(status,'APPROVED')='APPROVED' AND from_date <= $3 AND to_date >= $2`, [company.id, from, to]);
-  const emps = await t.rows(`SELECT id, code, name, department, basic, housing, transport, other_allow, shift_id FROM employees WHERE company_id=$1 AND (is_active OR termination_date >= $2) AND (hire_date IS NULL OR hire_date <= $3) ORDER BY code`, [company.id, from, to]);
+  const emps = await t.rows(`SELECT id, code, name, department, basic, housing, transport, other_allow, shift_id, shift_rotation FROM employees WHERE company_id=$1 AND (is_active OR termination_date >= $2) AND (hire_date IS NULL OR hire_date <= $3) ORDER BY code`, [company.id, from, to]);
   const rows = await t.rows(`SELECT employee_id, date, status, time_in, time_out, hours, late_minutes, overtime_hours, note FROM attendance WHERE company_id=$1 AND date BETWEEN $2 AND $3`, [company.id, from, to]);
   const D = (v: any) => String(v instanceof Date ? v.toISOString() : v).slice(0, 10);
   const days = Array.from({ length: last }, (_, i) => { const d = `${period}-${String(i + 1).padStart(2, "0")}`; return { date: d, off: s.weekend.includes(dow(d)), future: d > today() }; });
@@ -115,8 +128,13 @@ export async function monthSheet(t: Db, company: any, period: string) {
     let fromLeave = 0;
     for (const l of leaves.filter((x) => x.employeeId === e.id)) for (const d of days) if (d.date >= D(l.fromDate) && d.date <= D(l.toDate) && !map[d.date]) { map[d.date] = { status: "LEAVE", hours: 0, late: 0, overtime: 0, fromLeave: true }; fromLeave++; }
     const sh = e.shiftId ? shifts.get(e.shiftId) : null, es = settingsFor(s, sh);
-    return { id: e.id, code: e.code, name: e.name, department: e.department, days: map, shiftId: sh?.id || null, shiftName: sh?.name || null, shiftColor: sh?.color || null,
-      offDays: days.filter((d) => es.weekend.includes(dow(d.date))).map((d) => d.date), workStart: es.workStart, workHours: es.workHours, leaveFromLeaves: fromLeave,
+    // a rotation: the shift (and so the start, hours and rest days) day by day
+    const rot = e.shiftRotation && Array.isArray(e.shiftRotation.shifts) && e.shiftRotation.shifts.length ? e.shiftRotation : null;
+    const shiftDays: Record<string, any> | null = rot ? Object.fromEntries(days.map((d) => { const x = shiftOn(e, d.date, shifts), xs = settingsFor(s, x);
+      return [d.date, { id: x?.id || null, name: x?.name || null, color: x?.color || null, workStart: xs.workStart, workHours: xs.workHours, off: xs.weekend.includes(dow(d.date)) }]; })) : null;
+    return { id: e.id, code: e.code, name: e.name, department: e.department, days: map, shiftId: sh?.id || null, shiftName: sh?.name || null, shiftColor: sh?.color || null, shiftDays,
+      rotation: rot ? { shifts: rot.shifts.map((id: string) => shifts.get(id)?.name).filter(Boolean), weeks: Number(rot.weeks) || 1, from: rot.from } : null,
+      offDays: shiftDays ? days.filter((d) => shiftDays[d.date].off).map((d) => d.date) : days.filter((d) => es.weekend.includes(dow(d.date))).map((d) => d.date), workStart: es.workStart, workHours: es.workHours, leaveFromLeaves: fromLeave,
       summary: { present: mine.filter((r) => r.status === "PRESENT").length, absent: mine.filter((r) => r.status === "ABSENT").length, leave: mine.filter((r) => r.status === "LEAVE").length + fromLeave, lateMinutes: mine.reduce((a, r) => a + r.lateMinutes, 0), lateDays: mine.filter((r) => r.lateMinutes > 0).length, overtimeHours: r2(mine.reduce((a, r) => a + Number(r.overtimeHours), 0)), hours: r2(mine.reduce((a, r) => a + Number(r.hours), 0)) } };
   }) };
 }

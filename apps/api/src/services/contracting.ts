@@ -20,7 +20,7 @@
  */
 import { Db } from "../db/pool";
 import { bad, conflict, num, r2, isDate, today, TAX_CODES, D } from "../lib/core";
-import { post, assertOpenDate, nextNumber } from "../accounting/engine";
+import { post, reverse, assertOpenDate, nextNumber } from "../accounting/engine";
 import { saveDraft, postInvoice, applySettlement } from "./invoices";
 import { ensureNear } from "./manufacturing";
 
@@ -75,7 +75,9 @@ export async function saveContract(t: Db, C: string, user: string, b: any, id?: 
   const projectId = uid(b.projectId);
   if (projectId) await t.one(`SELECT id FROM cost_centers WHERE id=$1 AND company_id=$2`, [projectId, C], "المشروع غير موجود");
   const date = isDate(b.contractDate) ? String(b.contractDate) : cur ? iso(cur.contractDate)! : today();
-  for (const k of ["startDate", "endDate"]) if (b[k] && !isDate(b[k])) throw bad("تاريخ غير صحيح");
+  for (const k of ["startDate", "endDate", "handoverDate"]) if (b[k] && !isDate(b[k])) throw bad("تاريخ غير صحيح");
+  const warrantyMonths = b.warrantyMonths === undefined || b.warrantyMonths === null || b.warrantyMonths === "" ? (cur ? cur.warrantyMonths : null) : Math.round(num(b.warrantyMonths));
+  if (warrantyMonths !== null && (warrantyMonths < 0 || warrantyMonths > 120)) throw bad("فترة الضمان بين 0 و120 شهراً");
   if (b.startDate && b.endDate && b.endDate < b.startDate) throw bad("تاريخ النهاية قبل البداية");
   const pct = (k: string) => { const v = num(b[k]); if (v < 0 || v > 100) throw bad("النسب بين 0 و100"); return Math.round(v * 1000) / 1000; };
   const advancePct = pct("advancePct"), retentionPct = pct("retentionPct");
@@ -83,7 +85,8 @@ export async function saveContract(t: Db, C: string, user: string, b: any, id?: 
   if (advancePct > 0 && !(recoveryPct > 0)) throw bad("حدد نسبة استرداد الدفعة المقدمة من كل مستخلص");
   if (recoveryPct + retentionPct > 100) throw bad("نسبة الاسترداد مع نسبة المحتجزات أكبر من 100%");
   const taxCode = TAX_CODES[b.taxCode] && !["IM", "RC"].includes(b.taxCode) ? String(b.taxCode) : "S";
-  const head: any = { side, projectId, partnerId, title, reference: txt(b.reference, 60), contractDate: date, startDate: b.startDate || null, endDate: b.endDate || null, notes: txt(b.notes, 1000), updatedAt: new Date() };
+  const head: any = { side, projectId, partnerId, title, reference: txt(b.reference, 60), contractDate: date, startDate: b.startDate || null, endDate: b.endDate || null, notes: txt(b.notes, 1000), updatedAt: new Date(),
+    warrantyMonths, handoverDate: b.handoverDate === undefined ? (cur ? cur.handoverDate : null) : b.handoverDate || null };
   if (!cur || cur.status === "DRAFT") Object.assign(head, { advancePct, recoveryPct, retentionPct, taxCode });
   else if (n(cur.advancePct) !== advancePct || n(cur.retentionPct) !== retentionPct || n(cur.recoveryPct) !== recoveryPct || cur.taxCode !== taxCode) {
     if (b.advancePct !== undefined || b.retentionPct !== undefined) throw conflict("نسب الدفعة المقدمة والمحتجزات والضريبة تُحدد قبل اعتماد العقد");
@@ -300,7 +303,7 @@ export async function postCertificate(t: Db, company: any, user: string, id: str
   const inv = invId ? await t.one(`SELECT * FROM invoices WHERE id=$1`, [invId]) : null;
   const work = inv ? r2(n(inv.taxable)) : 0;
   // the advance recovered: a credit note on the advance invoice, set off against this certificate's invoice
-  let noteId: string | null = null;
+  let noteId: string | null = null, recoveryApplied = 0;
   if (c.recovery > 0) {
     if (!ct.advanceInvoiceId) throw conflict("لا فاتورة دفعة مقدمة لهذا العقد");
     const note = await saveDraft(t, company, user, { direction: dir, kind: "CREDIT_NOTE", date, partnerId: ct.partnerId, originId: ct.advanceInvoiceId, pricesIncludeVat: false, isDemo: !!ct.isDemo,
@@ -313,7 +316,7 @@ export async function postCertificate(t: Db, company: any, user: string, id: str
     const open = r2(n(cn.total) - n(cn.amountPaid));
     if (inv && open > 0) {
       const apply = Math.min(open, r2(n(inv.total) - n(inv.amountPaid)));
-      if (apply > 0) { await applySettlement(t, inv.id, apply); await applySettlement(t, note.id, apply); }
+      if (apply > 0) { await applySettlement(t, inv.id, apply); await applySettlement(t, note.id, apply); recoveryApplied = apply; }
     }
   }
   // retention held: moved from the customer (or the subcontractor) to the retention account
@@ -333,9 +336,86 @@ export async function postCertificate(t: Db, company: any, user: string, id: str
   const vat = r2((inv ? n(inv.vatTotal) : 0) - (noteId ? n((await t.one(`SELECT vat_total FROM invoices WHERE id=$1`, [noteId])).vatTotal) : 0));
   const recoveryGross = noteId ? n((await t.one(`SELECT total FROM invoices WHERE id=$1`, [noteId])).total) : 0;
   const netDue = r2((inv ? n(inv.total) : 0) - retention - recoveryGross);
-  await t.exec(`UPDATE proj_certificates SET status='POSTED', lines=$2, work_value=$3, cum_value=$4, retention=$5, recovery_net=$6, vat=$7, net_due=$8, invoice_id=$9, recovery_note_id=$10, retention_entry_id=$11, posted_at=now() WHERE id=$1`,
-    [c0.id, JSON.stringify(c.lines), work, c.cum, retention, c.recovery, vat, netDue, invId, noteId, retEntry]);
+  await t.exec(`UPDATE proj_certificates SET status='POSTED', lines=$2, work_value=$3, cum_value=$4, retention=$5, recovery_net=$6, vat=$7, net_due=$8, invoice_id=$9, recovery_note_id=$10, retention_entry_id=$11, recovery_applied=$12, posted_at=now() WHERE id=$1`,
+    [c0.id, JSON.stringify(c.lines), work, c.cum, retention, c.recovery, vat, netDue, invId, noteId, retEntry, recoveryApplied]);
   await t.exec(`UPDATE proj_contracts SET recovered_net=recovered_net+$2, retention_held=retention_held+$3, status=CASE WHEN $4 THEN 'COMPLETED' ELSE status END, updated_at=now() WHERE id=$1`, [ct.id, c.recovery, retention, !!c0.isFinal]);
+  return getCertificate(t, C, c0.id);
+}
+
+/**
+ * 3.71.0 — cancels the LAST posted certificate of a contract, while nothing has been paid on its invoice. A posted tax
+ * invoice is never deleted: the certificate is undone by documents that the tax return and the ledger understand —
+ *  1. the retention entry is reversed and its settlement taken off the invoice;
+ *  2. the recovery credit note's set-off against the invoice is taken off both;
+ *  3. a credit note for the whole certificate invoice (reason: certificate cancelled), which settles it in full;
+ *  4. the advance recovery is given back by a debit note on the advance invoice, set off against the recovery credit note.
+ * So the customer (or subcontractor) owes what he owed before the certificate, the advance outstanding and the retention
+ * held return to what they were, and the next certificate starts again from the quantities of the one before.
+ */
+export async function cancelCertificate(t: Db, company: any, user: string, id: string, b: any = {}) {
+  const C = company.id;
+  const c0 = await t.one(`SELECT * FROM proj_certificates WHERE id=$1 AND company_id=$2 FOR UPDATE`, [uid(id), C], "المستخلص غير موجود");
+  if (c0.status === "DRAFT") throw conflict("المستخلص مسودة — احذفه بدل إلغائه");
+  if (c0.status !== "POSTED") throw conflict("المستخلص ملغى مسبقاً");
+  const ct = await t.one(`SELECT * FROM proj_contracts WHERE id=$1 FOR UPDATE`, [c0.contractId]);
+  if (["CLOSED", "CANCELLED"].includes(ct.status)) throw conflict("العقد مغلق — أعد فتحه أولاً");
+  const later = await t.maybe(`SELECT number, status FROM proj_certificates WHERE contract_id=$1 AND id<>$2 AND (status='DRAFT' OR (status='POSTED' AND seq>$3)) ORDER BY seq DESC LIMIT 1`, [ct.id, c0.id, c0.seq]);
+  if (later) throw conflict(later.status === "DRAFT" ? `على العقد مستخلص مسودة (${later.number}) — احذفه أولاً` : `يُلغى آخر مستخلص فقط — بعده ${later.number}`);
+  const reason = txt(b.reason, 300); if (!reason) throw bad("اكتب سبب الإلغاء");
+  const date = isDate(b.date) ? String(b.date) : today();
+  if (date < iso(c0.date)!) throw bad("تاريخ الإلغاء قبل تاريخ المستخلص");
+  await assertOpenDate(t, C, date);
+  const retention = n(c0.retention);
+  if (retention > 0 && r2(n(ct.retentionHeld) - n(ct.retentionReleased)) < retention - 0.004) throw conflict("حُصّل أو صُرف من محتجزات العقد ما يجعل محتجزات هذا المستخلص غير متاحة — لا يُلغى");
+  const inv = c0.invoiceId ? await t.one(`SELECT * FROM invoices WHERE id=$1 FOR UPDATE`, [c0.invoiceId]) : null;
+  const note = c0.recoveryNoteId ? await t.one(`SELECT * FROM invoices WHERE id=$1 FOR UPDATE`, [c0.recoveryNoteId]) : null;
+  // nothing paid on the certificate's invoice other than the retention and the recovery set off by the certificate itself
+  if (inv) {
+    const touched = await t.maybe(`SELECT number FROM payments WHERE company_id=$1 AND status='POSTED' AND allocations @> jsonb_build_array(jsonb_build_object('invoiceId', $2::text))
+      UNION ALL SELECT number FROM partner_setoffs WHERE company_id=$1 AND status='POSTED' AND allocations @> jsonb_build_array(jsonb_build_object('invoiceId', $2::text)) LIMIT 1`, [C, inv.id]);
+    if (touched) throw conflict(`على فاتورة المستخلص ${inv.number} سداد (${touched.number}) — ألغِ السداد أولاً`);
+    const other = await t.maybe(`SELECT number FROM invoices WHERE origin_id=$1 AND status='POSTED' AND kind IN ('CREDIT_NOTE','DEBIT_NOTE') LIMIT 1`, [inv.id]);
+    if (other) throw conflict(`على فاتورة المستخلص إشعار ${other.number} — لا يُلغى المستخلص`);
+  }
+  const recApplied = inv ? (c0.recoveryApplied !== null && c0.recoveryApplied !== undefined ? n(c0.recoveryApplied) : r2(n(inv.amountPaid) - retention)) : 0;
+  if (inv && Math.abs(r2(n(inv.amountPaid) - retention - recApplied)) > 0.01) throw conflict(`على فاتورة المستخلص ${inv.number} مبالغ مسددة — ألغِ السداد أولاً`);
+  const A = await contractAccounts(t, C, ct.side);
+  const sale = ct.side === "CLIENT", dir = sale ? "SALE" : "PURCHASE";
+  const label = `المستخلص ${c0.number} — عقد ${ct.number}`;
+  // 1. the retention
+  if (retention > 0 && c0.retentionEntryId && inv) {
+    await reverse(t, C, c0.retentionEntryId, date, `إلغاء محتجزات ${label}`, user);
+    await applySettlement(t, inv.id, -retention);
+    await t.insert("proj_retention_moves", { companyId: C, contractId: ct.id, kind: "HELD", date, amount: -retention, certificateId: c0.id, notes: `إلغاء ${label}`, isDemo: !!ct.isDemo, createdBy: user });
+  }
+  // 2. the recovery set-off
+  if (recApplied > 0 && inv && note) { await applySettlement(t, inv.id, -recApplied); await applySettlement(t, note.id, -recApplied); }
+  // 3. the certificate's invoice, credited in full
+  let cnId: string | null = null;
+  if (inv) {
+    const lines = await t.rows(`SELECT description, qty, unit_price, tax_code, account_id FROM invoice_lines WHERE invoice_id=$1 ORDER BY sort`, [inv.id]);
+    const cn = await saveDraft(t, company, user, { direction: dir, kind: "CREDIT_NOTE", date, partnerId: ct.partnerId, originId: inv.id, costCenterId: ct.projectId || undefined, pricesIncludeVat: false, isDemo: !!ct.isDemo,
+      reason: `إلغاء ${label}: ${reason}`, notes: `إلغاء ${label}`, supplierRef: sale ? undefined : `${c0.number}-X`,
+      lines: lines.map((l: any) => ({ description: l.description, qty: n(l.qty), unitPrice: n(l.unitPrice), taxCode: l.taxCode, accountId: l.accountId })) } as any);
+    await t.exec(`UPDATE invoices SET contract_id=$2 WHERE id=$1`, [cn.id, ct.id]);
+    await postInvoice(t, company, cn.id, user, { overrideCreditLimit: true });
+    cnId = cn.id;
+  }
+  // 4. the advance recovery given back
+  let dnId: string | null = null;
+  if (note && n(c0.recoveryNet) > 0) {
+    const dn = await saveDraft(t, company, user, { direction: dir, kind: "DEBIT_NOTE", date, partnerId: ct.partnerId, originId: ct.advanceInvoiceId, pricesIncludeVat: false, isDemo: !!ct.isDemo,
+      reason: `إلغاء استرداد الدفعة المقدمة من ${label}`, notes: `إلغاء استرداد دفعة مقدمة — ${label}`, supplierRef: sale ? undefined : `${c0.number}-R`,
+      lines: [{ description: `إلغاء استرداد دفعة مقدمة — ${label}`, qty: 1, unitPrice: n(c0.recoveryNet), taxCode: ct.taxCode, accountId: A.advances }] } as any);
+    await t.exec(`UPDATE invoices SET contract_id=$2 WHERE id=$1`, [dn.id, ct.id]);
+    await postInvoice(t, company, dn.id, user, { overrideCreditLimit: true });
+    dnId = dn.id;
+    const a = await t.one(`SELECT total - amount_paid o FROM invoices WHERE id=$1`, [dn.id]), bq = await t.one(`SELECT total - amount_paid o FROM invoices WHERE id=$1`, [note.id]);
+    const apply = r2(Math.min(n(a.o), n(bq.o)));
+    if (apply > 0) { await applySettlement(t, dn.id, apply); await applySettlement(t, note.id, apply); }
+  }
+  await t.exec(`UPDATE proj_certificates SET status='CANCELLED', cancelled_at=now(), cancel_reason=$2, cancel_note_id=$3, cancel_debit_id=$4 WHERE id=$1`, [c0.id, reason, cnId, dnId]);
+  await t.exec(`UPDATE proj_contracts SET recovered_net=recovered_net-$2, retention_held=retention_held-$3, status=CASE WHEN status='COMPLETED' THEN 'ACTIVE' ELSE status END, updated_at=now() WHERE id=$1`, [ct.id, n(c0.recoveryNet), retention]);
   return getCertificate(t, C, c0.id);
 }
 
@@ -362,17 +442,30 @@ export async function releaseRetention(t: Db, C: string, user: string, contractI
 
 // ───────────────────────── reading ─────────────────────────
 export async function getCertificate(t: Db, C: string, id: string) {
-  const c = await t.one(`SELECT p.*, c.number contract_number, c.title, c.side, c.partner_id, c.tax_code, c.retention_pct, c.recovery_pct, c.advance_pct, pt.name partner_name, pt.vat_number partner_vat, cc.name project_name,
-      i.number invoice_number, cn.number note_number FROM proj_certificates p JOIN proj_contracts c ON c.id=p.contract_id JOIN partners pt ON pt.id=c.partner_id LEFT JOIN cost_centers cc ON cc.id=c.project_id
-      LEFT JOIN invoices i ON i.id=p.invoice_id LEFT JOIN invoices cn ON cn.id=p.recovery_note_id WHERE p.id=$1 AND p.company_id=$2`, [uid(id), C], "المستخلص غير موجود");
+  const c = await t.one(`SELECT p.*, c.number contract_number, c.title, c.side, c.status contract_status, c.partner_id, c.tax_code, c.retention_pct, c.recovery_pct, c.advance_pct, pt.name partner_name, pt.vat_number partner_vat, cc.name project_name,
+      i.number invoice_number, i.total - i.amount_paid invoice_due, cn.number note_number, xn.number cancel_note_number, xd.number cancel_debit_number,
+      (SELECT COUNT(*)::int FROM proj_certificates q WHERE q.contract_id=p.contract_id AND q.id<>p.id AND (q.status='DRAFT' OR (q.status='POSTED' AND q.seq>p.seq))) later
+      FROM proj_certificates p JOIN proj_contracts c ON c.id=p.contract_id JOIN partners pt ON pt.id=c.partner_id LEFT JOIN cost_centers cc ON cc.id=c.project_id
+      LEFT JOIN invoices i ON i.id=p.invoice_id LEFT JOIN invoices cn ON cn.id=p.recovery_note_id LEFT JOIN invoices xn ON xn.id=p.cancel_note_id LEFT JOIN invoices xd ON xd.id=p.cancel_debit_id WHERE p.id=$1 AND p.company_id=$2`, [uid(id), C], "المستخلص غير موجود");
   const rate = TAX_CODES[c.taxCode]?.rate || 0;
   const recoveryVat = vatOf(c.taxCode, n(c.recoveryNet)), workVat = vatOf(c.taxCode, n(c.workValue));
   return { id: c.id, number: c.number, seq: c.seq, status: c.status, date: iso(c.date), periodFrom: iso(c.periodFrom), periodTo: iso(c.periodTo), isFinal: c.isFinal, approvedRef: c.approvedRef, notes: c.notes,
     contractId: c.contractId, contractNumber: c.contractNumber, title: c.title, side: c.side, partnerId: c.partnerId, partnerName: c.partnerName, partnerVat: c.partnerVat, projectName: c.projectName, taxRate: rate,
     retentionPct: n(c.retentionPct), recoveryPct: n(c.recoveryPct), lines: c.lines || [], workValue: n(c.workValue), workVat, cumValue: n(c.cumValue), retention: n(c.retention), recoveryNet: n(c.recoveryNet), recoveryVat,
-    vat: n(c.vat), netDue: n(c.netDue), prevValue: r2(n(c.cumValue) - n(c.workValue)), invoiceId: c.invoiceId, invoiceNumber: c.invoiceNumber, recoveryNoteId: c.recoveryNoteId, noteNumber: c.noteNumber, retentionEntryId: c.retentionEntryId };
+    vat: n(c.vat), netDue: n(c.netDue), prevValue: r2(n(c.cumValue) - n(c.workValue)), invoiceId: c.invoiceId, invoiceNumber: c.invoiceNumber, recoveryNoteId: c.recoveryNoteId, noteNumber: c.noteNumber, retentionEntryId: c.retentionEntryId,
+    invoiceDue: c.invoiceId ? r2(n(c.invoiceDue)) : 0, contractStatus: c.contractStatus,
+    // the last posted certificate can be cancelled while nothing was paid on its invoice beyond what the certificate settled itself
+    cancellable: c.status === "POSTED" && !c.later && !["CLOSED", "CANCELLED"].includes(c.contractStatus) && r2(n(c.invoiceDue)) >= r2(n(c.netDue)) - 0.01,
+    cancelledAt: c.cancelledAt, cancelReason: c.cancelReason, cancelNoteId: c.cancelNoteId, cancelNoteNumber: c.cancelNoteNumber, cancelDebitId: c.cancelDebitId, cancelDebitNumber: c.cancelDebitNumber };
 }
 
+/** retention falls due when the warranty that follows the handover ends */
+export function retentionDue(ct: any): string | null {
+  const h = iso(ct.handoverDate); if (!h || ct.warrantyMonths === null || ct.warrantyMonths === undefined) return null;
+  const [y, m, d] = h.split("-").map(Number), months = Number(ct.warrantyMonths);
+  const last = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
+}
 export async function getContract(t: Db, C: string, id: string) {
   const ct = await t.one(`SELECT c.*, p.name partner_name, p.vat_number partner_vat, cc.name project_name, cc.code project_code, cc.budget project_budget FROM proj_contracts c JOIN partners p ON p.id=c.partner_id LEFT JOIN cost_centers cc ON cc.id=c.project_id WHERE c.id=$1 AND c.company_id=$2`, [uid(id), C], "العقد غير موجود");
   const items = await t.rows(`SELECT i.*, v.number variation_number FROM proj_boq_items i LEFT JOIN proj_variations v ON v.id=i.variation_id WHERE i.contract_id=$1 ORDER BY i.sort, i.code`, [ct.id]);
@@ -381,7 +474,7 @@ export async function getContract(t: Db, C: string, id: string) {
   const certs = await t.rows(`SELECT p.*, i.number invoice_number, i.total - i.amount_paid invoice_due, cn.number note_number FROM proj_certificates p LEFT JOIN invoices i ON i.id=p.invoice_id LEFT JOIN invoices cn ON cn.id=p.recovery_note_id WHERE p.contract_id=$1 ORDER BY p.seq`, [ct.id]);
   const moves = await t.rows(`SELECT m.*, pc.number certificate_number FROM proj_retention_moves m LEFT JOIN proj_certificates pc ON pc.id=m.certificate_id WHERE m.contract_id=$1 ORDER BY m.date, m.created_at`, [ct.id]);
   const adv = ct.advanceInvoiceId ? await t.maybe(`SELECT number, total, amount_paid, taxable FROM invoices WHERE id=$1`, [ct.advanceInvoiceId]) : null;
-  const docs = await t.one(`SELECT COALESCE(SUM(total) FILTER (WHERE kind='INVOICE' AND id <> COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid)),0) billed,
+  const docs = await t.one(`SELECT COALESCE(SUM(total) FILTER (WHERE kind='INVOICE' AND id <> COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid) AND id NOT IN (SELECT invoice_id FROM proj_certificates WHERE contract_id=$1 AND status='CANCELLED' AND invoice_id IS NOT NULL)),0) billed,
       COALESCE(SUM(total - amount_paid) FILTER (WHERE kind='INVOICE'),0) due FROM invoices WHERE contract_id=$1 AND status='POSTED'`, [ct.id, ct.advanceInvoiceId]);
   const value = r2(items.reduce((a, x) => a + n(x.qty) * n(x.rate), 0));
   const approvedVar = r2(variations.filter((v) => v.status === "APPROVED").reduce((a, v) => a + n(v.amount), 0));
@@ -405,7 +498,8 @@ export async function getContract(t: Db, C: string, id: string) {
     value, originalValue: r2(value - approvedVar), variationsValue: approvedVar, certifiedValue, remainingValue: r2(value - certifiedValue), pctDone: value > 0 ? r2((certifiedValue / value) * 100) : 0,
     billed: r2(n(docs.billed)), due: r2(n(docs.due)),
     advance: { invoiceId: ct.advanceInvoiceId, number: adv?.number || null, net: n(ct.advanceNet), recovered: n(ct.recoveredNet), outstanding: r2(n(ct.advanceNet) - n(ct.recoveredNet)), total: adv ? n(adv.total) : 0, unpaid: adv ? r2(n(adv.total) - n(adv.amountPaid)) : 0 },
-    retention: { held: n(ct.retentionHeld), released: n(ct.retentionReleased), balance: ret },
+    retention: { held: n(ct.retentionHeld), released: n(ct.retentionReleased), balance: ret, dueDate: retentionDue(ct) },
+    warrantyMonths: ct.warrantyMonths === null || ct.warrantyMonths === undefined ? null : Number(ct.warrantyMonths), handoverDate: iso(ct.handoverDate),
     project,
     items: items.map((x) => { const c = certified.get(x.id) || 0; return { id: x.id, code: x.code, description: x.description, unit: x.unit, qty: n(x.qty), rate: n(x.rate), amount: r2(n(x.qty) * n(x.rate)), certifiedQty: c, certifiedValue: r2(c * n(x.rate)), remainingQty: r3(n(x.qty) - c), pct: n(x.qty) > 0 ? r2((c / n(x.qty)) * 100) : 0, variation: x.variationNumber || null }; }),
     variations: variations.map((v) => ({ id: v.id, number: v.number, date: iso(v.date), title: v.title, reason: v.reason, amount: n(v.amount), status: v.status, lines: v.lines || [], decidedBy: v.decidedBy })),
@@ -425,7 +519,7 @@ export async function listContracts(t: Db, C: string, q: any = {}) {
     WHERE c.company_id=$1 ${side ? "AND c.side=$2" : ""} ${uid(q.projectId) ? `AND c.project_id='${uid(q.projectId)}'` : ""} ORDER BY c.contract_date DESC, c.number DESC`, side ? [C, side] : [C]);
   const list = rows.map((c) => ({ id: c.id, number: c.number, side: c.side, sideName: SIDES[c.side], status: c.status, statusName: STATUS_AR[c.status], title: c.title, partnerName: c.partnerName, projectId: c.projectId, projectName: c.projectName,
     contractDate: iso(c.contractDate), endDate: iso(c.endDate), value: r2(n(c.value)), certified: r2(n(c.certified)), pctDone: n(c.value) > 0 ? r2((n(c.certified) / n(c.value)) * 100) : 0, certificates: c.certs,
-    due: r2(n(c.due)), retentionBalance: r2(n(c.retentionHeld) - n(c.retentionReleased)), advanceOutstanding: r2(n(c.advanceNet) - n(c.recoveredNet)), overdue: !!c.endDate && iso(c.endDate)! < today() && ["ACTIVE"].includes(c.status) }));
+    due: r2(n(c.due)), retentionBalance: r2(n(c.retentionHeld) - n(c.retentionReleased)), advanceOutstanding: r2(n(c.advanceNet) - n(c.recoveredNet)), retentionDue: retentionDue(c), overdue: !!c.endDate && iso(c.endDate)! < today() && ["ACTIVE"].includes(c.status) }));
   const live = list.filter((x) => !["CANCELLED", "DRAFT"].includes(x.status));
   const sum = (s: string, k: keyof (typeof list)[0]) => r2(live.filter((x) => x.side === s).reduce((a, x) => a + Number(x[k] || 0), 0));
   return { rows: list, totals: {
