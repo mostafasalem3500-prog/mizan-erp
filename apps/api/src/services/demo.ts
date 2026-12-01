@@ -8,6 +8,7 @@ import { seedManufacturingExample } from "./mfgExample";
 import { seedRentalExample } from "./rentalExample";
 import { seedMaintenanceExample } from "./maintExample";
 import { seedCrmExample } from "./crmExample";
+import { seedContractExample } from "./contractExample";
 import { seedSubscriptionExample } from "./subExample";
 import { makeIban } from "./hrcore";
 import { seedHrExample } from "./hrExample";
@@ -62,7 +63,7 @@ const PRODUCTS: [string, string, number, number, number, string, string?][] = [
 ];
 
 /** Bump when the generated dataset changes materially; the showcase account reloads on boot when older. */
-export const DEMO_VERSION = 34; // 34: customer relationship (leads in every state, opportunities across the pipeline, one won by its invoice), incentive schemes with targets and a settled month, a purchase at a higher price · 33: maintenance (register, plans, work orders in every state, spare parts) and a fleet of two vehicles with papers, fuel, trips and violations; asset classes · 32: work-centre stoppages and service intervals, a coupon and cancellation codes, rental hand-over records · 31: four representatives on three commission plans · 30: sales representatives with a settled commission · 28: HR file (documents, leave requests, a pending raise, valid IBANs and IDs); 27: subscriptions example (gym, cloud software, coffee box); 26: rentals example; 25: manufacturing example (furniture workshop, detergent plant); 24: kitchen stations and a week of kitchen times; 23: sample sales carry a time of day (peak hours); 22: shawarma sizes and add-on with till sales (food-cost report); 21: shawarma costing example (preparations, a production batch); 20: a dish with a recipe; 19: recurring rent and subscription templates (cash-flow forecast); 18: examples — a reversed return, a till sale past zero stock, a statement line with no sale, staff number; 17: weekly card-terminal deposits with the bank's fee; 16: association demo — budgets, supporting documents, custody, in-kind, requests, a run with its decision, a closed campaign, Salla store and payout, weekly closings; 15: association demo — meetings, decisions, a grant; supplier payments by transfer
+export const DEMO_VERSION = 35; // 35: contracting (a contract with its bill of quantities, advance, two certificates, a variation, a draft; a subcontract), requisitions with three quotes to compare, an evening shift · 34: customer relationship (leads in every state, opportunities across the pipeline, one won by its invoice), incentive schemes with targets and a settled month, a purchase at a higher price · 33: maintenance (register, plans, work orders in every state, spare parts) and a fleet of two vehicles with papers, fuel, trips and violations; asset classes · 32: work-centre stoppages and service intervals, a coupon and cancellation codes, rental hand-over records · 31: four representatives on three commission plans · 30: sales representatives with a settled commission · 28: HR file (documents, leave requests, a pending raise, valid IBANs and IDs); 27: subscriptions example (gym, cloud software, coffee box); 26: rentals example; 25: manufacturing example (furniture workshop, detergent plant); 24: kitchen stations and a week of kitchen times; 23: sample sales carry a time of day (peak hours); 22: shawarma sizes and add-on with till sales (food-cost report); 21: shawarma costing example (preparations, a production batch); 20: a dish with a recipe; 19: recurring rent and subscription templates (cash-flow forecast); 18: examples — a reversed return, a till sale past zero stock, a statement line with no sale, staff number; 17: weekly card-terminal deposits with the bank's fee; 16: association demo — budgets, supporting documents, custody, in-kind, requests, a run with its decision, a closed campaign, Salla store and payout, weekly closings; 15: association demo — meetings, decisions, a grant; supplier payments by transfer
 
 async function log(companyId: string, step: string, pct: number) {
   await pool.query(`UPDATE companies SET demo_job=$2 WHERE id=$1`, [companyId, JSON.stringify({ step, pct, at: new Date() })]);
@@ -492,6 +493,8 @@ export async function loadDemo(companyId: string, userId: string, userName: stri
     try { await t.savepoint(async () => { await seedRepsExample(t, companyId, userName); }); } catch (e) { console.error("[demo] sales reps example", (e as any)?.message); }
     // example: the relationship with customers and incentives — leads, a pipeline of opportunities, targets for the representatives
     try { await t.savepoint(async () => { await seedCrmExample(t, await t.one(`SELECT * FROM companies WHERE id=$1`, [companyId]), { id: userId, name: userName }); }); } catch (e) { console.error("[demo] crm example", (e as any)?.message); }
+    // example: contracting — an owner's contract with its certificates and a subcontract; requisitions with quotes to compare; an evening shift
+    try { await t.savepoint(async () => { await seedContractExample(t, await t.one(`SELECT * FROM companies WHERE id=$1`, [companyId]), { id: userId, name: userName }); }); } catch (e) { console.error("[demo] contract example", (e as any)?.message); }
     // example: subscriptions — a gym, cloud software per user and a quarterly box, subscribers in every state
     try { await t.savepoint(async () => { await seedSubscriptionExample(t, await t.one(`SELECT * FROM companies WHERE id=$1`, [companyId]), userName); }); } catch (e) { console.error("[demo] subscription example", (e as any)?.message); }
     // example: kitchen stations (meals to the grill, drinks to the bar) and a week of kitchen times for the performance report
@@ -566,6 +569,13 @@ export async function purgeDemo(companyId: string) {
     await t.exec(`DELETE FROM rental_contracts WHERE company_id=$1 AND (is_demo OR partner_id IN (SELECT id FROM partners WHERE company_id=$1 AND is_demo))`, [companyId]);
     await t.exec(`DELETE FROM rental_maintenance WHERE company_id=$1 AND is_demo`, [companyId]);
     await t.exec(`DELETE FROM rental_assets WHERE company_id=$1 AND is_demo`, [companyId]);
+    // 3.70.0: the sample contracts (their items, variations, certificates and retention go with them), requisitions, revaluations and shifts
+    await t.exec(`UPDATE invoices SET contract_id=NULL, request_id=NULL WHERE company_id=$1 AND (contract_id IN (SELECT id FROM proj_contracts WHERE company_id=$1 AND is_demo) OR request_id IN (SELECT id FROM purchase_requests WHERE company_id=$1 AND is_demo))`, [companyId]);
+    await t.exec(`DELETE FROM proj_contracts WHERE company_id=$1 AND (is_demo OR partner_id IN (SELECT id FROM partners WHERE company_id=$1 AND is_demo))`, [companyId]);
+    await t.exec(`DELETE FROM purchase_requests WHERE company_id=$1 AND is_demo`, [companyId]);
+    await t.exec(`DELETE FROM fx_revaluations WHERE company_id=$1 AND is_demo`, [companyId]);
+    await t.exec(`UPDATE employees SET shift_id=NULL WHERE company_id=$1 AND shift_id IN (SELECT id FROM hr_shifts WHERE company_id=$1 AND is_demo)`, [companyId]);
+    await t.exec(`DELETE FROM hr_shifts WHERE company_id=$1 AND is_demo`, [companyId]);
     // 3.69.0: the sample leads, opportunities and incentive schemes — their activities, notes, targets and settlements go with them
     await t.exec(`DELETE FROM tasks WHERE company_id=$1 AND ((entity='crm_lead' AND entity_id IN (SELECT id FROM crm_leads WHERE company_id=$1 AND is_demo)) OR (entity='crm_opp' AND entity_id IN (SELECT id FROM crm_opportunities WHERE company_id=$1 AND is_demo)))`, [companyId]);
     await t.exec(`DELETE FROM record_notes WHERE company_id=$1 AND ((entity='crm_lead' AND entity_id IN (SELECT id FROM crm_leads WHERE company_id=$1 AND is_demo)) OR (entity='crm_opp' AND entity_id IN (SELECT id FROM crm_opportunities WHERE company_id=$1 AND is_demo)))`, [companyId]);

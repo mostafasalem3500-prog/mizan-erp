@@ -4,6 +4,7 @@
  * subscriptions, people, fixed assets, the ledger), each beside the period before it and each opening its own screen.
  * A member sees the sections his role reads. Activity sections that hold nothing are listed apart as not in use.
  */
+import { listContracts } from "./contracting";
 import { Db } from "../db/pool";
 import { r2, today, addDays, isDate } from "../lib/core";
 import { incomeStatement } from "./reports";
@@ -185,6 +186,18 @@ export async function operationsBoard(t: Db, C: string, q: { from?: string; to?:
       now("open", "فرص مفتوحة", k.open, "count", { to: "/crm/pipeline" }), now("weighted", "المتوقع المرجّح", k.weighted), vs("won", "قيمة ما كُسب", k.wonValue, p.kpis.wonValue),
       vs("leads", "عملاء محتملون جدد", k.newLeads, p.kpis.newLeads, "count", { to: "/crm/leads" }), now("winRate", "نسبة الفوز في الفترة", k.winRate ?? 0, "pct"),
       now("late", "فرص فات موعد إغلاقها", late, "count", { tone: late ? "bad" : undefined, to: "/crm/pipeline?tab=list" }),
+    ] };
+  });
+  // 3.70.0 — contracting: what is certified in the period against the period before, what the owners owe, retention and advances
+  add("sales.read", async () => {
+    const l = await listContracts(t, C, {});
+    if (!l.rows.length) return { key: "contract", label: "المقاولات والمستخلصات", ic: "🏗️", to: "/contracts", activity: true, unused: true, kpis: [] } as any;
+    const cert = async (a: string, b: string) => Number((await t.one(`SELECT COALESCE(SUM(p.work_value),0) v FROM proj_certificates p JOIN proj_contracts c ON c.id=p.contract_id WHERE p.company_id=$1 AND p.status='POSTED' AND c.side='CLIENT' AND p.date BETWEEN $2 AND $3`, [C, a, b])).v);
+    const [cur, prev, drafts] = await Promise.all([cert(P.from, P.to), cert(P.pFrom, P.pTo), t.one(`SELECT COUNT(*)::int c FROM proj_certificates WHERE company_id=$1 AND status='DRAFT'`, [C])]);
+    const T = l.totals.client, late = l.rows.filter((x: any) => x.overdue).length;
+    return { key: "contract", label: "المقاولات والمستخلصات", ic: "🏗️", to: "/contracts", activity: true, unused: false, kpis: [
+      vs("certified", "أعمال مستخلصة في الفترة", cur, prev), now("due", "مستحق على المالكين", T.due, "money", { tone: T.due > 0 ? "warn" : undefined }), now("retention", "محتجزات لدى المالكين", T.retention),
+      now("advance", "دفعات مقدمة لم تُسترد", T.advance), now("drafts", "مستخلصات مسودة", drafts.c, "count", { tone: drafts.c ? "warn" : undefined }), now("late", "عقود تجاوزت موعد إنجازها", late, "count", { tone: late ? "bad" : undefined }),
     ] };
   });
   add("maint.read", async () => {

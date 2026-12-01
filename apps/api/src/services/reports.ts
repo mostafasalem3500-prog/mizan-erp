@@ -2,6 +2,7 @@
 import { remitAlerts } from "./payremit";
 import { wipCheck } from "./manufacturing";
 import { depositCheck } from "./rentals";
+import { retentionCheck } from "./contracting";
 import { clearingAlerts } from "./clearing";
 import { Db } from "../db/pool";
 import { bad, r2, D, isDate, today, addDays, addMonths, monthEnd } from "../lib/core";
@@ -542,6 +543,7 @@ export async function integrity(t: Db, companyId: string) {
   const dep = await depositCheck(t, companyId);
   if (dep) checks.push({ name: "تأمينات المستأجرين في عقود الإيجار = حساب التأمينات المستلمة", ok: Math.abs(dep.held - dep.ledger) < 0.01, a: dep.held, b: dep.ledger });
   if (wip) checks.push({ name: "إنتاج تحت التشغيل في أوامر التصنيع المفتوحة = حساب إنتاج تحت التشغيل", ok: Math.abs(wip.orders - wip.ledger) < 0.01, a: wip.orders, b: wip.ledger });
+  for (const c of await retentionCheck(t, companyId)) checks.push({ name: c.name, ok: Math.abs(c.a - c.b) < 0.01, a: c.a, b: c.b });
   return { ok: checks.every((c) => c.ok), checks };
 }
 
@@ -642,6 +644,13 @@ export async function accountantAlerts(t: Db, companyId: string, td: string) {
   // 3.57.0: the activity sections and the HR file each raise what is about to slip
   const mfgLate = await n(`SELECT COUNT(*)::int c FROM mfg_orders WHERE company_id=$1 AND status IN ('CONFIRMED','IN_PROGRESS') AND due_date < $2`, [companyId, td]);
   if (mfgLate.c) items.push({ level: "warn", text: `${mfgLate.c} أمر تصنيع تجاوز تاريخ استحقاقه ولم يكتمل`, to: "/mfg/orders", count: mfgLate.c });
+  // 3.70.0: requisitions waiting, certificates left as drafts, contracts past their date, a revaluation not reversed
+  const prq = await n(`SELECT COUNT(*) FILTER (WHERE status='SUBMITTED')::int s, COUNT(*) FILTER (WHERE status IN ('SUBMITTED','APPROVED','RFQ') AND needed_by < $2)::int l FROM purchase_requests WHERE company_id=$1`, [companyId, td]);
+  if (prq.s) items.push({ level: "info", text: `${prq.s} طلب شراء بانتظار الاعتماد`, to: "/purchase-requests", count: prq.s });
+  if (prq.l) items.push({ level: "warn", text: `${prq.l} طلب شراء تجاوز تاريخ الحاجة ولم يصدر أمر شرائه`, to: "/purchase-requests", count: prq.l });
+  const ctr = await n(`SELECT (SELECT COUNT(*) FROM proj_certificates WHERE company_id=$1 AND status='DRAFT' AND created_at < now() - interval '7 days')::int d, (SELECT COUNT(*) FROM proj_contracts WHERE company_id=$1 AND status='ACTIVE' AND end_date < $2)::int l`, [companyId, td]);
+  if (ctr.d) items.push({ level: "warn", text: `${ctr.d} مستخلص مسودة منذ أكثر من أسبوع لم يُرحَّل`, to: "/contracts", count: ctr.d });
+  if (ctr.l) items.push({ level: "warn", text: `${ctr.l} عقد مقاولات تجاوز موعد إنجازه ولم يصدر مستخلصه الختامي`, to: "/contracts", count: ctr.l });
   // 3.68.0: maintenance, the fleet's papers, and the warehouses' own limits
   const ma = await maintAlerts(t, companyId);
   if (ma.down) items.push({ level: "warn", text: `${ma.down} معدة أو مركبة متوقفة بسبب عطل`, to: "/maintenance/orders?status=OPEN_ALL", count: ma.down });

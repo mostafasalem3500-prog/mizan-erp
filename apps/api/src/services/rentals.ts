@@ -309,12 +309,29 @@ export async function returnContract(t: Db, company: any, user: string, id: stri
     if (perDay > 0) extra.push({ description: `غرامة تأخير ${lateDays} يوم بعد ${ct.endDate} (${r2(perDay)} لليوم)`, amount: r2(lateDays * perDay) });
   }
   for (const x of Array.isArray(b.charges) ? b.charges : []) { const amt = r2(num(x.amount)); const d = txt(x.description, 200); if (amt > 0 && d) extra.push({ description: d, amount: amt }); }
+  // 3.70.0: damage valued on the return inspection is charged on the return invoice (unless typed in the charges already)
+  const damages = await t.rows(`SELECT i.id, i.damage_amount, i.notes, a.name FROM rental_inspections i JOIN rental_assets a ON a.id=i.asset_id WHERE i.contract_id=$1 AND i.kind='IN' AND i.damage_amount > 0 AND NOT i.charged`, [ct.id]);
+  if (b.skipDamages !== true) for (const d of damages) extra.push({ description: `أضرار عند الاستلام — «${d.name}»${d.notes ? `: ${String(d.notes).slice(0, 120)}` : ""}`, amount: r2(n(d.damageAmount)) });
+  if (damages.length && b.skipDamages !== true) await t.exec(`UPDATE rental_inspections SET charged=true WHERE id = ANY($1)`, [damages.map((d: any) => d.id)]);
   const fromUnbilled = ct.invoicedTo ? addDays(ct.invoicedTo, 1) : ct.startDate;
   const toUnbilled = [date, ct.endDate].sort()[0];
   const inv = await billSpan(t, company, user, ct, fromUnbilled, toUnbilled, date, extra, "فاتورة إرجاع — عقد إيجار");
   await t.update("rental_contracts", { id: ct.id }, { status: "RETURNED", returnedDate: date, lines: ct.lines, charges: extra, invoicedTo: [toUnbilled, ct.invoicedTo || ct.startDate].sort().pop(), nextBillDate: null, updatedAt: new Date() });
   await move(t, C, ct, "RETURN", date, user, { detail: { lines: ct.lines.map((l: any) => ({ assetId: l.assetId, meterOut: l.meterOut, meterIn: l.meterIn, used: l.meterIn !== null && l.meterOut !== null ? r2(l.meterIn - n(l.meterOut)) : null, condition: l.returnCondition })), lateDays, charges: extra }, notes: inv ? `فاتورة ${inv.number}` : null, invoiceId: inv?.id || null });
   return getContract(t, C, ct.id);
+}
+
+/** 3.70.0: damage found after the return invoice — billed on an invoice of its own. */
+export async function chargeDamages(t: Db, company: any, user: string, id: string, b: any = {}) {
+  const C = company.id;
+  const ct = await lockCt(t, C, id);
+  if (["DRAFT", "RESERVED", "CANCELLED"].includes(ct.status)) throw conflict("لم يُسلَّم العقد");
+  const damages = await t.rows(`SELECT i.id, i.damage_amount, i.notes, a.name FROM rental_inspections i JOIN rental_assets a ON a.id=i.asset_id WHERE i.contract_id=$1 AND i.kind='IN' AND i.damage_amount > 0 AND NOT i.charged`, [ct.id]);
+  if (!damages.length) throw bad("لا أضرار مقيَّمة لم تُفوتر في محاضر الاستلام");
+  const date = isDate(b.date) ? String(b.date) : today(); await assertOpenDate(t, C, date);
+  const inv = await billSpan(t, company, user, ct, "9999-12-31", "0001-01-01", date, damages.map((d: any) => ({ description: `أضرار عند الاستلام — «${d.name}»${d.notes ? `: ${String(d.notes).slice(0, 120)}` : ""}`, amount: r2(n(d.damageAmount)) })), "فاتورة أضرار — عقد إيجار");
+  await t.exec(`UPDATE rental_inspections SET charged=true WHERE id = ANY($1)`, [damages.map((d: any) => d.id)]);
+  return { ...(await getContract(t, C, ct.id)), damagesInvoice: inv };
 }
 
 const depositHeld = (ct: any) => r2(n(ct.depositReceived) - n(ct.depositApplied) - n(ct.depositRefunded));

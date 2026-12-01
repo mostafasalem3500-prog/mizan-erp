@@ -13,7 +13,7 @@
  * utilisation. Performance is the planned minutes of what was made ÷ the minutes it took. Quality is good ÷ (good + scrap).
  */
 import { Db } from "../db/pool";
-import { AppError, bad, num, r2, isDate, today, addDays, addMonths } from "../lib/core";
+import { AppError, bad, conflict, num, r2, isDate, today, addDays, addMonths } from "../lib/core";
 import * as mf from "./manufacturing";
 import * as sb from "./subscriptions";
 import * as rn from "./rentals";
@@ -264,8 +264,12 @@ export async function saveInspection(t: Db, C: string, user: string, contractId:
     const out = await t.maybe(`SELECT meter FROM rental_inspections WHERE contract_id=$1 AND asset_id=$2 AND kind='OUT' ORDER BY created_at DESC LIMIT 1`, [c.id, a.id]);
     if (out && meter !== null && out.meter !== null && meter < n(out.meter)) throw bad(`قراءة العداد عند الاستلام (${meter}) أقل من قراءة التسليم (${n(out.meter)})`);
   }
+  // 3.70.0: the damage found at return, valued — charged on the return invoice, or on its own invoice if the contract is already returned
+  const damage = kind === "IN" ? r2(num(b.damageAmount)) : 0; if (damage < 0) throw bad("قيمة الأضرار لا تكون سالبة");
+  const prevIn = kind === "IN" ? await t.maybe(`SELECT charged, damage_amount FROM rental_inspections WHERE contract_id=$1 AND asset_id=$2 AND kind='IN'`, [c.id, a.id]) : null;
+  if (prevIn?.charged && Math.abs(n(prevIn.damageAmount) - damage) > 0.004) throw conflict("أضرار هذا الأصل فُوترت — لا تتغير قيمتها");
   await t.exec(`DELETE FROM rental_inspections WHERE contract_id=$1 AND asset_id=$2 AND kind=$3`, [c.id, a.id, kind]); // one record of each kind per asset: saving again replaces it
-  await t.insert("rental_inspections", { companyId: C, contractId: c.id, assetId: a.id, kind, date, meter, fuelPct: fuel, items: JSON.stringify(items), notes: txt(b.notes, 1000), byName: user, receiver: txt(b.receiver, 120), isDemo: !!opts.isDemo });
+  await t.insert("rental_inspections", { companyId: C, contractId: c.id, assetId: a.id, kind, date, meter, fuelPct: fuel, items: JSON.stringify(items), notes: txt(b.notes, 1000), byName: user, receiver: txt(b.receiver, 120), isDemo: !!opts.isDemo, damageAmount: damage, charged: !!prevIn?.charged });
   if (meter !== null && meter > n(a.meter)) await t.update("rental_assets", { id: a.id }, { meter });
   return listInspections(t, C, c.id);
 }
@@ -273,7 +277,7 @@ export async function listInspections(t: Db, C: string, contractId: string) {
   const c = await t.one(`SELECT c.id, c.number, c.status, c.lines, c.start_date, c.end_date, p.name partner FROM rental_contracts c JOIN partners p ON p.id=c.partner_id WHERE c.id=$1 AND c.company_id=$2`, [uid(contractId), C], "العقد غير موجود");
   const rows = await t.rows(`SELECT i.*, a.code, a.name asset_name, a.kind asset_kind, a.meter_unit FROM rental_inspections i JOIN rental_assets a ON a.id=i.asset_id WHERE i.contract_id=$1 ORDER BY i.created_at`, [c.id]);
   const kinds = await t.rows(`SELECT id, kind, code, name, meter, meter_unit FROM rental_assets WHERE id = ANY($1::uuid[])`, [(c.lines || []).map((l: any) => l.assetId).filter((x: any) => UUID.test(String(x)))]);
-  const shape = (i: any) => (i ? { id: i.id, kind: i.kind, date: iso(i.date), meter: i.meter === null ? null : n(i.meter), fuelPct: i.fuelPct, items: i.items || [], notes: i.notes, by: i.byName, receiver: i.receiver, failed: (i.items || []).filter((x: any) => x.ok === false).length } : null);
+  const shape = (i: any) => (i ? { damageAmount: n(i.damageAmount), charged: !!i.charged, id: i.id, kind: i.kind, date: iso(i.date), meter: i.meter === null ? null : n(i.meter), fuelPct: i.fuelPct, items: i.items || [], notes: i.notes, by: i.byName, receiver: i.receiver, failed: (i.items || []).filter((x: any) => x.ok === false).length } : null);
   const assets = kinds.map((a: any) => {
     const out = shape(rows.filter((r: any) => r.assetId === a.id && r.kind === "OUT").pop()), inn = shape(rows.filter((r: any) => r.assetId === a.id && r.kind === "IN").pop());
     const okOut = new Set((out?.items || []).filter((x: any) => x.ok !== false).map((x: any) => x.name));

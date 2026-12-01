@@ -14,6 +14,7 @@ import { bad, isDate, today, addDays, addMonths } from "../lib/core";
 import { createExpense } from "./expenses";
 import { manualJournal } from "./misc";
 import { saveDraft } from "./invoices";
+import { reverseDue as reverseFx, companiesWithDueFxReversals } from "./fxreval";
 
 const step = (d: string, f: string) => (f === "WEEKLY" ? addDays(d, 7) : f === "QUARTERLY" ? addMonths(d, 3) : f === "YEARLY" ? addMonths(d, 12) : addMonths(d, 1));
 
@@ -65,6 +66,8 @@ export function startRecurringScheduler() {
       // 3.68.0: the month's depreciation for establishments that asked for it to post by itself, and the work orders of plans that came due
       for (const C of await companiesWithDueDepreciation(db, DEMO_LOADING)) await tx((t) => autoDepreciate(t, C)).catch((e) => console.error("[depreciation]", C, e.message));
       for (const C of await companiesWithDueMaintenance(db, DEMO_LOADING)) await tx((t) => raiseMaintenance(t, C, "النظام (خطط الصيانة)")).catch((e) => console.error("[maintenance]", C, e.message));
+      // 3.70.0: foreign-currency revaluations reversed on the day after them
+      for (const C of await companiesWithDueFxReversals(db)) await tx((t) => reverseFx(t, C)).catch((e) => console.error("[fx-reversal]", C, e.message));
       // salary changes whose effective date has come
       await tx((t) => applyDueSalaryChanges(t)).catch((e) => console.error("[salary-changes]", e.message));
       // subscriptions: trials ending, renewals on their first day, period-end cancellations, pauses ending

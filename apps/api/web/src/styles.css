@@ -1258,3 +1258,20 @@ table.matrix td.mx-c { text-align: center; padding: 6px 2px; }
 html[data-theme="dark"] .crm-dz.won, html[data-theme="dark"] .crm-step.won { color: #86efac; } html[data-theme="dark"] .crm-dz.lost, html[data-theme="dark"] .crm-step.lost { color: #fca5a5; }
 @media (max-width: 700px) { .crm-col { flex-basis: 82vw; max-height: none; } .crm-step.won { margin-inline-start: 0; } }
 @media print { .crm-board { flex-wrap: wrap; overflow: visible; } .crm-col { max-height: none; break-inside: avoid; } }
+
+/* 3.70.0 — contracting, requisitions, shifts */
+.ctr-bar { position: relative; height: 18px; border-radius: 9px; background: var(--surface-2, #eef1f5); overflow: hidden; min-width: 90px; }
+.ctr-bar i { position: absolute; inset-block: 0; inset-inline-start: 0; background: linear-gradient(90deg, #10b981, #059669); border-radius: 9px; }
+.ctr-bar span { position: relative; display: block; text-align: center; font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.cert-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-bottom: 2px solid var(--border); padding-bottom: 10px; }
+.cert-sum { margin-top: 14px; margin-inline-start: auto; max-width: 460px; display: grid; gap: 4px; }
+.cert-sum > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 8px; border-bottom: 1px dashed var(--border); }
+.cert-sum > div.strong { font-weight: 700; } .cert-sum > div.total { background: var(--surface-2, #eef1f5); border-radius: 8px; border-bottom: 0; font-size: 16px; }
+.num.neg, td.neg, b.neg { color: var(--danger-ink, #b91c1c); }
+.sign-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 36px; text-align: center; font-size: 13px; }
+.sign-row > div { border-top: 1px solid var(--border); padding-top: 6px; }
+tr.bad-row td { background: rgba(239, 68, 68, 0.08); }
+.cmp-best { background: rgba(16, 185, 129, 0.12); font-weight: 700; }
+.cmp-none { color: var(--muted); }
+.shift-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 6px; vertical-align: middle; }
+.att-grid td.off-emp { background: repeating-linear-gradient(45deg, transparent, transparent 4px, rgba(100, 116, 139, 0.08) 4px, rgba(100, 116, 139, 0.08) 8px); }

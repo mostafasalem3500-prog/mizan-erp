@@ -168,6 +168,8 @@ export function AssetPage() {
           <button className="btn sm" data-asset-add onClick={() => setM("add")}>＋ إضافة رأسمالية</button>
           {a.method !== "NONE" && <button className="btn sm" data-asset-estimate onClick={() => setM("estimate")}>تغيير التقدير</button>}
           <button className="btn sm" data-asset-impair onClick={() => setM("impair")}>اضمحلال</button>
+          {a.impairment > 0 && <button className="btn sm" data-asset-unimpair onClick={() => setM("unimpair")}>عكس اضمحلال</button>}
+          <button className="btn sm" data-asset-partial onClick={() => setM("partial")}>استبعاد جزئي</button>
           <button className="btn sm" data-asset-transfer onClick={() => setM("transfer")}>نقل</button>
           <button className="btn sm danger" data-asset-dispose onClick={() => setM("dispose")}>استبعاد / بيع</button></>}<PrintBtn pdfName={`أصل-${a.code}`} /></div></div>
         <div className="card-b"><div className="facts" data-asset-facts>
@@ -178,7 +180,7 @@ export function AssetPage() {
           <Fact label="تاريخ الشراء">{fmtDate(a.acquisitionDate)}</Fact><Fact label="آخر إهلاك مرحّل">{a.lastDepreciation || "—"}</Fact>
           {a.impairment > 0 && <Fact label="منه اضمحلال"><Money v={a.impairment} /></Fact>}
           {a.openingDate && <Fact label="مجمع افتتاحي"><Money v={a.openingAccumulated} /> حتى {a.openingDate}</Fact>}
-          <Fact label="الفئة">{a.category}</Fact><Fact label="مركز التكلفة">{a.costCenterName}</Fact><Fact label="الفرع">{a.branchName}</Fact><Fact label="الموقع">{a.location}</Fact><Fact label="في عهدة">{a.custodian}</Fact><Fact label="الرقم التسلسلي">{a.serialNo}</Fact>
+          {a.quantity !== null && <Fact label="الكمية">{nn(a.quantity, 3)}</Fact>}<Fact label="الفئة">{a.category}</Fact><Fact label="مركز التكلفة">{a.costCenterName}</Fact><Fact label="الفرع">{a.branchName}</Fact><Fact label="الموقع">{a.location}</Fact><Fact label="في عهدة">{a.custodian}</Fact><Fact label="الرقم التسلسلي">{a.serialNo}</Fact>
           <Fact label="حساب الأصل">{a.assetAccount}</Fact><Fact label="مجمع الإهلاك">{a.accDepAccount}</Fact><Fact label="مصروف الإهلاك">{a.depExpAccount}</Fact>
           {a.status === "DISPOSED" && <Fact label="استُبعد">{a.disposedAt} · متحصلات {money(a.disposalProceeds)}</Fact>}
         </div>
@@ -194,6 +196,8 @@ export function AssetPage() {
       {m === "add" && <AdditionModal a={a} onClose={done} />}
       {m === "estimate" && <EstimateModal a={a} onClose={done} />}
       {m === "impair" && <ImpairModal a={a} onClose={done} />}
+      {m === "unimpair" && <UnimpairModal a={a} onClose={done} />}
+      {m === "partial" && <PartialModal a={a} onClose={done} />}
       {m === "transfer" && <TransferModal a={a} onClose={done} />}
       {m === "dispose" && <DisposeModal a={a} onClose={done} />}
       {m === "usage" && <UsageModal a={a} onClose={done} />}
@@ -248,6 +252,42 @@ function EstimateModal({ a, onClose }: { a: any; onClose: (s?: boolean) => void 
         <Field label="السبب" span2><Input value={f.note} onChange={set("note")} /></Field>
       </div>
       <p className="small muted">تغيير في التقدير المحاسبي: لا قيد له، وما رُحّل من إهلاك لا يتغير. القيمة الدفترية الحالية ({money(a.nbv)}) ناقص التخريدية الجديدة توزَّع على العمر الباقي الجديد.</p>
+    </Modal>
+  );
+}
+/** 3.70.0 — the value came back: an impairment written back, within what the asset would carry had it never been impaired. */
+function UnimpairModal({ a, onClose }: { a: any; onClose: (s?: boolean) => void }) {
+  const [f, setF] = useState<any>({ date: today(), amount: "", note: "" });
+  const { run, busy } = useAction();
+  return (
+    <Modal narrow title={`عكس اضمحلال — ${a.name}`} onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-unimpair-save disabled={busy || !(Number(f.amount) > 0)} onClick={() => run(async () => { await api(`/assets/${a.id}/impairment-reversal`, { method: "POST", body: { ...f, amount: Number(f.amount) } }); onClose(true); })}>تسجيل</button></>}>
+      <Field label="التاريخ"><Input type="date" value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+      <Field label="المبلغ المعكوس" hint={`الاضمحلال المسجل ${money(a.impairment)}`}><NumInput data-unimpair-amount value={f.amount} onChange={(e: any) => setF({ ...f, amount: e.target.value })} /></Field>
+      <Field label="السبب"><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+      <p className="small muted">القيد: من ح/ مجمع الإهلاك إلى ح/ عكس خسائر اضمحلال الأصول (إيراد). الحد الأقصى: الاضمحلال المسجل ناقص ما وفّره من إهلاك منذ تسجيله، فلا تزيد القيمة الدفترية عمّا كانت ستكونه لو لم يُسجَّل اضمحلال.</p>
+    </Modal>
+  );
+}
+/** 3.70.0 — part of the asset sold or scrapped: its share of cost, depreciation and residual value leaves the register. */
+function PartialModal({ a, onClose }: { a: any; onClose: (s?: boolean) => void }) {
+  const [f, setF] = useState<any>({ date: today(), qty: "", pct: "", proceeds: "", vatAmount: "", accountId: "", note: "", quantity: a.quantity ?? "" });
+  const { run, busy } = useAction();
+  const share = a.quantity ? Number(f.qty) / a.quantity : Number(f.pct) / 100;
+  const costOut = Math.round(a.cost * share * 100) / 100, accOut = Math.round(a.accumulated * share * 100) / 100, gain = Number(f.proceeds || 0) - (costOut - accOut);
+  const save = () => run(async () => {
+    if (!a.quantity && Number(f.quantity) > 0 && f.qty) await api(`/assets/${a.id}`, { method: "PUT", body: { quantity: Number(f.quantity) } });
+    await api(`/assets/${a.id}/partial-dispose`, { method: "POST", body: { date: f.date, ...(a.quantity ? { qty: Number(f.qty) } : { pct: Number(f.pct) }), proceeds: Number(f.proceeds || 0), vatAmount: Number(f.vatAmount || 0), accountId: f.accountId || undefined, note: f.note } }); onClose(true);
+  });
+  return (
+    <Modal narrow title={`استبعاد جزئي — ${a.name}`} onClose={() => onClose()} footer={<><button className="btn" onClick={() => onClose()}>إلغاء</button><button className="btn primary" data-partial-save disabled={busy || !(share > 0 && share < 1) || (Number(f.proceeds) > 0 && !f.accountId)} onClick={save}>تسجيل</button></>}>
+      <Field label="التاريخ"><Input type="date" value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+      {a.quantity ? <Field label={`العدد المستبعد من ${nn(a.quantity, 3)}`}><NumInput data-partial-qty value={f.qty} onChange={(e: any) => setF({ ...f, qty: e.target.value })} /></Field>
+        : <Field label="النسبة المستبعدة %" hint="أو سجّل للأصل كمية (عدد الوحدات) من «تعديل البيانات» ليُستبعد بالعدد"><NumInput data-partial-pct value={f.pct} onChange={(e: any) => setF({ ...f, pct: e.target.value })} /></Field>}
+      <Field label="المتحصلات قبل الضريبة (إن بيع)"><NumInput data-partial-proceeds value={f.proceeds} onChange={(e: any) => setF({ ...f, proceeds: e.target.value })} /></Field>
+      {Number(f.proceeds) > 0 && <><Field label="ضريبة البيع"><NumInput value={f.vatAmount} placeholder={String(Math.round(Number(f.proceeds) * VAT() * 100) / 100)} onChange={(e: any) => setF({ ...f, vatAmount: e.target.value })} /></Field>
+        <Field label="استُلمت في"><PayAccount data-partial-account value={f.accountId} onChange={(v) => setF({ ...f, accountId: v })} /></Field></>}
+      {share > 0 && share < 1 && <p className="small">يخرج من التكلفة {money(costOut)} ومن مجمع الإهلاك {money(accOut)} — القيمة الدفترية الخارجة {money(costOut - accOut)} — {gain >= 0 ? "ربح" : "خسارة"} {money(Math.abs(gain))}</p>}
+      <p className="small muted">يُرحَّل إهلاك الأشهر السابقة أولاً، ثم يُستبعد الجزء بنسبته من التكلفة والمجمع والقيمة التخريدية، ويُهلك الباقي على العمر الباقي.</p>
     </Modal>
   );
 }

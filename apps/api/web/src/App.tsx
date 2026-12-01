@@ -164,6 +164,13 @@ const PipelinePage = lz(() => import("./pages/Crm"), "PipelinePage");
 const OpportunityPage = lz(() => import("./pages/Crm"), "OpportunityPage");
 const CrmSettingsPage = lz(() => import("./pages/Crm"), "CrmSettingsPage");
 const LeadFormPublic = lz(() => import("./pages/Crm"), "LeadFormPublic");
+const ContractsPage = lz(() => import("./pages/Contracts"), "ContractsPage");
+const ContractPage = lz(() => import("./pages/Contracts"), "ContractPage");
+const CertificatePage = lz(() => import("./pages/Contracts"), "CertificatePage");
+const PurchaseRequestsPage = lz(() => import("./pages/PurchaseRequests"), "PurchaseRequestsPage");
+const PurchaseRequestPage = lz(() => import("./pages/PurchaseRequests"), "PurchaseRequestPage");
+const FxRevaluationPage = lz(() => import("./pages/Round370"), "FxRevaluationPage");
+const ShiftsPage = lz(() => import("./pages/Round370"), "ShiftsPage");
 const IncentivesPage = lz(() => import("./pages/Incentives"), "IncentivesPage");
 const SchemePage = lz(() => import("./pages/Incentives"), "SchemePage");
 const MyTargetsPage = lz(() => import("./pages/Incentives"), "MyTargetsPage");
@@ -431,6 +438,13 @@ export function App() {
                 <Route path="/incentives/s/:id" element={<SchemePage />} />
                 <Route path="/my-targets" element={<MyTargetsPage />} />
                 <Route path="/costs" element={<CostsPage />} />
+                <Route path="/contracts" element={<ContractsPage />} />
+                <Route path="/contracts/:id" element={<ContractPage />} />
+                <Route path="/contract-certificates/:id" element={<CertificatePage />} />
+                <Route path="/purchase-requests" element={<PurchaseRequestsPage />} />
+                <Route path="/purchase-requests/:id" element={<PurchaseRequestPage />} />
+                <Route path="/fx-revaluation" element={<FxRevaluationPage />} />
+                <Route path="/hr/shifts" element={<ShiftsPage />} />
                 <Route path="/fleet" element={<FleetDashboard />} />
                 <Route path="/fleet/vehicles" element={<VehiclesPage />} />
                 <Route path="/fleet/vehicles/:id" element={<VehiclePage />} />
