@@ -37,6 +37,7 @@ export async function lockAssocDemoMonths(t: Db, companyId: string, months: stri
     if (per) await closeMonth(t, companyId, "المدير المالي", { periodId: per.id, force: true, notes: "أُقفل الشهر بعد المراجعة — بيانات العرض" }, true);
   }
 }
+const addDaysISO = (d: string, k: number) => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); };
 export async function seedAssocDemo(t: Db, companyId: string, user: string, months: string[], end: string) {
   await ensureCharity(t, companyId);
   let seed = 4711;
@@ -75,6 +76,24 @@ export async function seedAssocDemo(t: Db, companyId: string, user: string, mont
     await createDisbursement(t, companyId, user, { date: day(m, 15), kind: "TRANSFER", partnerId: benefs[i % 3].id, capacity: "BENEFICIARY", reason: "مساعدة نقدية شهرية", projectId: projects[1].id, amount: Math.round(n(1500, 2500) / 50) * 50, refNo: `AID-${i + 1}`, isDemo: true });
     await createDisbursement(t, companyId, user, { date: day(m, 22), kind: "TRANSFER", refNo: `SUP-${i + 1}`, beneficiaryName: "مؤسسة التموين", capacity: "SUPPLIER", reason: "شراء مواد غذائية للسلال", projectId: projects[0].id, amount: Math.round(n(2000, 4000) / 50) * 50, isDemo: true });
     if (i % 2 === 1) await createDisbursement(t, companyId, user, { date: day(m, 25), kind: "TRANSFER", refNo: `TRN-${i + 1}`, beneficiaryName: "مدرب البرنامج", capacity: "OTHER", reason: "دورة تأهيل الشباب", projectId: projects[2].id, amount: 1800, isDemo: true });
+  }
+  // 3.74.0: gifts in the last two Ramadans and Dhul-Hijjahs (by the Umm al-Qura calendar), so the Hijri seasons compare
+  {
+    const { hijri } = require("./assocSeasons") as typeof import("./assocSeasons");
+    const starts = new Map<string, string>(); // `${hijriYear}-${month}` → its first Gregorian day
+    for (let k = 1; k <= 800; k++) { const g = addDaysISO(end, -k), h = hijri(g); if (h.m === 9 || h.m === 12) starts.set(`${h.y}-${h.m}`, g); }
+    const cur = hijri(end);
+    for (const m of [9, 12]) {
+      const ys = [...starts.keys()].filter((k) => k.endsWith(`-${m}`)).map((k) => Number(k.split("-")[0])).filter((y) => y < cur.y || (y === cur.y && m < cur.m)).sort((a, b) => b - a).slice(0, 2);
+      for (const y of ys) {
+        const first = starts.get(`${y}-${m}`)!, scale = y === ys[0] ? 1 : 0.8, at = (d: number) => addDaysISO(first, d);
+        const gifts: [number, any][] = m === 9
+          ? [[2, { partnerId: donors[1].id, source: "CASH_DONATION", projectId: projects[0].id, purpose: "سلة رمضان", amount: 9000 }], [9, { payerName: "فاعل خير", source: "ZAKAT", purpose: "زكاة رمضان", amount: 12000 }],
+             [16, { partnerId: donors[2].id, source: "CASH_DONATION", purpose: "إفطار صائم", amount: 4000 }], [26, { partnerId: donors[0].id, source: "ZAKAT", purpose: "زكاة الفطر والمال", amount: 15000 }]]
+          : [[3, { partnerId: donors[2].id, source: "CASH_DONATION", purpose: "مشروع الأضاحي", amount: 6000 }], [8, { payerName: "فاعل خير", source: "CASH_DONATION", purpose: "أضحية", amount: 2500 }]];
+        for (const [d, b] of gifts) await createReceipt(t, companyId, user, { ...b, date: at(d), amount: Math.round((b.amount * scale) / 50) * 50, method: b.source === "ZAKAT" ? "TRANSFER" : "CASH", isDemo: true });
+      }
+    }
   }
   // this year's membership fees: most members paid
   const year = Number(end.slice(0, 4));

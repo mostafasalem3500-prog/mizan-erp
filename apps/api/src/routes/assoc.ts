@@ -102,6 +102,8 @@ assocRoutes.put("/charity/grants/:id", perm(W), h(async (req) => { const r = awa
 assocRoutes.get("/charity/annual-report", perm("reports.read"), h(async (req) => tx((t) => (require("../services/assocAnnual") as typeof import("../services/assocAnnual")).annualReport(t, cid(req), req.query))));
 // 3.73.0: keeping the donors — who stopped, who came back, who gives more or less, and the year's change split by group
 assocRoutes.get("/charity/donor-retention", perm("reports.read"), h(async (req) => { const d = require("../services/assocDonors") as typeof import("../services/assocDonors"); d.checkQuery(req.query); return tx((t) => d.donorRetention(t, cid(req), req.query)); }));
+// 3.74.0: giving by the Hijri calendar — Ramadan and Dhul-Hijjah year on year, and this Hijri month so far
+assocRoutes.get("/charity/hijri-seasons", perm("reports.read"), h(async (req) => tx((t) => (require("../services/assocSeasons") as typeof import("../services/assocSeasons")).hijriSeasons(t, cid(req), req.query))));
 assocRoutes.get("/charity/npo-statements", perm("reports.read"), h(async (req) => tx((t) => a3.npoStatements(t, cid(req), req.query))));
 
 // ─── Salla donation store ───────────────────────────────────────────────────
