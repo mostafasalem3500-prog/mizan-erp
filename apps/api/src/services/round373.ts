@@ -27,6 +27,8 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
 const pct1 = (v: number) => Math.round(v * 10) / 10;
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+/** «3 أيام» / «15 يوماً» */
+export const daysAr = (k: number) => (k === 1 ? "يوماً واحداً" : k === 2 ? "يومين" : k >= 3 && k <= 10 ? `${k} أيام` : `${k} يوماً`);
 const fmt = (v: number) => r2(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 // ═══════════════════════════════ the decision simulator ═══════════════════════════════
@@ -87,9 +89,11 @@ export async function whatIf(t: Db, C: string, q: any = {}, body: any = {}) {
     say.push(`${d >= 0 ? "يرتفع" : "ينخفض"} الربح من ${fmt(b.profit)} إلى ${fmt(s.profit)} (${d >= 0 ? "+" : ""}${fmt(d)}) في فترة مماثلة لـ${c.days} يوماً.`);
     if (s.breakEven !== null && b.breakEven !== null) say.push(`نقطة التعادل ${s.breakEven > b.breakEven ? "ترتفع" : "تنخفض"} إلى ${fmt(s.breakEvenMonthly!)} في الشهر (كانت ${fmt(b.breakEvenMonthly!)}).`);
     else if (s.breakEven === null) say.push("المبيعات لا تغطي تكلفتها المتغيرة في هذا السيناريو — لا توجد نقطة تعادل.");
-    if (L.pricePct !== 0 && volumeForSameProfit !== null) say.push(L.pricePct > 0 ? `مع رفع السعر ${L.pricePct}% يبقى الربح كما هو حتى لو انخفضت الكميات ${Math.abs(Math.min(0, volumeForSameProfit))}%${volumeForSameProfit > 0 ? " — بل تحتاج زيادة الكميات لأن التكاليف الجديدة أكبر" : ""}.` : `مع خفض السعر ${Math.abs(L.pricePct)}% تحتاج زيادة الكميات ${Math.max(0, volumeForSameProfit)}% ليبقى الربح كما هو.`);
-    if (L.dsoDays) say.push(L.dsoDays > 0 ? `تأخير التحصيل ${L.dsoDays} يوماً يحبس نحو ${fmt(cashTied)} إضافية في أرصدة العملاء.` : `تسريع التحصيل ${Math.abs(L.dsoDays)} يوماً يحرر نحو ${fmt(Math.abs(cashTied))} من أرصدة العملاء.`);
-    if (L.hires > 0) say.push(`${L.hires} موظف جديد يضيف ${fmt(L.hires * L.hireCost)} في الشهر إلى التكاليف الثابتة؛ لتغطيتهم تحتاج مبيعات إضافية ${b.cmRatio > 0 ? fmt((L.hires * L.hireCost) / (b.cmRatio / 100)) : "—"} في الشهر بهامش المساهمة الحالي.`);
+    if (volumeForSameProfit !== null && (L.pricePct !== 0 || L.varCostPct !== 0 || s.fixed !== b.fixed)) say.push(volumeForSameProfit < 0
+      ? `بالأسعار والتكاليف الجديدة يبقى الربح كما هو حتى لو انخفضت الكميات ${Math.abs(volumeForSameProfit)}%.`
+      : volumeForSameProfit > 0 ? `بالأسعار والتكاليف الجديدة تحتاج زيادة الكميات ${volumeForSameProfit}% ليبقى الربح كما هو الآن.` : "بالأسعار والتكاليف الجديدة يبقى الربح كما هو بالكميات الحالية.");
+    if (L.dsoDays) say.push(L.dsoDays > 0 ? `تأخير التحصيل ${daysAr(L.dsoDays)} يحبس نحو ${fmt(cashTied)} إضافية في أرصدة العملاء.` : `تسريع التحصيل ${daysAr(Math.abs(L.dsoDays))} يحرر نحو ${fmt(Math.abs(cashTied))} من أرصدة العملاء.`);
+    if (L.hires > 0) say.push(`${L.hires === 1 ? "موظف جديد" : L.hires === 2 ? "موظفان جديدان" : L.hires <= 10 ? `${L.hires} موظفين جدد` : `${L.hires} موظفاً جديداً`} يضيف ${fmt(L.hires * L.hireCost)} في الشهر إلى التكاليف الثابتة؛ لتغطيتهم تحتاج مبيعات إضافية ${b.cmRatio > 0 ? fmt((L.hires * L.hireCost) / (b.cmRatio / 100)) : "—"} في الشهر بهامش المساهمة الحالي.`);
   }
   return { from, to, days: c.days, levers: L, base: b, scenario: s, change: { profit: d, sales: r2(s.sales - b.sales), fixed: r2(s.fixed - b.fixed) }, volumeForSameProfit, cashTied, grid, say,
     defaultBehavior: c.costs.filter((x: any) => x.isDefault).length, costs: c.costs.length };
@@ -245,7 +249,7 @@ export async function customersDue(t: Db, C: string, q: any = {}) {
     const items = await t.rows(`SELECT i.partner_id, COALESCE(p.name, l.description) name, COUNT(DISTINCT i.id)::int n FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id LEFT JOIN products p ON p.id=l.product_id
        WHERE i.company_id=$1 AND i.direction='SALE' AND i.kind='INVOICE' AND i.status='POSTED' AND i.partner_id = ANY($2::uuid[]) AND i.date BETWEEN $3 AND $4 AND l.product_id IS NOT NULL
        GROUP BY 1,2 ORDER BY 1, 3 DESC, 2`, [C, `{${out.map((o) => o.partnerId).join(",")}}`, addDays(asOf, -365), asOf]);
-    const co = await t.one(`SELECT name FROM companies WHERE id=$1`, [C]);
+    const co = await t.one(`SELECT name_ar name FROM companies WHERE id=$1`, [C]);
     for (const o of out) {
       o.usual = items.filter((x: any) => x.partnerId === o.partnerId).slice(0, 3).map((x: any) => x.name);
       const what = o.usual.length ? ` (${o.usual.join("، ")})` : "";
@@ -348,10 +352,11 @@ export async function staffForecast(t: Db, C: string, q: any = {}) {
   const total = r2(rows.reduce((a, r) => a + r.total, 0));
   // the last twelve months actually paid (gross + employer insurance from the posted runs), to compare
   const lastYear = await t.maybe(`SELECT COUNT(*)::int n, COALESCE(SUM(total_gross + total_gosi_er),0) v FROM payroll_runs WHERE company_id=$1 AND status IN ('POSTED','PAID') AND period >= $2 AND period < $3`, [C, addMonths(firstDay, -12).slice(0, 7), P[0]]);
-  const fc12 = r2(rows.slice(0, 12).reduce((a, r) => a + r.pay + r.insurance, 0));
+  // compared month for month: the average of the posted runs against the average forecast month (pay + employer insurance)
+  const fcAvg = r2(rows.reduce((a, r) => a + r.pay + r.insurance, 0) / rows.length);
   return { from: P[0], to: P[P.length - 1], months: rows, employees: perEmp.sort((a, b) => b.total - a.total), events: evs,
     totals: { total, pay: r2(rows.reduce((a, r) => a + r.pay, 0)), insurance: r2(rows.reduce((a, r) => a + r.insurance, 0)), eosb: r2(rows.reduce((a, r) => a + r.eosb, 0)), leave: r2(rows.reduce((a, r) => a + r.leave, 0)),
       firstMonth: rows[0].total, lastMonth: rows[rows.length - 1].total, monthlyGrowthPct: rows[0].total > 0 ? pct1(((rows[rows.length - 1].total - rows[0].total) / rows[0].total) * 100) : null },
     assumptions: { raisePct, raiseFrom, hires, hireBasic, hireAllowances: hireAllow, hireLocal, country: IS_EG ? "EG" : "SA" },
-    lastYear: lastYear && lastYear.n > 0 ? { runs: lastYear.n, paid: r2(lastYear.v), forecastComparable: months >= 12 ? fc12 : null, changePct: months >= 12 && n(lastYear.v) > 0 ? pct1(((fc12 - n(lastYear.v)) / n(lastYear.v)) * 100) : null } : null };
+    lastYear: lastYear && lastYear.n > 0 ? { runs: lastYear.n, paid: r2(lastYear.v), monthlyPaid: r2(n(lastYear.v) / lastYear.n), monthlyForecast: fcAvg, changePct: n(lastYear.v) > 0 ? pct1(((fcAvg - n(lastYear.v) / lastYear.n) / (n(lastYear.v) / lastYear.n)) * 100) : null } : null };
 }

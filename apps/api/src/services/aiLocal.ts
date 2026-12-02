@@ -11,6 +11,7 @@ import { LESSONS } from "../shared/lessons";
 import { fixTypos, numberWords, nearestExamples, capabilities } from "./aiUnderstand";
 import { crmAnswer, incentiveAnswer, myTargetsAnswer, commissionAnswer, assetAnswer, maintAnswer, fleetAnswer, costsAnswer, explainAnswer } from "./aiAnswers369";
 import { contractsAnswer, requestsAnswer, fxAnswer } from "./aiAnswers370";
+import { whatIfAnswer, suppliersAnswer, customersDueAnswer, staffForecastAnswer } from "./aiAnswers373";
 export type LocalCtx = { accounts: any[]; cash: any[]; today: string; vatRate: number; currency: string; subscription?: { active: boolean; readOnly: boolean; daysLeft: number | null; reason?: string; plan?: string; maxUsers?: number; desktop?: boolean; device?: string | null } };
 type Out = { content: any[]; stop_reason: string; usage: { input_tokens: number; output_tokens: number }; escalate?: string; suggest?: string[] };
 
@@ -21,6 +22,31 @@ const giveUp = (why: string): Out => ({ content: [], stop_reason: "end_turn", us
 
 // ─── text helpers ──────────────────────────────────────────────────────────
 const digits = (s: string) => s.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/٫/g, ".").replace(/٬/g, ",");
+/** «لو رفعت الأسعار 10% وقلت المبيعات 5%» → the simulator's levers; null when the sentence is not a what-if. */
+export function whatIfInput(n: string): Record<string, number> | null {
+  const asks = /^(لو|اذا|ماذا لو|ما لو|ماذا يحدث لو|ماذا يحدث اذا|ما يحدث لو|ما اللي يصير لو|ما يصير لو|ما اثر|ما تاثير|اثر|تاثير|افترض|نفترض)( |$)/.test(n) || /محاكي|محاكاه|سيناريو/.test(n);
+  if (!asks) return null;
+  const N = "(\\d+(?:\\.\\d+)?)", by = " ?(?:ب|بنسبه|بمقدار)? ?";
+  const g = (re: RegExp) => { const m = n.match(re); return m ? Number(m[m.length - 1]) : null; };
+  const out: Record<string, number> = {};
+  const up = "(?:ارفع|رفعت|رفعنا|نرفع|زود|زودت|زودنا|نزود|زياده|رفع)", down = "(?:خفض|خفضت|خفضنا|نخفض|نزلت|نزلنا|ننزل|انزل|قللت|قللنا|نقلل|تخفيض)";
+  let v = g(new RegExp(`${up} (?:ال)?(?:اسعار|سعر)(?: البيع)?${by}${N}`)); if (v !== null) out.pricePct = v;
+  v = g(new RegExp(`${down} (?:ال)?(?:اسعار|سعر)(?: البيع)?${by}${N}`)); if (v !== null) out.pricePct = -v;
+  v = g(new RegExp(`(?:ال)?(?:اسعار|سعر)(?: البيع)? (?:زادت|ارتفعت|زاد|ارتفع)${by}${N}`)); if (v !== null) out.pricePct = v;
+  v = g(new RegExp(`(?:ال)?(?:اسعار|سعر)(?: البيع)? (?:انخفضت|نقصت|نزلت|قلت|انخفض|نقص|نزل)${by}${N}`)); if (v !== null) out.pricePct = -v;
+  const qty = "(?:ال)?(?:مبيعات|كميات|كميه|طلب|بيع)", more = "(?:زادت|ارتفعت|كثرت|زاد|ارتفع|تضاعفت|زياده|ارتفاع)", less = "(?:قلت|نقصت|انخفضت|نزلت|تراجعت|قل|نقص|انخفض|نزل|تراجع|انخفاض|هبوط)";
+  v = g(new RegExp(`${qty} ${more}${by}${N}`)) ?? g(new RegExp(`${more} ${qty}${by}${N}`)); if (v !== null) out.volumePct = v;
+  v = g(new RegExp(`${qty} ${less}${by}${N}`)) ?? g(new RegExp(`${less} ${qty}${by}${N}`)); if (v !== null) out.volumePct = -v;
+  const cost = "(?:تكلفه|تكاليف|اسعار|سعر) (?:ال)?(?:شراء|موردين|بضاعه|خامات|مشتريات|مواد)";
+  v = g(new RegExp(`${cost} (?:زادت|ارتفعت|زاد|ارتفع)${by}${N}`)); if (v !== null) out.varCostPct = v;
+  v = g(new RegExp(`${cost} (?:انخفضت|نقصت|نزلت|قلت|انخفض|نقص|نزل)${by}${N}`)); if (v !== null) out.varCostPct = -v;
+  const hm = n.match(/(?:عينت|عينا|نعين|اعين|وظفت|وظفنا|نوظف|اوظف|توظيف|تعيين|زودت|اضفت|اضافه)(?: (\d+))? ?(موظفين|موظفان|موظفاً|موظفا|موظف)[^\d]{0,25}?(?:براتب|بتكلفه|تكلفه|راتب|راتبه|رواتبهم|براتب شهري)(?: كل واحد| لكل واحد)? ?(\d+(?:\.\d+)?)/);
+  if (hm) { out.hires = hm[1] ? Number(hm[1]) : /موظفين|موظفان/.test(hm[2]) ? 2 : 1; out.hireCost = Number(hm[3]); }
+  v = g(/(?:ايجار|فرع جديد|اشتراك|مصروف ثابت|تكلفه ثابته|مصاريف ثابته)[^\d%]{0,25}?(\d+(?:\.\d+)?)(?! ?(?:%|٪))/); if (v !== null && !("fixedMonthly" in out)) out.fixedMonthly = v;
+  v = g(/(?:التحصيل|السداد|تحصيل) (?:تاخر|يتاخر|اتاخر|زاد|طال)(?: ب)? ?(\d+) ?(?:يوم|ايام|يوما)/); if (v !== null) out.dsoDays = v;
+  v = g(/(?:سرعنا|سرعت|عجلنا|قصرنا|نسرع|اسرع) (?:ال)?(?:تحصيل|سداد)(?: ب)? ?(\d+) ?(?:يوم|ايام|يوما)/); if (v !== null) out.dsoDays = -v;
+  return Object.keys(out).length || /محاكي|محاكاه|سيناريو/.test(n) ? out : null;
+}
 export const norm = (s: string) => digits(String(s || "")).replace(/[ً-ْـ]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").toLowerCase().replace(/\s+/g, " ").trim();
 /** Without the definite article, so «الإقرار الضريبي» matches the key «اقرار ضريب». */
 const bare = (s: string) => s.replace(/(^|[ (|])(?:وال|بال|لل|ال)(?=[\u0621-\u064A]{2})/g, "$1");
@@ -799,6 +825,10 @@ async function agentCore(body: { messages: any[] }, ctx: LocalCtx): Promise<Out>
     if (prev.name === "contracts_status") return say(contractsAnswer(res, ctx.currency), ["من لم يسدد؟", "ما ربحية المشاريع؟", "ما حالة طلبات الشراء؟"]);
     if (prev.name === "purchase_requests_status") return say(requestsAnswer(res, ctx.currency), ["ما حالة المقاولات والمستخلصات؟", "ماذا أطلب من المخزون؟", "مستحقات الموردين"]);
     if (prev.name === "fx_revaluation") return say(fxAnswer(res, ctx.currency), ["من لم يسدد؟", "افحص الدفاتر", "حلّل الوضع المالي"]);
+    if (prev.name === "what_if") return say(whatIfAnswer(res, ctx.currency), ["لو رفعت الأسعار 5% وقلت المبيعات 5%", "لو عينت موظفين براتب 7000", "ما نقطة التعادل؟"]);
+    if (prev.name === "supplier_scorecard") return say(suppliersAnswer(res, ctx.currency), ["ماذا أطلب من المخزون؟", "مستحقات الموردين", "ما حالة طلبات الشراء؟"]);
+    if (prev.name === "customers_due") return say(customersDueAnswer(res, ctx.currency), ["من لم يسدد؟", "ما حالة فرص البيع؟", "المبيعات حسب العميل"]);
+    if (prev.name === "staff_forecast") return say(staffForecastAnswer(res, ctx.currency), ["ما حالة الموارد البشرية؟", "ما نسبة التوطين؟", "لو عينت موظفين براتب 7000"]);
     if (prev.name === "item_costs") return say(costsAnswer(res, ctx.currency), ["ما الأكثر مبيعاً؟", "ماذا أطلب من المخزون؟", "لماذا تغيّر الربح؟"]);
     if (prev.name === "explain_change") return say(explainAnswer(res, ctx.currency), res.metric === "expenses" ? ["أين تذهب المصروفات؟", "لماذا تغيّر الربح؟", "حلّل الوضع المالي"] : res.metric === "sales" ? ["لماذا تغيّر الربح؟", "المبيعات حسب العميل", "ما حالة فرص البيع؟"] : ["لماذا تغيّرت المبيعات؟", "لماذا تغيّرت المصروفات؟", "ما الأصناف التي تُباع بأقل من تكلفتها؟"]);
     if (prev.name === "business_query") return say(dataAnswer(res, ctx.currency), whyChips(res) || NEXT[res.metric] || NEXT.summary);
@@ -883,6 +913,11 @@ async function agentCore(body: { messages: any[] }, ctx: LocalCtx): Promise<Out>
       if (/(حاله|وضع|ملخص|تقرير|متابعه) (ال)?(مقاولات|عقود|مستخلصات|مشاريع المقاولات)|(ال)?مستخلصات|(ال)?مستخلص |(كم|اجمالي|مجموع|قيمه) (ال)?(محتجزات|ضمان الاعمال)|(ال)?محتجزات|(ال)?دفعات (ال)?مقدمه (ل|من )?(العقود|المالك|المقاول)|مقاولي (ال)?باطن|مقاول (ال)?باطن|(ال)?عقود (مع )?(ال)?(مالك|ملاك)|نسبه (ال)?(انجاز|الانجاز|التنفيذ)/.test(n)) return call("contracts_status", {});
       if (/(حاله|وضع|ملخص|تقرير|متابعه|كم) (ال)?طلبات (ال)?شراء|طلب(ات)? (ال)?شراء (بانتظار|تنتظر|معلقه|متاخره|معتمده)|(ال)?(عروض|عرض) (ال)?(اسعار|سعر) (ال)?(موردين|مورد)|مقارنه (ال)?(عروض|اسعار) (ال)?(موردين|الموردين)|ترسيه/.test(n)) return call("purchase_requests_status", {});
       if (/اعاده تقييم (ال)?(عملات|عمله|ارصده|رصيد)|(فروق|فرق) (ال)?(عمله|عملات|صرف) (ال)?غير (ال)?محققه|تقييم (ال)?(ارصده|رصيد|مستندات|فواتير) (ب)?(ال)?(عملات|عمله|دولار)|(ال)?ارصده (ب)?(ال)?(عملات|عمله) (ال)?اجنبيه/.test(n)) return call("fx_revaluation", {});
+      // 3.73.0: the decision simulator, the supplier scorecard, customers due to buy, the staff cost forecast
+      { const wi = whatIfInput(n); if (wi) return call("what_if", wi); }
+      if (/(تقييم|رتب|ترتيب|افضل|اسوا|احسن|اردا) (ال)?(موردين|مورد)( |$|؟)|(ال)?(موردين|مورد) (ال)?(افضل|اسوا|ارخص|اغلي|احسن)|(اي|انهي|مين|من) (ال)?(موردين|مورد) (ارخص|افضل|احسن|اسوا|اغلي)|فرص (ال)?توفير|(نوفر|اوفر|التوفير|توفير) (في|من) (ال)?(مشتريات|شراء)|بطاقه (ال)?موردين/.test(n)) return call("supplier_scorecard", {});
+      if (/(عملاء|زبائن) .{0,25}(حان|جاء|قرب|اقترب) (موعد|وقت)|(حان|اقترب|قرب) (موعد|وقت) (شراء|طلب)|(عملاء|زبائن) (ال)?(منقطعين|انقطعوا|توقفوا|ما رجعوا|لم يعودوا|متوقعين|متوقع يشترون|المتوقع شراوهم)|من (انقطع|توقف) من (ال)?(عملاء|زبائن)|(موعد|مواعيد) (شراء|طلبات) (ال)?(عملاء|زبائن)/.test(n)) return call("customers_due", {});
+      if (/(توقع|تقدير|كم ستكلف|كم ستكلفنا|كم تكلف|كم ستكون) .{0,20}(رواتب|موظفين|تكلفه (ال)?موظفين)|(تكلفه|تكاليف) (ال)?(موظفين|رواتب) (في |خلال )?(ال)?(سنه|عام|اشهر|شهور) (ال)?(قادم|قادمه)|(ال)?رواتب (ال)?(سنه|عام) (ال)?(قادم|قادمه)|ميزانيه (ال)?رواتب/.test(n)) return call("staff_forecast", {});
       if (/(اصناف|منتجات|بضاعه|سلع) .{0,28}(اقل من (ال)?تكلف|تحت (ال)?تكلف|دون (ال)?تكلف|بخساره|خاسره|هامش(ها)? (ضعيف|منخفض|قليل)|ارتفعت تكلف|زادت تكلف|غلي سعر|غليت)|(تباع|نبيع|بعنا|بنبيع|يباع) .{0,14}(باقل من|تحت|دون) .{0,8}(تكلف)|(هوامش|هامش) (ال)?(اصناف|منتجات|ربح الاصناف)|(تكاليف|تكلفه) (ال)?(اصناف|منتجات|بضاعه)|(ال)?(اسعار|سعر) (ال)?(مقترحه|مقترح)|(تسعير|اسعر|نسعر) (ال)?(اصناف|منتجات)|(ارتفاع|زياده|غلاء) (ال)?(تكلفه|تكاليف|اسعار الشراء|اسعار الموردين)|تحليل (ال)?(تكاليف|هوامش)|(حاله|وضع|ملخص|تقرير) (ال)?(تكاليف|هوامش)/.test(n)) return call("item_costs", {});
     }
   }
