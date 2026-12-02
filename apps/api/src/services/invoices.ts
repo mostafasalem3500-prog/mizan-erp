@@ -512,7 +512,8 @@ export async function convert(t: Db, company: any, id: string, user: string, toK
     pricesIncludeVat: false,
   });
   // 3.71.0: the invoice of a purchase order issued from a requisition stays tied to the requisition
-  await t.exec(`UPDATE invoices SET notes = COALESCE(notes,'') || $2, crm_opp_id = $3, request_id = (SELECT request_id FROM invoices WHERE id=$4) WHERE id=$1`, [draft.id, ` (من ${src.number})`, src.crmOppId || null, id]);
+  // 3.73.0: and to its source document (a supplier's delivery time is measured from the order's date)
+  await t.exec(`UPDATE invoices SET notes = COALESCE(notes,'') || $2, crm_opp_id = $3, request_id = (SELECT request_id FROM invoices WHERE id=$4), converted_from = $4 WHERE id=$1`, [draft.id, ` (من ${src.number})`, src.crmOppId || null, id]);
   await t.exec(`UPDATE invoices SET status='CONVERTED', updated_at=now() WHERE id=$1`, [id]);
   return draft;
 }
