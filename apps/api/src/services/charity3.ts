@@ -12,7 +12,7 @@ import { ensureCharity, acct, project, createReceipt, saveBatch, budget } from "
 
 const date = (v: any) => (isDate(v) ? v : today());
 const pick = <T extends string>(v: any, list: T[], def: T): T => (list.includes(v) ? v : def);
-export const SP_KIND: Record<string, string> = { ORPHAN: "كفالة يتيم", FAMILY: "كفالة أسرة", STUDENT: "كفالة طالب علم", PATIENT: "كفالة مريض", OTHER: "كفالة أخرى" };
+export const SP_KIND: Record<string, string> = { ORPHAN: "كفالة يتيم", FAMILY: "كفالة أسرة", STUDENT: "كفالة طالب علم", PATIENT: "كفالة مريض", OTHER: "كفالة أخرى", PLEDGE: "تعهد تبرع دوري" };
 
 // ─── sponsorships ──────────────────────────────────────────────────────────
 function schedule(s: any, paid: number, asOf: string) {
@@ -57,6 +57,8 @@ export async function saveSponsorship(t: Db, companyId: string, user: string, b:
   if (!b.sponsorId) throw bad("اختر الكافل من سجل المتبرعين");
   const sp = await t.one(`SELECT id FROM partners WHERE id=$1 AND company_id=$2`, [b.sponsorId, companyId], "الكافل غير موجود");
   if (b.beneficiaryId) await t.one(`SELECT id FROM partners WHERE id=$1 AND company_id=$2`, [b.beneficiaryId, companyId], "المستفيد غير موجود");
+  // 3.72.0: a donor's recurring pledge (to the association or one of its projects) — no beneficiary, collected as a donation
+  if (b.kind === "PLEDGE" && b.beneficiaryId) throw bad("تعهد التبرع الدوري لا يرتبط بمستفيد — اختر المشروع أو اتركه تبرعاً عاماً");
   const pr = await project(t, companyId, b.projectId);
   if (!isDate(b.startDate)) throw bad("تاريخ بداية الكفالة مطلوب");
   if (b.endDate && isDate(b.endDate) && b.endDate < b.startDate) throw bad("تاريخ النهاية قبل البداية");
@@ -77,7 +79,7 @@ export async function collectSponsorship(t: Db, companyId: string, user: string,
   if (s.total !== null && s.paidCount + n > s.total) throw bad(`عدد الأقساط يتجاوز مدة الكفالة (المتبقي ${s.total - s.paidCount})`);
   const lbl = label(String(s.startDate).slice(0, 10), s.frequency, s.paidCount, n);
   return createReceipt(t, companyId, user, {
-    date: b.date, partnerId: s.sponsorId, payerName: s.sponsorName, source: "SPONSORSHIP", amount: r2(Number(s.amount) * n),
+    date: b.date, partnerId: s.sponsorId, payerName: s.sponsorName, source: s.kind === "PLEDGE" ? "CASH_DONATION" : "SPONSORSHIP", amount: r2(Number(s.amount) * n),
     purpose: `${SP_KIND[s.kind]}${s.beneficiaryName ? " — " + s.beneficiaryName : ""} — ${lbl}`, projectId: s.projectId, method: b.method || "CASH",
     cashAccountId: b.cashAccountId, refNo: b.refNo, bankName: b.bankName, sponsorshipId: s.id, periodsCount: n, periodLabel: lbl, isDemo: s.isDemo,
   });

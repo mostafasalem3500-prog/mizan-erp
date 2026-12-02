@@ -16,6 +16,7 @@ import { stockSettingAlerts } from "./whsettings";
 import { debitNature, SUBTYPE_AR, normalizeSubtype } from "../accounting/coa";
 import { VAT_F, VAT_RATE, IS_EG, CFG } from "../lib/country";
 import { depBehindSql } from "./assets";
+import { nationalization } from "./hrcore";
 
 const dateRange = (q: any) => {
   const from = q.from && isDate(q.from) ? q.from : "1900-01-01";
@@ -651,6 +652,13 @@ export async function accountantAlerts(t: Db, companyId: string, td: string) {
   const ctr = await n(`SELECT (SELECT COUNT(*) FROM proj_certificates WHERE company_id=$1 AND status='DRAFT' AND created_at < now() - interval '7 days')::int d, (SELECT COUNT(*) FROM proj_contracts WHERE company_id=$1 AND status='ACTIVE' AND end_date < $2)::int l`, [companyId, td]);
   if (ctr.d) items.push({ level: "warn", text: `${ctr.d} مستخلص مسودة منذ أكثر من أسبوع لم يُرحَّل`, to: "/contracts", count: ctr.d });
   if (ctr.l) items.push({ level: "warn", text: `${ctr.l} عقد مقاولات تجاوز موعد إنجازه ولم يصدر مستخلصه الختامي`, to: "/contracts", count: ctr.l });
+  // 3.72.0: the share of local workers against the establishment's target (Saudi) or the foreign ceiling (Egypt)
+  {
+    const co = await n(`SELECT accounting->'hr' hr FROM companies WHERE id=$1`, [companyId]);
+    const act = await t.rows(`SELECT nationality, basic, housing, transport, other_allow FROM employees WHERE company_id=$1 AND is_active`, [companyId]);
+    const na = nationalization(act, co.hr || {});
+    if (na.status === "warn") items.push({ level: "warn", text: na.mode === "EG" ? `نسبة العمالة الأجنبية ${na.foreignPct}% تتجاوز الحد ${na.cap}%` : `نسبة التوطين ${(na as any).weightedPct}% دون المستهدف ${(na as any).target}% — يلزم ${(na as any).needed} سعودي آخر تقريباً`, to: "/hr", count: 1 });
+  }
   // 3.71.0: retention whose warranty ends within 30 days (or has ended) and is still held
   const rd = await n(`SELECT COUNT(*) FILTER (WHERE side='CLIENT')::int c, COUNT(*) FILTER (WHERE side='SUBCONTRACT')::int s FROM proj_contracts WHERE company_id=$1 AND retention_held - retention_released > 0.004
       AND handover_date IS NOT NULL AND warranty_months IS NOT NULL AND (handover_date + make_interval(months => warranty_months)) <= ($2::date + 30)`, [companyId, td]);

@@ -1,7 +1,7 @@
 /** 3.52.0 routes: HR — dashboard, GOSI rates, leave types and requests, documents, salary changes, payroll approval and WPS check. */
 import { Router } from "express";
 import { db, tx } from "../db/pool";
-import { h, bad } from "../lib/core";
+import { h, bad, AppError } from "../lib/core";
 import { authenticate, perm, cid, actor, p } from "../lib/auth";
 import { audit } from "./master";
 import * as x from "../services/hrcore";
@@ -58,8 +58,19 @@ hrx.get("/hr/employees/:id/profile", R, h(async (req) => {
 hrx.post("/payroll/:id/approve", W, h(async (req) => { const r = await tx((t) => approveRun(t, cid(req), actor(req), p(req).id)); await audit(req, "APPROVE", "payroll", r.id); return r; }));
 hrx.post("/payroll/:id/unapprove", W, h(async (req) => { const r = await tx((t) => approveRun(t, cid(req), actor(req), p(req).id, true)); await audit(req, "UNAPPROVE", "payroll", r.id); return r; }));
 hrx.get("/payroll/:id/wps-check", R, h(async (req) => { const r = await db.one(`SELECT lines FROM payroll_runs WHERE id=$1 AND company_id=$2`, [p(req).id, cid(req)], "المسير غير موجود"); return { problems: x.wpsProblems(r.lines) }; }));
-hrx.get("/hr/settings", R, h(async (req) => ({ requireApproval: !!req.company.accounting?.hr?.requireApproval })));
-hrx.put("/hr/settings", perm("settings.write"), h(async (req) => { const v = !!req.body?.requireApproval; await db.exec(`UPDATE companies SET accounting = jsonb_set(COALESCE(accounting,'{}'::jsonb), '{hr}', COALESCE(accounting->'hr','{}'::jsonb) || $2::jsonb) WHERE id=$1`, [cid(req), JSON.stringify({ requireApproval: v })]); await audit(req, "UPDATE", "hr_settings", cid(req), { requireApproval: v }); return { requireApproval: v }; }));
+hrx.get("/hr/settings", R, h(async (req) => { const x = req.company.accounting?.hr || {}; return { requireApproval: !!x.requireApproval, localTarget: x.localTarget ?? null, halfBelowWage: x.halfBelowWage ?? null, foreignCap: x.foreignCap ?? null }; }));
+hrx.put("/hr/settings", perm("settings.write"), h(async (req) => {
+  // 3.72.0: also the local-workforce target (Saudi edition), the wage under which a Saudi counts as half, and the foreign ceiling (Egypt)
+  const b = req.body || {}, v: any = {};
+  if (b.requireApproval !== undefined) v.requireApproval = !!b.requireApproval;
+  const pct = (k: string) => { if (b[k] === undefined) return; if (b[k] === null || b[k] === "") { v[k] = null; return; } const x = Number(b[k]); if (!(x >= 0 && x <= 100)) throw new AppError(400, "النسبة بين 0 و100"); v[k] = x; };
+  pct("localTarget"); pct("foreignCap");
+  if (b.halfBelowWage !== undefined) { const x = b.halfBelowWage === null || b.halfBelowWage === "" ? null : Number(b.halfBelowWage); if (x !== null && !(x >= 0 && x <= 100000)) throw new AppError(400, "الأجر غير صحيح"); v.halfBelowWage = x; }
+  await db.exec(`UPDATE companies SET accounting = jsonb_set(COALESCE(accounting,'{}'::jsonb), '{hr}', COALESCE(accounting->'hr','{}'::jsonb) || $2::jsonb) WHERE id=$1`, [cid(req), JSON.stringify(v)]);
+  await audit(req, "UPDATE", "hr_settings", cid(req), v);
+  const x = { ...(req.company.accounting?.hr || {}), ...v };
+  return { requireApproval: !!x.requireApproval, localTarget: x.localTarget ?? null, halfBelowWage: x.halfBelowWage ?? null, foreignCap: x.foreignCap ?? null };
+}));
 
 // 3.53.0 employee self-service link
 hrx.post("/hr/employees/:id/portal", W, h(async (req) => { const r = await tx((t) => ep.portalLink(t, cid(req), p(req).id, !!req.body?.renew)); await audit(req, "UPDATE", "employee_portal", p(req).id, { renew: !!req.body?.renew }); return r; }));
