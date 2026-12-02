@@ -106,7 +106,7 @@ export async function seedCrmExample(t: Db, company: any, user: { id: string; na
 
   // ── a purchase at a higher price: «cost went up» has something to show ──
   try { await t.savepoint(async () => {
-    const p = await t.maybe(`SELECT l.product_id, i.partner_id, (l.net_amount*COALESCE(i.exchange_rate,1)) / NULLIF(l.qty*COALESCE(l.factor,1),0) unit FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN products pr ON pr.id=l.product_id
+    const p = await t.maybe(`SELECT l.product_id, i.partner_id, (l.net_amount) / NULLIF(l.qty*COALESCE(l.factor,1),0) unit FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN products pr ON pr.id=l.product_id
         WHERE i.company_id=$1 AND i.is_demo AND i.direction='PURCHASE' AND i.kind='INVOICE' AND i.status='POSTED' AND pr.type='STOCK' AND pr.sale_class='STOCK' AND pr.is_active AND l.qty > 0 AND COALESCE(l.factor,1)=1 AND COALESCE(i.exchange_rate,1)=1 ORDER BY i.date DESC, i.created_at DESC LIMIT 1`, [C]);
     if (!p || !(Number(p.unit) > 0)) return;
     const d = await saveDraft(t, company, user.name, { direction: "PURCHASE", kind: "INVOICE", date: addDays(td, -1), partnerId: p.partnerId, supplierRef: "CRM-UP-1", pricesIncludeVat: false, isDemo: true, lines: [{ productId: p.productId, qty: 6, unitPrice: r2(Number(p.unit) * 1.18), taxCode: "S" }] } as any);

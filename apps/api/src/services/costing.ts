@@ -39,12 +39,12 @@ export async function itemCosts(t: Db, C: string, q: any = {}) {
         FROM products p LEFT JOIN product_categories c ON c.id=p.category_id LEFT JOIN (SELECT product_id, SUM(qty) qty, SUM(value) value FROM stock_balances WHERE company_id=$1 GROUP BY 1) b ON b.product_id=p.id
         WHERE p.company_id=$1 AND p.is_active AND p.type='STOCK' AND p.sale_class='STOCK'${w} ORDER BY p.name LIMIT 5000`, args),
     // the last two purchases of each item, in the base currency, per base unit
-    t.rows(`SELECT * FROM (SELECT l.product_id, i.date, i.number, i.partner_name, (l.net_amount*COALESCE(i.exchange_rate,1)) / NULLIF(l.qty*COALESCE(l.factor,1),0) unit, ROW_NUMBER() OVER (PARTITION BY l.product_id ORDER BY i.date DESC, i.created_at DESC) rn
+    t.rows(`SELECT * FROM (SELECT l.product_id, i.date, i.number, i.partner_name, (l.net_amount) / NULLIF(l.qty*COALESCE(l.factor,1),0) unit, ROW_NUMBER() OVER (PARTITION BY l.product_id ORDER BY i.date DESC, i.created_at DESC) rn
         FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id WHERE i.company_id=$1 AND i.direction='PURCHASE' AND i.kind='INVOICE' AND i.status='POSTED' AND l.product_id IS NOT NULL AND l.qty > 0) x WHERE rn <= 2`, [C]),
-    t.rows(`SELECT l.product_id, SUM(l.qty*COALESCE(l.factor,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) qty, SUM(l.net_amount*COALESCE(i.exchange_rate,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) net,
+    t.rows(`SELECT l.product_id, SUM(l.qty*COALESCE(l.factor,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) qty, SUM(l.net_amount*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) net,
           SUM(l.unit_cost*l.qty*COALESCE(l.factor,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) cost,
-          COUNT(*) FILTER (WHERE i.kind='INVOICE' AND l.unit_cost > 0 AND l.net_amount*COALESCE(i.exchange_rate,1) < l.unit_cost*l.qty*COALESCE(l.factor,1) - 0.005)::int below,
-          COALESCE(SUM(l.unit_cost*l.qty*COALESCE(l.factor,1) - l.net_amount*COALESCE(i.exchange_rate,1)) FILTER (WHERE i.kind='INVOICE' AND l.unit_cost > 0 AND l.net_amount*COALESCE(i.exchange_rate,1) < l.unit_cost*l.qty*COALESCE(l.factor,1) - 0.005),0) below_loss
+          COUNT(*) FILTER (WHERE i.kind='INVOICE' AND l.unit_cost > 0 AND l.net_amount < l.unit_cost*l.qty*COALESCE(l.factor,1) - 0.005)::int below,
+          COALESCE(SUM(l.unit_cost*l.qty*COALESCE(l.factor,1) - l.net_amount) FILTER (WHERE i.kind='INVOICE' AND l.unit_cost > 0 AND l.net_amount < l.unit_cost*l.qty*COALESCE(l.factor,1) - 0.005),0) below_loss
         FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id WHERE i.company_id=$1 AND i.direction='SALE' AND i.kind IN ('INVOICE','CREDIT_NOTE') AND i.status='POSTED' AND l.product_id IS NOT NULL AND i.date BETWEEN $2 AND $3 GROUP BY 1`, [C, from, to]),
   ]);
   const vf = 1 + set.vatRate / 100;
@@ -80,11 +80,11 @@ export async function itemCosts(t: Db, C: string, q: any = {}) {
 export async function costHistory(t: Db, C: string, productId: string) {
   const p = await t.one(`SELECT id, sku, name, unit FROM products WHERE id=$1 AND company_id=$2`, [UUID.test(String(productId)) ? productId : null, C], "الصنف غير موجود");
   const to = today(), from = addDays(to, -365).slice(0, 8) + "01";
-  const rows = await t.rows(`SELECT to_char(i.date,'YYYY-MM') m, i.direction d, SUM(l.qty*COALESCE(l.factor,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) qty, SUM(l.net_amount*COALESCE(i.exchange_rate,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) net,
+  const rows = await t.rows(`SELECT to_char(i.date,'YYYY-MM') m, i.direction d, SUM(l.qty*COALESCE(l.factor,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) qty, SUM(l.net_amount*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) net,
         SUM(l.unit_cost*l.qty*COALESCE(l.factor,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) cost
       FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id WHERE i.company_id=$1 AND l.product_id=$2 AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE') AND i.date BETWEEN $3 AND $4 GROUP BY 1,2 ORDER BY 1`, [C, p.id, from, to]);
   const months: string[] = []; for (let d = new Date(from + "T00:00:00Z"); d.toISOString().slice(0, 10) <= to; d.setUTCMonth(d.getUTCMonth() + 1)) months.push(d.toISOString().slice(0, 7));
-  const purchases = await t.rows(`SELECT i.id, i.number, i.date, i.partner_name, l.qty*COALESCE(l.factor,1) qty, (l.net_amount*COALESCE(i.exchange_rate,1)) / NULLIF(l.qty*COALESCE(l.factor,1),0) unit FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id
+  const purchases = await t.rows(`SELECT i.id, i.number, i.date, i.partner_name, l.qty*COALESCE(l.factor,1) qty, (l.net_amount) / NULLIF(l.qty*COALESCE(l.factor,1),0) unit FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id
       WHERE i.company_id=$1 AND l.product_id=$2 AND i.direction='PURCHASE' AND i.kind='INVOICE' AND i.status='POSTED' AND l.qty > 0 ORDER BY i.date DESC, i.created_at DESC LIMIT 12`, [C, p.id]);
   return { product: p, months: months.map((m) => { const b = rows.find((x: any) => x.m === m && x.d === "PURCHASE"), s = rows.find((x: any) => x.m === m && x.d === "SALE");
       const bq = n(b?.qty), sq = n(s?.qty);
@@ -117,7 +117,7 @@ export async function costStatus(t: Db, C: string) {
     best: [...r.rows].filter((x) => x.soldNet > 0).sort((a, b) => b.soldProfit - a.soldProfit).slice(0, 5).map((x) => ({ name: x.name, profit: x.soldProfit, marginPct: x.soldMarginPct })) };
 }
 export async function costAlerts(t: Db, C: string) {
-  const c = await t.one(`SELECT COUNT(*)::int c, COALESCE(SUM(l.unit_cost*l.qty*COALESCE(l.factor,1) - l.net_amount*COALESCE(i.exchange_rate,1)),0) v FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id
-      WHERE i.company_id=$1 AND i.direction='SALE' AND i.kind='INVOICE' AND i.status='POSTED' AND l.product_id IS NOT NULL AND i.date >= $2 AND l.unit_cost > 0 AND l.net_amount*COALESCE(i.exchange_rate,1) < l.unit_cost*l.qty*COALESCE(l.factor,1) - 0.005`, [C, addDays(today(), -30)]);
+  const c = await t.one(`SELECT COUNT(*)::int c, COALESCE(SUM(l.unit_cost*l.qty*COALESCE(l.factor,1) - l.net_amount),0) v FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id
+      WHERE i.company_id=$1 AND i.direction='SALE' AND i.kind='INVOICE' AND i.status='POSTED' AND l.product_id IS NOT NULL AND i.date >= $2 AND l.unit_cost > 0 AND l.net_amount < l.unit_cost*l.qty*COALESCE(l.factor,1) - 0.005`, [C, addDays(today(), -30)]);
   return c.c ? [{ level: "warn", text: `${c.c} سطر بيع خلال 30 يوماً خرج بأقل من تكلفته (فرق ${r2(n(c.v))})`, to: "/costs?f=SOLD_BELOW", count: c.c }] : [];
 }

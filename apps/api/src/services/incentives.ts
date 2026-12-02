@@ -186,7 +186,7 @@ export async function spreadTargets(t: Db, C: string, id: string, b: any) {
   const periods: ReturnType<typeof periodOf>[] = []; for (let m = 1; m <= 12; m += PERIODS[s.period].months) periods.push(periodOf(s.period, `${year}-${p2(m)}-01`));
   let weights = periods.map(() => 1), seasonal = false;
   if (b?.method === "SEASONAL") {
-    const hist = await t.rows(`SELECT EXTRACT(MONTH FROM date)::int m, COALESCE(SUM(taxable*COALESCE(exchange_rate,1)*CASE WHEN kind='CREDIT_NOTE' THEN -1 ELSE 1 END),0) v FROM invoices WHERE company_id=$1 AND direction='SALE' AND status='POSTED' AND kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND date BETWEEN $2 AND $3 GROUP BY 1`, [C, `${year - 1}-01-01`, `${year - 1}-12-31`]);
+    const hist = await t.rows(`SELECT EXTRACT(MONTH FROM date)::int m, COALESCE(SUM(taxable*CASE WHEN kind='CREDIT_NOTE' THEN -1 ELSE 1 END),0) v FROM invoices WHERE company_id=$1 AND direction='SALE' AND status='POSTED' AND kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND date BETWEEN $2 AND $3 GROUP BY 1`, [C, `${year - 1}-01-01`, `${year - 1}-12-31`]);
     const w = periods.map((p) => hist.filter((h: any) => h.m >= Number(p.from.slice(5, 7)) && h.m <= Number(p.to.slice(5, 7))).reduce((a: number, h: any) => a + Math.max(0, n(h.v)), 0));
     if (w.every((x) => x > 0)) { weights = w; seasonal = true; }
   }
@@ -265,7 +265,7 @@ async function measure(t: Db, C: string, s: any, P: { from: string; to: string }
   const crm = (has("CRM_WON") || has("CRM_WON_COUNT")) && repIds.length
     ? await t.rows(`SELECT sales_rep_id, COUNT(*)::int c, COALESCE(SUM(COALESCE(won_amount, amount)),0) v FROM crm_opportunities WHERE company_id=$1 AND status='WON' AND closed_at BETWEEN $2 AND $3 AND sales_rep_id = ANY($4::uuid[]) GROUP BY 1`, [C, P.from, P.to, `{${repIds.join(",")}}`]) : [];
   const teams = has("TEAM_SALES")
-    ? await t.rows(`SELECT COALESCE(NULLIF(btrim(r.team),''), r.id::text) team, COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END),0) v FROM sales_reps r
+    ? await t.rows(`SELECT COALESCE(NULLIF(btrim(r.team),''), r.id::text) team, COALESCE(SUM(i.taxable*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END),0) v FROM sales_reps r
         LEFT JOIN invoices i ON i.sales_rep_id=r.id AND i.company_id=r.company_id AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND i.date BETWEEN $2 AND $3 WHERE r.company_id=$1 GROUP BY 1`, [C, P.from, P.to]) : [];
   const needStatement = ["SALES", "PROFIT", "COLLECTED", "UNITS", "INVOICES", "NEW_CUSTOMERS"].some(has);
   const out = new Map<string, Record<string, { target: number | null; actual: number | null; why?: string }>>();

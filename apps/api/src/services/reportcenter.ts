@@ -1041,8 +1041,8 @@ IMPL["sales.reps"] = async (t, C, q) => {
   const w = new W("i.company_id=?", C); w.range("i.date", from, to); w.like(["r.name", "r.code"], q.q);
   const S = "CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END";
   const rows = await t.rows(`SELECT COALESCE(r.name,'بلا مندوب') rep, COALESCE(MAX(r.commission_pct),0) pct, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int invoices, COUNT(DISTINCT i.partner_id)::int customers,
-       COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*${S}),0) net, COALESCE(SUM((i.taxable*COALESCE(i.exchange_rate,1) - COALESCE(i.cost_total,0))*${S}),0) profit,
-       COALESCE(SUM((i.total-i.amount_paid)*COALESCE(i.exchange_rate,1)) FILTER (WHERE i.kind='INVOICE'),0) due
+       COALESCE(SUM(i.taxable*${S}),0) net, COALESCE(SUM((i.taxable - COALESCE(i.cost_total,0))*${S}),0) profit,
+       COALESCE(SUM((i.total-i.amount_paid)) FILTER (WHERE i.kind='INVOICE'),0) due
      FROM invoices i LEFT JOIN sales_reps r ON r.id=i.sales_rep_id WHERE ${w.sql} AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') GROUP BY r.id ORDER BY net DESC`, w.params);
   return { columns: [{ key: "rep", label: "المندوب" }, { key: "invoices", label: "الفواتير", type: "int", sum: true }, { key: "customers", label: "العملاء", type: "int" }, { key: "net", label: "صافي المبيعات", type: "money", sum: true }, { key: "profit", label: "مجمل الربح", type: "money", sum: true }, { key: "marginPct", label: "الهامش %", type: "pct" }, { key: "due", label: "لم يُحصَّل", type: "money", sum: true }, { key: "pct", label: "نسبة العمولة %", type: "pct" }, { key: "commission", label: "العمولة على الصافي", type: "money", sum: true }],
     rows: rows.map((r: any) => ({ ...r, net: r2(Number(r.net)), profit: r2(Number(r.profit)), due: r2(Number(r.due)), pct: Number(r.pct), marginPct: Math.abs(Number(r.net)) > 0.005 ? r2((Number(r.profit) / Number(r.net)) * 100) : 0, commission: r2(Math.max(0, Number(r.net)) * Number(r.pct) / 100) })) };
@@ -1093,7 +1093,7 @@ IMPL["commission.detail"] = async (t, C, q) => {
 IMPL["commission.returns"] = async (t, C, q) => {
   const { from, to } = comFrom(q);
   const w = new W("i.company_id=?", C); w.range("i.date", from, to); w.like(["r.name", "i.number", "i.partner_name"], q.q);
-  const rows = await t.rows(`SELECT r.name rep, i.number, ${D10("i.date")} date, i.partner_name, o.number origin, ${D10("o.date")} origin_date, i.taxable*COALESCE(i.exchange_rate,1) net,
+  const rows = await t.rows(`SELECT r.name rep, i.number, ${D10("i.date")} date, i.partner_name, o.number origin, ${D10("o.date")} origin_date, i.taxable net,
        (SELECT COALESCE(SUM(l.qty*COALESCE(l.factor,1)),0) FROM invoice_lines l WHERE l.invoice_id=i.id AND l.product_id IS NOT NULL) units, CASE WHEN o.date < $${w.params.length + 1} THEN 'فترة سابقة' ELSE 'الفترة نفسها' END origin_period
      FROM invoices i JOIN sales_reps r ON r.id=i.sales_rep_id LEFT JOIN invoices o ON o.id=i.origin_id WHERE ${w.sql} AND i.direction='SALE' AND i.kind='CREDIT_NOTE' AND i.status='POSTED' ORDER BY r.name, i.date`, [...w.params, from]);
   return { columns: [{ key: "rep", label: "المندوب" }, { key: "number", label: "الإشعار" }, { key: "date", label: "تاريخه", type: "date" }, { key: "partnerName", label: "العميل" }, { key: "origin", label: "الفاتورة الأصلية" }, { key: "originDate", label: "تاريخها", type: "date" }, { key: "originPeriod", label: "الفاتورة من" }, { key: "units", label: "الوحدات المرتجعة", type: "qty", sum: true }, { key: "net", label: "الصافي المخصوم", type: "money", sum: true }],
@@ -1116,7 +1116,7 @@ IMPL["commission.runs"] = async (t, C, q) => {
 IMPL["commission.targets"] = async (t, C, q) => {
   const { from, to } = period(q); const f = from === "1900-01-01" ? addMonths(to.slice(0, 8) + "01", -5) : from;
   const w = new W("r.company_id=?", C); w.like(["r.name", "r.team"], q.q);
-  const rows = await t.rows(`SELECT r.name rep, COALESCE(r.team,'—') team, to_char(i.date,'YYYY-MM') AS month, r.target_monthly AS target, COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END),0) net, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int invoices
+  const rows = await t.rows(`SELECT r.name rep, COALESCE(r.team,'—') team, to_char(i.date,'YYYY-MM') AS month, r.target_monthly AS target, COALESCE(SUM(i.taxable*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END),0) net, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int invoices
      FROM sales_reps r JOIN invoices i ON i.sales_rep_id=r.id AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND i.date BETWEEN $${w.params.length + 1} AND $${w.params.length + 2} WHERE ${w.sql} GROUP BY r.id, 3 ORDER BY 3, r.name`, [...w.params, f, to]);
   return { columns: [{ key: "month", label: "الشهر", type: "month" }, { key: "rep", label: "المندوب" }, { key: "team", label: "الفريق" }, { key: "invoices", label: "الفواتير", type: "int", sum: true }, { key: "net", label: "صافي المبيعات", type: "money", sum: true }, { key: "target", label: "الهدف الشهري", type: "money" }, { key: "pct", label: "نسبة التحقيق %", type: "pct" }, { key: "gap", label: "الفرق عن الهدف", type: "money" }],
     rows: rows.map((r: any) => { const net = r2(Number(r.net)), tg = Number(r.target); return { ...r, net, target: tg, pct: tg > 0 ? r2((net / tg) * 100) : null, gap: tg > 0 ? r2(net - tg) : null }; }) };
@@ -1126,7 +1126,7 @@ IMPL["commission.products"] = async (t, C, q) => {
   const w = new W("i.company_id=?", C); w.range("i.date", from, to); w.like(["r.name", "p.name", "l.description"], q.q);
   const S = "CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END";
   const rows = await t.rows(`SELECT r.name rep, COALESCE(p.name, l.description) product, COALESCE(pc.name,'—') category, SUM(CASE WHEN l.product_id IS NULL THEN 0 ELSE l.qty*COALESCE(l.factor,1)*${S} END) units, COALESCE(SUM(l.qty*COALESCE(l.factor,1)) FILTER (WHERE i.kind='CREDIT_NOTE' AND l.product_id IS NOT NULL),0) returned,
-       SUM(l.net_amount*COALESCE(i.exchange_rate,1)*${S}) net, SUM((l.net_amount*COALESCE(i.exchange_rate,1) - l.unit_cost*l.qty*COALESCE(l.factor,1))*${S}) profit
+       SUM(l.net_amount*${S}) net, SUM((l.net_amount - l.unit_cost*l.qty*COALESCE(l.factor,1))*${S}) profit
      FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN sales_reps r ON r.id=i.sales_rep_id LEFT JOIN products p ON p.id=l.product_id LEFT JOIN product_categories pc ON pc.id=p.category_id
      WHERE ${w.sql} AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') GROUP BY r.id, p.id, COALESCE(p.name, l.description), pc.name ORDER BY r.name, 6 DESC LIMIT 5000`, w.params);
   return { columns: [{ key: "rep", label: "المندوب" }, { key: "product", label: "الصنف" }, { key: "category", label: "التصنيف" }, { key: "units", label: "الوحدات بعد المرتجع", type: "qty", sum: true }, { key: "returned", label: "وحدات مرتجعة", type: "qty", sum: true }, { key: "net", label: "صافي المبيعات", type: "money", sum: true }, { key: "profit", label: "مجمل الربح", type: "money", sum: true }],

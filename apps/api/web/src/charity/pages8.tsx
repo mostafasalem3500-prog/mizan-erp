@@ -61,3 +61,47 @@ export function AnnualReportPage() {
     </div>}
   </>;
 }
+
+// ═══════════════════════════════ 3.73.0: keeping the donors ═══════════════════════════════
+const SEG_C: Record<string, string> = { NEW: "blue", RETAINED: "green", RECAPTURED: "green", LAPSED: "amber", DORMANT: "gray" };
+const waOf = (phone: string, text: string) => { let p = String(phone || "").replace(/\D/g, ""); if (p.startsWith("05") && p.length === 10) p = "966" + p.slice(1); else if (p.startsWith("5") && p.length === 9) p = "966" + p; return `https://wa.me/${p}?text=${encodeURIComponent(text)}`; };
+export function DonorRetentionPage() {
+  const [tab, setTab] = useState("LAPSED");
+  const { data, loading } = useFetch<any>(`/charity/donor-retention`, []);
+  if (loading && !data) return <Loading />;
+  if (!data) return <Empty text="لا بيانات" />;
+  const T = data.totals, B = data.bridge;
+  const lists: Record<string, { label: string; rows: any[] }> = {
+    LAPSED: { label: `انقطعوا هذا العام (${T.lapsed})`, rows: data.lapsed }, PLEDGE: { label: `مرشحون للتعهد الدوري (${data.pledgeCandidates.length})`, rows: data.pledgeCandidates },
+    RETAINED: { label: `مستمرون (${T.retained})`, rows: data.retained }, NEW: { label: `جدد (${T.new})`, rows: data.new }, RECAPTURED: { label: `عادوا (${T.recaptured})`, rows: data.recaptured }, DORMANT: { label: `منقطعون منذ أكثر من عام (${T.dormant})`, rows: data.dormant },
+  };
+  const L = lists[tab];
+  const step = (label: string, v: number, k: string) => <tr key={k} data-donor-bridge={k}><td>{label}</td><td className={"n num " + (v > 0 ? "pos-val" : v < 0 ? "neg-val" : "")}>{v > 0 ? "+" : ""}<Money v={v} /></td></tr>;
+  return <div data-donors>
+    <div className="card mb"><div className="card-b small muted">العام الحالي آخر 365 يوماً ({data.windows.current.from} إلى {data.windows.current.to})، والسابق الـ365 يوماً قبله. التبرعات باسم «فاعل خير» دون متبرع مسجّل تدخل في المبالغ ولا تُعدّ متبرعاً.</div></div>
+    <div className="fc-kpis mb" data-donor-kpis>
+      <div className="fc-kpi"><span>معدل الاحتفاظ بالمتبرعين</span><b className="num" data-donor-retention>{T.retentionPct === null ? "—" : `${T.retentionPct}%`}</b><small>{T.retained} من {T.prevDonors} متبرع العام الماضي عادوا</small></div>
+      <div className="fc-kpi"><span>متبرعو العام</span><b className="num">{T.curDonors}</b><small>جدد {T.new} · عادوا {T.recaptured}</small></div>
+      <div className="fc-kpi"><span>انقطعوا هذا العام</span><b className="num" data-donor-lapsed>{T.lapsed}</b><small>تبرعوا العام الماضي بـ <Money v={-B.lost} /></small></div>
+      <div className="fc-kpi"><span>تبرعات العام</span><b className="num"><Money v={T.curTotal} /></b><small>{T.changePct === null ? "" : `${T.changePct > 0 ? "+" : ""}${T.changePct}% عن العام الماضي`}</small></div>
+    </div>
+    <div className="grid c2 mb">
+      <div className="card"><div className="card-h"><h3>من أين جاء التغيّر في التبرعات؟</h3></div><div className="table-wrap"><table className="tbl compact" data-donor-bridge-table><tbody>
+        <tr><td>تبرعات العام الماضي</td><td className="n num"><Money v={B.previous} /></td></tr>
+        {step("من متبرعين جدد", B.fromNew, "new")}{step("من متبرعين عادوا بعد انقطاع", B.fromRecaptured, "back")}{step("زيادة من المستمرين", B.upgrades, "up")}{step("نقص من المستمرين", B.downgrades, "down")}{step("خسارة من انقطعوا", B.lost, "lost")}{B.anonymous !== 0 && step("تغيّر تبرعات فاعل الخير", B.anonymous, "anon")}
+        <tr style={{ fontWeight: 700 }}><td>تبرعات هذا العام</td><td className="n num"><Money v={B.current} /></td></tr>
+      </tbody></table></div></div>
+      <div className="card"><div className="card-h"><h3>المستمرون</h3></div><div className="card-b">
+        <p>زاد عطاء <b>{T.upgraded}</b> وقلّ عطاء <b>{T.downgraded}</b> من {T.retained} متبرع مستمر.</p>
+        <p className="small muted">المعيار الشائع لدى الجهات غير الربحية: احتفاظ 45% فأكثر جيد. أفضل وقت لاستعادة المتبرع في سنته الأولى بعد الانقطاع — أرسل له شكراً وما تحقق بتبرعه.</p></div></div>
+    </div>
+    <div className="card"><div className="card-h"><div className="tabs" role="tablist">{Object.entries(lists).map(([k, v]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "active" : ""} data-donor-tab={k} onClick={() => setTab(k)}>{v.label}</button>)}</div></div>
+      {!L.rows.length ? <Empty text="لا أحد في هذه الفئة" /> : <div className="table-wrap"><table className="tbl compact" data-donor-list={tab}><thead><tr><th>المتبرع</th><th>الفئة</th><th className="n">هذا العام</th><th className="n">العام الماضي</th><th className="n">كل ما تبرع به</th><th>آخر تبرع</th><th /></tr></thead><tbody>
+        {L.rows.map((d: any, i: number) => <tr key={i} data-donor-row={d.name}><td><b>{d.name}</b><div className="small muted">{d.gifts} تبرع منذ {d.first}{d.pledge ? " · له تعهد دوري" : ""}</div></td>
+          <td><span className={`badge ${SEG_C[d.segment] || "gray"}`}>{d.segmentAr}</span>{d.trendAr && <div className="small muted">{d.trendAr}</div>}</td>
+          <td className="n num"><Money v={d.cur} /></td><td className="n num"><Money v={d.prev} /></td><td className="n num"><Money v={d.lifetime} /></td><td>{d.last}</td>
+          <td>{d.phone ? <a className="btn sm" data-donor-wa href={waOf(d.phone, d.message)} target="_blank" rel="noreferrer">📱 واتساب</a> : <span className="small muted">بلا جوال</span>}</td></tr>)}
+      </tbody></table></div>}
+    </div>
+  </div>;
+}

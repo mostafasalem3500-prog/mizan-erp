@@ -44,7 +44,7 @@ const pct = (a: number, b: number) => (b ? r2((a / b) * 100) : null);
 const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1;
 
 /** Sales documents of registered customers in a range, in the base currency and before VAT. */
-const SALES = `SELECT i.partner_id, i.date, i.kind, (COALESCE(i.taxable,0) * COALESCE(NULLIF(i.exchange_rate,0),1)) net
+const SALES = `SELECT i.partner_id, i.date, i.kind, (COALESCE(i.taxable,0)) net
   FROM invoices i WHERE i.company_id=$1 AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE')`;
 
 async function operating(t: Db, C: string, from: string, to: string) {
@@ -59,8 +59,8 @@ async function operating(t: Db, C: string, from: string, to: string) {
             (SELECT COUNT(DISTINCT n.partner_id) FROM named n JOIN firsts f ON f.partner_id=n.partner_id WHERE n.kind='INVOICE' AND f.d >= $2)::int new_customers,
             (SELECT COUNT(DISTINCT n.partner_id) FROM named n JOIN firsts f ON f.partner_id=n.partner_id WHERE n.kind='INVOICE' AND f.d < $2)::int came_back`, [C, from, to]);
   const ar = await t.one(
-    `SELECT COALESCE(SUM((i.total - COALESCE(i.amount_paid,0)) * COALESCE(NULLIF(i.exchange_rate,0),1)),0) open,
-            COALESCE(SUM((i.total - COALESCE(i.amount_paid,0)) * COALESCE(NULLIF(i.exchange_rate,0),1)) FILTER (WHERE COALESCE(i.due_date, i.date) < $2),0) overdue
+    `SELECT COALESCE(SUM((i.total - COALESCE(i.amount_paid,0))),0) open,
+            COALESCE(SUM((i.total - COALESCE(i.amount_paid,0))) FILTER (WHERE COALESCE(i.due_date, i.date) < $2),0) overdue
        FROM invoices i WHERE i.company_id=$1 AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','DEBIT_NOTE') AND i.date <= $2 AND i.total - COALESCE(i.amount_paid,0) > 0.005`, [C, to]);
   const pay = await t.one(
     `SELECT COALESCE((SELECT SUM(l.debit-l.credit) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id
@@ -208,8 +208,8 @@ export async function customerAnalytics(t: Db, C: string, q: any = {}) {
   const rows = await t.rows(
     `SELECT p.id, p.name, p.phone, p.city, MAX(i.date) FILTER (WHERE i.kind='INVOICE') last_date, MIN(i.date) FILTER (WHERE i.kind='INVOICE') first_date,
             COUNT(*) FILTER (WHERE i.kind='INVOICE' AND i.date > $3)::int freq,
-            COALESCE(SUM((CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) * COALESCE(i.taxable,0) * COALESCE(NULLIF(i.exchange_rate,0),1)) FILTER (WHERE i.date > $3),0) monetary,
-            COALESCE(SUM((CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) * COALESCE(i.taxable,0) * COALESCE(NULLIF(i.exchange_rate,0),1)),0) lifetime
+            COALESCE(SUM((CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) * COALESCE(i.taxable,0)) FILTER (WHERE i.date > $3),0) monetary,
+            COALESCE(SUM((CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) * COALESCE(i.taxable,0)),0) lifetime
        FROM invoices i JOIN partners p ON p.id=i.partner_id
       WHERE i.company_id=$1 AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND i.date <= $2 AND COALESCE(p.code,'') <> 'WALKIN'
       GROUP BY p.id HAVING COUNT(*) FILTER (WHERE i.kind='INVOICE') > 0`, [C, asOf, from]);

@@ -58,7 +58,7 @@ export async function loyaltyOnPost(t: Db, company: any, invoiceId: string) {
   if (!s.enabled) return;
   const inv = await t.one(`SELECT i.id, i.kind, i.direction, i.total, i.exchange_rate, i.partner_id, p.code FROM invoices i JOIN partners p ON p.id=i.partner_id WHERE i.id=$1`, [invoiceId]);
   if (inv.direction !== "SALE" || inv.code === "WALKIN") return;
-  const base = r2(D(inv.total).times(inv.exchangeRate || 1));
+  const base = r2(inv.total); // a document's total is kept in the base currency (fc_total holds the foreign amount)
   const pts = Math.floor(base * s.earnRate);
   if (pts <= 0) return;
   if (inv.kind === "INVOICE" || inv.kind === "DEBIT_NOTE") {

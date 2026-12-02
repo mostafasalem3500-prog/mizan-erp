@@ -15,6 +15,7 @@ import { dashboard as subDashboard } from "./subscriptions";
 import { hrDashboard } from "./hrcore";
 import { auditScan } from "./auditor";
 import { cashForecast } from "./cashforecast";
+import { whatIf, supplierScorecard, customersDue, staffForecast } from "./round373";
 import { Db, db, tx } from "../db/pool";
 import { AppError, bad, num, today, isDate, r2 } from "../lib/core";
 import { can } from "../lib/auth";
@@ -323,6 +324,16 @@ async function runTool(t: Db, company: any, name: string, input: any, auth?: Aut
     if (!perms(auth, "accounting.read")) return { error: "صلاحيتك لا تسمح بعرض إعادة تقييم العملات" };
     return fxPreview(t, C, isDate(input.date) ? input.date : today());
   }
+  // 3.73.0: the decision simulator, the supplier scorecard, customers due to buy, the staff cost forecast
+  if (name === "what_if") { if (!perms(auth, "reports.read")) return { error: "صلاحيتك لا تسمح بعرض التقارير" }; try { return await whatIf(t, C, {}, input || {}); } catch (e: any) { return { error: e.message }; } }
+  if (name === "supplier_scorecard") { if (!perms(auth, "purchases.read")) return { error: "صلاحيتك لا تسمح بعرض المشتريات" }; return supplierScorecard(t, C, {}); }
+  if (name === "customers_due") {
+    if (!perms(auth, "sales.read")) return { error: "صلاحيتك لا تسمح بعرض المبيعات" };
+    const q: any = {};
+    if (auth && !auth.superAdmin && !can(auth.role, "reports.read")) { const rep = await t.maybe(`SELECT id FROM sales_reps WHERE company_id=$1 AND user_id=$2`, [C, auth.userId]); q.repId = rep ? rep.id : "00000000-0000-0000-0000-000000000000"; }
+    return customersDue(t, C, q);
+  }
+  if (name === "staff_forecast") { if (!perms(auth, "hr.read")) return { error: "صلاحيتك لا تسمح بعرض بيانات الموظفين" }; return staffForecast(t, C, {}); }
   if (name === "item_costs") { if (!perms(auth, "reports.read")) return { error: "صلاحيتك لا تسمح بعرض التكاليف والهوامش" }; return costStatus(t, C); }
   if (name === "explain_change") { if (!perms(auth, "reports.read")) return { error: "صلاحيتك لا تسمح بعرض التقارير" }; return explainChange(t, C, input); }
   if (name === "business_query") {
