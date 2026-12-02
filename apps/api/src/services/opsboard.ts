@@ -46,9 +46,9 @@ export async function operationsBoard(t: Db, C: string, q: { from?: string; to?:
   const add = (perm: string, run: () => Promise<Section | null>) => builders.push({ perm, run });
 
   const docs = (dir: "SALE" | "PURCHASE") => t.one(
-    `SELECT COALESCE(SUM(taxable*COALESCE(exchange_rate,1)*${SIGNED}) FILTER (WHERE ${cur}),0) net, COALESCE(SUM(taxable*COALESCE(exchange_rate,1)*${SIGNED}) FILTER (WHERE ${prv}),0) p_net,
+    `SELECT COALESCE(SUM(taxable*${SIGNED}) FILTER (WHERE ${cur}),0) net, COALESCE(SUM(taxable*${SIGNED}) FILTER (WHERE ${prv}),0) p_net,
        COUNT(*) FILTER (WHERE kind='INVOICE' AND ${cur})::int docs, COUNT(*) FILTER (WHERE kind='INVOICE' AND ${prv})::int p_docs,
-       COALESCE(SUM(taxable*COALESCE(exchange_rate,1)) FILTER (WHERE kind='CREDIT_NOTE' AND ${cur}),0) ret, COALESCE(SUM(taxable*COALESCE(exchange_rate,1)) FILTER (WHERE kind='CREDIT_NOTE' AND ${prv}),0) p_ret
+       COALESCE(SUM(taxable) FILTER (WHERE kind='CREDIT_NOTE' AND ${cur}),0) ret, COALESCE(SUM(taxable) FILTER (WHERE kind='CREDIT_NOTE' AND ${prv}),0) p_ret
      FROM invoices WHERE company_id=$1 AND direction='${dir}' AND status='POSTED' AND kind IN ('INVOICE','CREDIT_NOTE') AND date BETWEEN $4 AND $3`, R);
   const open = (dir: "SALE" | "PURCHASE") => t.one(
     `SELECT COALESCE(SUM(total-amount_paid),0) due, COUNT(*)::int docs, COALESCE(SUM(total-amount_paid) FILTER (WHERE due_date < $2),0) late, COUNT(*) FILTER (WHERE due_date < $2)::int late_docs,
@@ -57,7 +57,7 @@ export async function operationsBoard(t: Db, C: string, q: { from?: string; to?:
 
   add("sales.read", async () => {
     const [d, o, top] = await Promise.all([docs("SALE"), open("SALE"),
-      t.rows(`SELECT COALESCE(partner_name,'عميل نقدي') label, SUM(taxable*COALESCE(exchange_rate,1)*${SIGNED}) value FROM invoices WHERE company_id=$1 AND direction='SALE' AND status='POSTED' AND kind IN ('INVOICE','CREDIT_NOTE') AND ${cur} GROUP BY 1 ORDER BY 2 DESC LIMIT 5`, [C, P.from, P.to])]);
+      t.rows(`SELECT COALESCE(partner_name,'عميل نقدي') label, SUM(taxable*${SIGNED}) value FROM invoices WHERE company_id=$1 AND direction='SALE' AND status='POSTED' AND kind IN ('INVOICE','CREDIT_NOTE') AND ${cur} GROUP BY 1 ORDER BY 2 DESC LIMIT 5`, [C, P.from, P.to])]);
     return { key: "sales", label: "المبيعات", ic: "🧾", to: "/sales/invoices", kpis: [
       vs("net", "صافي المبيعات قبل الضريبة", n(d.net), n(d.pNet)), vs("docs", "فواتير البيع", d.docs, d.pDocs, "count"),
       vs("ticket", "متوسط الفاتورة", d.docs ? (n(d.net) + n(d.ret)) / d.docs : 0, d.pDocs ? (n(d.pNet) + n(d.pRet)) / d.pDocs : 0),
@@ -68,7 +68,7 @@ export async function operationsBoard(t: Db, C: string, q: { from?: string; to?:
 
   add("purchases.read", async () => {
     const [d, o, top] = await Promise.all([docs("PURCHASE"), open("PURCHASE"),
-      t.rows(`SELECT COALESCE(partner_name,'—') label, SUM(taxable*COALESCE(exchange_rate,1)*${SIGNED}) value FROM invoices WHERE company_id=$1 AND direction='PURCHASE' AND status='POSTED' AND kind IN ('INVOICE','CREDIT_NOTE') AND ${cur} GROUP BY 1 ORDER BY 2 DESC LIMIT 5`, [C, P.from, P.to])]);
+      t.rows(`SELECT COALESCE(partner_name,'—') label, SUM(taxable*${SIGNED}) value FROM invoices WHERE company_id=$1 AND direction='PURCHASE' AND status='POSTED' AND kind IN ('INVOICE','CREDIT_NOTE') AND ${cur} GROUP BY 1 ORDER BY 2 DESC LIMIT 5`, [C, P.from, P.to])]);
     return { key: "purchases", label: "المشتريات", ic: "📦", to: "/purchases/invoices", kpis: [
       vs("net", "صافي المشتريات قبل الضريبة", n(d.net), n(d.pNet), "money", { lowerIsBetter: true }), vs("docs", "فواتير الشراء", d.docs, d.pDocs, "count"),
       vs("returns", "مرتجعات المشتريات", n(d.ret), n(d.pRet)),

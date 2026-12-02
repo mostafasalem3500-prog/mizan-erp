@@ -126,7 +126,7 @@ export const SCORE_AR: Record<string, string> = { price: "السعر مقارن�
 const grade = (s: number | null) => (s === null ? null : s >= 85 ? "A" : s >= 70 ? "B" : s >= 50 ? "C" : "D");
 /** Every purchase line of the period in the base currency and base unit. */
 async function purchaseLines(t: Db, C: string, from: string, to: string) {
-  return t.rows(`SELECT i.id inv, i.partner_id, i.kind, i.date, i.due_date, l.product_id, COALESCE(p.name, l.description) pname, l.qty*COALESCE(l.factor,1) q, l.net_amount*COALESCE(i.exchange_rate,1) v
+  return t.rows(`SELECT i.id inv, i.partner_id, i.kind, i.date, i.due_date, l.product_id, COALESCE(p.name, l.description) pname, l.qty*COALESCE(l.factor,1) q, l.net_amount v
       FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id LEFT JOIN products p ON p.id=l.product_id
      WHERE i.company_id=$1 AND i.direction='PURCHASE' AND i.kind IN ('INVOICE','CREDIT_NOTE') AND i.status='POSTED' AND i.partner_id IS NOT NULL AND i.date BETWEEN $2 AND $3
      ORDER BY i.date, i.created_at`, [C, from, to]);
@@ -226,7 +226,7 @@ export async function customersDue(t: Db, C: string, q: any = {}) {
   const minVisits = clamp(Math.round(num(q.minVisits, 3)), 3, 50);
   const args: any[] = [C, addDays(asOf, -lookback), asOf]; let w = "";
   if (q.repId && UUID.test(String(q.repId))) { args.push(q.repId); w = ` AND COALESCE(i.sales_rep_id, p.sales_rep_id)=$${args.length}`; }
-  const days = await t.rows(`SELECT i.partner_id, p.name, p.phone, p.code, i.date, SUM((i.total - i.vat_total)*COALESCE(i.exchange_rate,1)) net, COUNT(*)::int n
+  const days = await t.rows(`SELECT i.partner_id, p.name, p.phone, p.code, i.date, SUM((i.total - i.vat_total)) net, COUNT(*)::int n
       FROM invoices i JOIN partners p ON p.id=i.partner_id
      WHERE i.company_id=$1 AND i.direction='SALE' AND i.kind='INVOICE' AND i.status='POSTED' AND i.date BETWEEN $2 AND $3 AND COALESCE(p.code,'')<>'WALKIN' AND p.is_active IS NOT FALSE${w}
      GROUP BY 1,2,3,4,5 ORDER BY 1, 5`, args);

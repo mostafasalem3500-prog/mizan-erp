@@ -103,7 +103,7 @@ export async function moveProducts(t: Db, C: string, productIds: any, categoryId
 export async function categoryStats(t: Db, C: string, q: { from?: string; to?: string }) {
   const to = isDate(q.to) ? String(q.to) : today(), from = isDate(q.from) ? String(q.from) : addDays(to, -29);
   const cats = await listCategories(t, C);
-  const sales = await t.rows(`SELECT p.category_id id, SUM(l.qty*COALESCE(l.factor,1)*${SIGN}) qty, SUM(l.net_amount*COALESCE(i.exchange_rate,1)*${SIGN}) net, SUM(CASE WHEN i.kind='INVOICE' THEN l.qty*COALESCE(l.factor,1)*l.unit_cost ELSE 0 END) cost, COUNT(DISTINCT i.id)::int docs
+  const sales = await t.rows(`SELECT p.category_id id, SUM(l.qty*COALESCE(l.factor,1)*${SIGN}) qty, SUM(l.net_amount*${SIGN}) net, SUM(CASE WHEN i.kind='INVOICE' THEN l.qty*COALESCE(l.factor,1)*l.unit_cost ELSE 0 END) cost, COUNT(DISTINCT i.id)::int docs
       FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN products p ON p.id=l.product_id WHERE ${SALES} AND i.date BETWEEN $2 AND $3 GROUP BY p.category_id`, [C, from, to]);
   const stock = await t.rows(`SELECT p.category_id id, SUM(b.value) value FROM stock_balances b JOIN products p ON p.id=b.product_id WHERE b.company_id=$1 GROUP BY p.category_id`, [C]);
   const S = new Map(sales.map((r: any) => [r.id || "none", r])), V = new Map(stock.map((r: any) => [r.id || "none", r]));
@@ -138,14 +138,14 @@ export async function pulse(t: Db, C: string, q: { period?: string; branchId?: s
   const P = periodOf(String(q.period || "month"));
   const B = q.branchId && UUID.test(q.branchId) ? q.branchId : null;
   const [cur, prev] = await Promise.all([incomeStatement(t, C, { from: P.from, to: P.to, branchId: B }), incomeStatement(t, C, { from: P.pFrom, to: P.pTo, branchId: B })]);
-  const docs = async (f: string, to: string) => t.one(`SELECT COUNT(*) FILTER (WHERE i.kind='INVOICE')::int n, COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*${SIGN}),0) net, COUNT(DISTINCT i.partner_id) FILTER (WHERE i.kind='INVOICE')::int customers FROM invoices i WHERE ${SALES} AND i.date BETWEEN $2 AND $3 ${B ? "AND i.branch_id=$4" : ""}`, B ? [C, f, to, B] : [C, f, to]);
+  const docs = async (f: string, to: string) => t.one(`SELECT COUNT(*) FILTER (WHERE i.kind='INVOICE')::int n, COALESCE(SUM(i.taxable*${SIGN}),0) net, COUNT(DISTINCT i.partner_id) FILTER (WHERE i.kind='INVOICE')::int customers FROM invoices i WHERE ${SALES} AND i.date BETWEEN $2 AND $3 ${B ? "AND i.branch_id=$4" : ""}`, B ? [C, f, to, B] : [C, f, to]);
   const [dc, dp] = await Promise.all([docs(P.from, P.to), docs(P.pFrom, P.pTo)]);
   const coll = async (f: string, to: string) => Number((await t.one(`SELECT COALESCE(SUM(l.debit-l.credit),0) v FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id WHERE e.company_id=$1 AND e.status='POSTED' AND a.system_key IN ('CASH','BANK') AND e.date BETWEEN $2 AND $3 AND l.debit > 0 AND e.source_type IN ('INVOICE','PAYMENT','POS_SESSION') ${B ? "AND e.branch_id=$4" : ""}`, B ? [C, f, to, B] : [C, f, to])).v);
   const [cc, cp] = await Promise.all([coll(P.from, P.to), coll(P.pFrom, P.pTo)]);
   const hourly = P.key === "today";
   const series = await t.rows(hourly
-    ? `SELECT CASE WHEN (i.issued_at AT TIME ZONE 'Asia/Riyadh')::date = i.date THEN EXTRACT(HOUR FROM i.issued_at AT TIME ZONE '${TZ}')::int END k, SUM(i.taxable*COALESCE(i.exchange_rate,1)*${SIGN}) net FROM invoices i WHERE ${SALES} AND i.date=$2 ${B ? "AND i.branch_id=$3" : ""} GROUP BY 1 ORDER BY 1`
-    : `SELECT i.date::text k, SUM(i.taxable*COALESCE(i.exchange_rate,1)*${SIGN}) net FROM invoices i WHERE ${SALES} AND i.date BETWEEN $2 AND $3 ${B ? "AND i.branch_id=$4" : ""} GROUP BY 1 ORDER BY 1`,
+    ? `SELECT CASE WHEN (i.issued_at AT TIME ZONE 'Asia/Riyadh')::date = i.date THEN EXTRACT(HOUR FROM i.issued_at AT TIME ZONE '${TZ}')::int END k, SUM(i.taxable*${SIGN}) net FROM invoices i WHERE ${SALES} AND i.date=$2 ${B ? "AND i.branch_id=$3" : ""} GROUP BY 1 ORDER BY 1`
+    : `SELECT i.date::text k, SUM(i.taxable*${SIGN}) net FROM invoices i WHERE ${SALES} AND i.date BETWEEN $2 AND $3 ${B ? "AND i.branch_id=$4" : ""} GROUP BY 1 ORDER BY 1`,
     hourly ? (B ? [C, P.from, B] : [C, P.from]) : (B ? [C, P.from, P.to, B] : [C, P.from, P.to]));
   const sm = new Map(series.map((r: any) => [String(r.k), Number(r.net)]));
   let points: { k: string; v: number }[] = [];
@@ -172,7 +172,7 @@ export async function pulse(t: Db, C: string, q: { period?: string; branchId?: s
 export async function heatmap(t: Db, C: string, q: { days?: number; branchId?: string | null }) {
   const days = Math.min(365, Math.max(7, Math.round(num(q.days) || 28)));
   const B = q.branchId && UUID.test(q.branchId) ? q.branchId : null;
-  const rows = await t.rows(`SELECT EXTRACT(DOW FROM i.date)::int d, CASE WHEN (i.issued_at AT TIME ZONE 'Asia/Riyadh')::date = i.date THEN EXTRACT(HOUR FROM i.issued_at AT TIME ZONE '${TZ}')::int END h, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int n, SUM(i.taxable*COALESCE(i.exchange_rate,1)*${SIGN}) net
+  const rows = await t.rows(`SELECT EXTRACT(DOW FROM i.date)::int d, CASE WHEN (i.issued_at AT TIME ZONE 'Asia/Riyadh')::date = i.date THEN EXTRACT(HOUR FROM i.issued_at AT TIME ZONE '${TZ}')::int END h, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int n, SUM(i.taxable*${SIGN}) net
       FROM invoices i WHERE ${SALES} AND i.date > CURRENT_DATE - $2::int ${B ? "AND i.branch_id=$3" : ""} GROUP BY 1,2`, B ? [C, days, B] : [C, days]);
   const all = rows.map((r: any) => ({ day: r.d, hour: r.h, docs: r.n, net: r2(Number(r.net)) }));
   const cells = all.filter((c) => c.hour !== null && c.hour !== undefined);
@@ -198,7 +198,7 @@ export async function salesBreakdown(t: Db, C: string, q: { by?: string; from?: 
   const by = DIMS[String(q.by)] ? String(q.by) : "category";
   const to = isDate(q.to) ? String(q.to) : today(), from = isDate(q.from) ? String(q.from) : to.slice(0, 8) + "01";
   const cat = q.categoryId && UUID.test(q.categoryId) ? q.categoryId : null;
-  const rows = await t.rows(`SELECT ${DIMS[by][1]} k, SUM(l.qty*COALESCE(l.factor,1)*${SIGN}) qty, SUM(l.net_amount*COALESCE(i.exchange_rate,1)*${SIGN}) net, SUM(CASE WHEN i.kind='INVOICE' THEN l.qty*COALESCE(l.factor,1)*l.unit_cost ELSE 0 END) cost, COUNT(DISTINCT i.id) FILTER (WHERE i.kind='INVOICE')::int docs
+  const rows = await t.rows(`SELECT ${DIMS[by][1]} k, SUM(l.qty*COALESCE(l.factor,1)*${SIGN}) qty, SUM(l.net_amount*${SIGN}) net, SUM(CASE WHEN i.kind='INVOICE' THEN l.qty*COALESCE(l.factor,1)*l.unit_cost ELSE 0 END) cost, COUNT(DISTINCT i.id) FILTER (WHERE i.kind='INVOICE')::int docs
       FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id LEFT JOIN products p ON p.id=l.product_id LEFT JOIN product_categories pc ON pc.id=p.category_id LEFT JOIN branches b ON b.id=i.branch_id
      WHERE ${SALES} AND i.date BETWEEN $2 AND $3 ${cat ? `AND p.category_id IN ${CAT_TREE("$4")}` : ""} GROUP BY 1`, cat ? [C, from, to, [cat]] : [C, from, to]);
   const total = rows.reduce((a: number, r: any) => a + Number(r.net), 0);
@@ -214,7 +214,7 @@ export async function salesBreakdown(t: Db, C: string, q: { by?: string; from?: 
 // ───────────────────────── smart observations ─────────────────────────
 export async function insights(t: Db, C: string) {
   const td = today(); const out: any[] = [];
-  const net = async (f: string, to: string) => Number((await t.one(`SELECT COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*${SIGN}),0) v FROM invoices i WHERE ${SALES} AND i.date BETWEEN $2 AND $3`, [C, f, to])).v);
+  const net = async (f: string, to: string) => Number((await t.one(`SELECT COALESCE(SUM(i.taxable*${SIGN}),0) v FROM invoices i WHERE ${SALES} AND i.date BETWEEN $2 AND $3`, [C, f, to])).v);
   // this week against the same days of last week
   const w1 = await net(addDays(td, -6), td), w0 = await net(addDays(td, -13), addDays(td, -7));
   if (w0 > 0 && Math.abs(w1 - w0) / w0 >= 0.1) {

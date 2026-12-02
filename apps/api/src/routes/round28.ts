@@ -315,7 +315,7 @@ r28.delete("/tasks/:id", perm("dashboard.read"), h(async (req) => {
 }));
 r28.get("/targets", perm("reports.read"), h(async (req) => {
   const target = Number(req.company.targets?.monthlySales || 0);
-  const m = await db.one(`SELECT COALESCE(SUM(CASE WHEN kind='CREDIT_NOTE' THEN -1 ELSE 1 END * taxable * COALESCE(exchange_rate,1)),0) v FROM invoices WHERE company_id=$1 AND direction='SALE' AND status='POSTED' AND kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND date >= date_trunc('month', CURRENT_DATE)`, [cid(req)]);
+  const m = await db.one(`SELECT COALESCE(SUM(CASE WHEN kind='CREDIT_NOTE' THEN -1 ELSE 1 END * taxable),0) v FROM invoices WHERE company_id=$1 AND direction='SALE' AND status='POSTED' AND kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND date >= date_trunc('month', CURRENT_DATE)`, [cid(req)]);
   const now = new Date(Date.now() + 3 * 3600e3); const dim = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate(); const day = now.getUTCDate();
   const actual = Number(m.v);
   return { monthlySales: target, actual, pct: target ? Math.round((actual / target) * 1000) / 10 : null, day, daysInMonth: dim, expectedByNow: target ? Math.round((target * day) / dim) : null, projected: Math.round((actual / day) * dim), dailyNeeded: target && dim > day ? Math.max(0, Math.round((target - actual) / (dim - day))) : null };

@@ -37,7 +37,7 @@ export async function listReps(t: Db, C: string, full: boolean) {
   const rows = await t.rows(
     `SELECT r.*, u.full_name user_name, u.email user_email, cp.name plan_name, em.name employee_name,
         (SELECT COUNT(*)::int FROM partners p WHERE p.company_id=r.company_id AND p.sales_rep_id=r.id) customers,
-        (SELECT COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*${SIGN}),0) FROM invoices i WHERE i.company_id=r.company_id AND i.sales_rep_id=r.id AND ${DOCS} AND i.date >= $2) month_sales,
+        (SELECT COALESCE(SUM(i.taxable*${SIGN}),0) FROM invoices i WHERE i.company_id=r.company_id AND i.sales_rep_id=r.id AND ${DOCS} AND i.date >= $2) month_sales,
         (SELECT COUNT(*)::int FROM invoices i WHERE i.company_id=r.company_id AND i.sales_rep_id=r.id) docs
      FROM sales_reps r LEFT JOIN users u ON u.id=r.user_id LEFT JOIN commission_plans cp ON cp.id=r.plan_id LEFT JOIN employees em ON em.id=r.employee_id WHERE r.company_id=$1 ORDER BY r.is_active DESC, r.name`, [C, m0]);
   return rows.map((r: any) => full
@@ -117,8 +117,8 @@ export async function repStatement(t: Db, C: string, repId: string, q: any, opts
   const rep = await t.one(`SELECT r.*, u.full_name user_name, em.name employee_name FROM sales_reps r LEFT JOIN users u ON u.id=r.user_id LEFT JOIN employees em ON em.id=r.employee_id WHERE r.id=$1 AND r.company_id=$2`, [UUID.test(String(repId)) ? repId : null, C], "المندوب غير موجود");
   const { from, to } = repPeriod(q);
   const [docs, recs, open, runs] = await Promise.all([
-    t.rows(`SELECT i.id, i.number, i.kind, i.date, i.partner_name, i.channel, i.taxable*COALESCE(i.exchange_rate,1) net, i.cost_total, i.exchange_rate,
-        i.total*COALESCE(i.exchange_rate,1) total, i.amount_paid*COALESCE(i.exchange_rate,1) paid, i.tenders
+    t.rows(`SELECT i.id, i.number, i.kind, i.date, i.partner_name, i.channel, i.taxable net, i.cost_total, i.exchange_rate,
+        i.total total, i.amount_paid paid, i.tenders
        FROM invoices i WHERE i.company_id=$1 AND i.sales_rep_id=$2 AND ${DOCS} AND i.date BETWEEN $3 AND $4 ORDER BY i.date, i.number`, [C, rep.id, from, to]),
     t.rows(`SELECT p.id, p.number, p.date, a.value alloc, i.id invoice_id, i.number invoice_number, i.partner_name, i.taxable, i.total FROM payments p, jsonb_array_elements(COALESCE(p.allocations,'[]'::jsonb)) a
        JOIN invoices i ON i.id = (a.value->>'invoiceId')::uuid WHERE p.company_id=$1 AND p.status='POSTED' AND p.direction='IN' AND p.date BETWEEN $3 AND $4 AND i.company_id=$1 AND i.sales_rep_id=$2 ORDER BY p.date, p.number`, [C, rep.id, from, to]),
@@ -130,9 +130,9 @@ export async function repStatement(t: Db, C: string, repId: string, q: any, opts
   const sign = (k: string) => (k === "CREDIT_NOTE" ? -1 : 1);
   let net = 0, returns = 0, profit = 0, onSpot = 0, count = 0;
   const invoices = docs.map((d: any) => {
-    const s = sign(d.kind), dn = n(d.net) * s, cost = n(d.costTotal) * s, rate = n(d.exchangeRate) || 1;
+    const s = sign(d.kind), dn = n(d.net) * s, cost = n(d.costTotal) * s;
     // paid on the spot (cash, card): part of «collected» on the day of the document, before VAT
-    const tendered = (Array.isArray(d.tenders) ? d.tenders : []).filter((x: any) => x && x.method !== "CREDIT").reduce((a: number, x: any) => a + n(x.amount), 0) * rate;
+    const tendered = (Array.isArray(d.tenders) ? d.tenders : []).filter((x: any) => x && x.method !== "CREDIT").reduce((a: number, x: any) => a + n(x.amount), 0); // tenders are posted as they are: base currency
     const spot = n(d.total) > 0 ? r2(Math.min(tendered, n(d.total)) * (n(d.net) / n(d.total)) * s) : 0;
     net += dn; profit += dn - cost; onSpot += spot; if (d.kind === "INVOICE") count++; if (d.kind === "CREDIT_NOTE") returns += n(d.net);
     return { id: d.id, number: d.number, kind: d.kind, date: iso(d.date), partner: d.partnerName, channel: d.channel, net: r2(dn), profit: r2(dn - cost), total: r2(n(d.total) * s), remaining: d.kind === "INVOICE" ? r2(n(d.total) - n(d.paid)) : 0, collected: spot };
@@ -191,7 +191,7 @@ export async function commissionBoard(t: Db, C: string, q: any) {
     if (!s.rep.isActive && !s.invoices.length && !s.receipts.length) continue;
     rows.push({ id: s.rep.id, name: s.rep.name, team: s.rep.team, employeeId: s.rep.employeeId, planName: s.commission.planName, units: s.units, returns: s.returnsDetail.net, isActive: s.rep.isActive, basis: s.commission.basis, basisName: s.commission.basisName, pct: s.commission.pct, net: s.totals.net, profit: s.totals.profit, collected: s.totals.collected, invoices: s.totals.invoices, due: s.totals.due, base: s.commission.base, commission: s.commission.amount, settled: s.commission.settled, targetPct: s.target.achievedPct });
   }
-  const none = await t.one(`SELECT COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*${SIGN}),0) net, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int c FROM invoices i WHERE i.company_id=$1 AND i.sales_rep_id IS NULL AND ${DOCS} AND i.date BETWEEN $2 AND $3`, [C, from, to]);
+  const none = await t.one(`SELECT COALESCE(SUM(i.taxable*${SIGN}),0) net, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int c FROM invoices i WHERE i.company_id=$1 AND i.sales_rep_id IS NULL AND ${DOCS} AND i.date BETWEEN $2 AND $3`, [C, from, to]);
   const runs = await t.rows(`SELECT cr.*, r.name rep_name FROM commission_runs cr JOIN sales_reps r ON r.id=cr.rep_id WHERE cr.company_id=$1 ORDER BY cr.created_at DESC LIMIT 100`, [C]);
   const owed = r2(runs.filter((r: any) => r.status === "POSTED").reduce((a: number, r: any) => a + n(r.amount), 0));
   const led = await t.maybe(`SELECT COALESCE(SUM(l.credit-l.debit),0) b FROM journal_lines l JOIN accounts a ON a.id=l.account_id JOIN journal_entries e ON e.id=l.entry_id WHERE a.company_id=$1 AND a.system_key='COMMISSION_PAYABLE' AND e.status='POSTED'`, [C]);

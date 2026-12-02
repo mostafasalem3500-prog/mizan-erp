@@ -286,7 +286,7 @@ export async function foodCost(t: Db, C: string, q: { from?: string; to?: string
   const co = await t.one(`SELECT COALESCE((accounting->'pos'->>'foodCostTarget')::numeric, 30) target FROM companies WHERE id=$1`, [C]);
   const lines = await t.rows(
     `SELECT l.product_id id, p.name, COALESCE(c.name,'بلا تصنيف') category, l.description, i.kind,
-            l.qty * COALESCE(l.factor,1) qty, l.net_amount * COALESCE(i.exchange_rate,1) net, l.qty * COALESCE(l.factor,1) * l.unit_cost cost, i.date, i.channel
+            l.qty * COALESCE(l.factor,1) qty, l.net_amount net, l.qty * COALESCE(l.factor,1) * l.unit_cost cost, i.date, i.channel
        FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN products p ON p.id=l.product_id LEFT JOIN product_categories c ON c.id=p.category_id
       WHERE i.company_id=$1 AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE') AND i.date BETWEEN $2 AND $3
         AND (EXISTS (SELECT 1 FROM product_recipes r WHERE r.product_id=l.product_id) OR l.modifiers IS NOT NULL)`, [C, from, to]);
@@ -458,7 +458,7 @@ export async function menuEngineering(t: Db, C: string, q: { days?: number }) {
   const days = Math.min(365, Math.max(7, Math.round(num(q.days) || 30)));
   const sold = await t.rows(
     `SELECT l.product_id id, SUM(l.qty * COALESCE(l.factor,1) * CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) qty,
-            SUM(l.net_amount * COALESCE(i.exchange_rate,1) * CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) net,
+            SUM(l.net_amount * CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) net,
             SUM(CASE WHEN i.kind='INVOICE' THEN l.qty * COALESCE(l.factor,1) * l.unit_cost ELSE 0 END) cost
        FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id
       WHERE i.company_id=$1 AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE') AND i.date > CURRENT_DATE - $2::int

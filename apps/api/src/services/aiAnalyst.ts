@@ -85,7 +85,7 @@ export async function productInfo(t: Db, C: string, q: any) {
   const p = exact || rows[0];
   const to = isDate(q.to) ? q.to : today(); const from = isDate(q.from) && q.from <= to ? q.from : `${to.slice(0, 8)}01`;
   const st = await t.one(`SELECT COALESCE(SUM(qty),0) qty, COALESCE(SUM(value),0) value FROM stock_balances WHERE company_id=$1 AND product_id=$2`, [C, p.id]);
-  const sold = await t.one(`SELECT COALESCE(SUM(s*l.qty*COALESCE(l.factor,1)),0) qty, COALESCE(SUM(s*l.net_amount*COALESCE(i.exchange_rate,1)),0) net, COALESCE(SUM(s*l.qty*COALESCE(l.factor,1)*COALESCE(l.unit_cost,0)),0) cost, COUNT(DISTINCT i.id) FILTER (WHERE i.kind='INVOICE')::int n
+  const sold = await t.one(`SELECT COALESCE(SUM(s*l.qty*COALESCE(l.factor,1)),0) qty, COALESCE(SUM(s*l.net_amount),0) net, COALESCE(SUM(s*l.qty*COALESCE(l.factor,1)*COALESCE(l.unit_cost,0)),0) cost, COUNT(DISTINCT i.id) FILTER (WHERE i.kind='INVOICE')::int n
     FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id CROSS JOIN LATERAL (SELECT CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END s) x
     WHERE i.company_id=$1 AND l.product_id=$2 AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND i.date BETWEEN $3 AND $4`, [C, p.id, from, to]);
   const lastBuy = await t.maybe(`SELECT i.date, i.number, l.unit_price, pt.name supplier FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id LEFT JOIN partners pt ON pt.id=i.partner_id WHERE i.company_id=$1 AND l.product_id=$2 AND i.direction='PURCHASE' AND i.status='POSTED' AND i.kind='INVOICE' ORDER BY i.date DESC, i.created_at DESC LIMIT 1`, [C, p.id]);
@@ -132,10 +132,10 @@ export async function explainChange(t: Db, C: string, q: any) {
   const P = [C, A.from, A.to, B.from, B.to];
   const S = `CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END`, inA = `i.date BETWEEN $2 AND $3`, inB = `i.date BETWEEN $4 AND $5`;
   const DOC = `i.company_id=$1 AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE') AND (${inA} OR ${inB})`;
-  const net = `${S}*l.net_amount*COALESCE(i.exchange_rate,1)`, cost = `${S}*l.qty*COALESCE(l.factor,1)*COALESCE(l.unit_cost,0)`;
+  const net = `${S}*l.net_amount`, cost = `${S}*l.qty*COALESCE(l.factor,1)*COALESCE(l.unit_cost,0)`;
   const prod = await t.rows(`SELECT p.name, COALESCE(SUM(${net}) FILTER (WHERE ${inA}),0) a, COALESCE(SUM(${net}) FILTER (WHERE ${inB}),0) b, COALESCE(SUM(${net}-${cost}) FILTER (WHERE ${inA}),0) pa, COALESCE(SUM(${net}-${cost}) FILTER (WHERE ${inB}),0) pb
       FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN products p ON p.id=l.product_id WHERE ${DOC} GROUP BY p.id`, P);
-  const cust = await t.rows(`SELECT MAX(i.partner_name) name, COALESCE(SUM(${S}*i.taxable*COALESCE(i.exchange_rate,1)) FILTER (WHERE ${inA}),0) a, COALESCE(SUM(${S}*i.taxable*COALESCE(i.exchange_rate,1)) FILTER (WHERE ${inB}),0) b
+  const cust = await t.rows(`SELECT MAX(i.partner_name) name, COALESCE(SUM(${S}*i.taxable) FILTER (WHERE ${inA}),0) a, COALESCE(SUM(${S}*i.taxable) FILTER (WHERE ${inB}),0) b
       FROM invoices i JOIN partners pt ON pt.id=i.partner_id WHERE ${DOC} AND pt.code<>'WALKIN' GROUP BY i.partner_id`, P);
   const exp = await t.rows(`SELECT a.name_ar name, COALESCE(SUM(l.debit-l.credit) FILTER (WHERE e.date BETWEEN $2 AND $3),0) a, COALESCE(SUM(l.debit-l.credit) FILTER (WHERE e.date BETWEEN $4 AND $5),0) b
       FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id

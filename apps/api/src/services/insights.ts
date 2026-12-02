@@ -51,9 +51,9 @@ export async function executive(t: Db, companyId: string, q: any = {}) {
   const CAT = F.categoryId ? ` AND p.category_id='${F.categoryId}'` : "";
   // one row per sales document with its net and cost; with a category filter only that category's lines count
   const S = (f: string, tt: string) => F.categoryId
-    ? `(SELECT i.id, i.date, i.kind, i.partner_id, i.partner_name, i.channel, i.issued_at, i.tenders, i.discount_total, SUM(l.net_amount)*COALESCE(MAX(i.exchange_rate),1) net, SUM(l.qty*COALESCE(l.factor,1)*COALESCE(l.unit_cost,0)) cost
+    ? `(SELECT i.id, i.date, i.kind, i.partner_id, i.partner_name, i.channel, i.issued_at, i.tenders, i.discount_total, SUM(l.net_amount) net, SUM(l.qty*COALESCE(l.factor,1)*COALESCE(l.unit_cost,0)) cost
          FROM invoices i JOIN invoice_lines l ON l.invoice_id=i.id JOIN products p ON p.id=l.product_id WHERE i.company_id='${C}' AND i.direction='SALE' AND ${DOCS} AND i.date BETWEEN '${f}' AND '${tt}' ${fS()}${CAT} GROUP BY i.id)`
-    : `(SELECT i.id, i.date, i.kind, i.partner_id, i.partner_name, i.channel, i.issued_at, i.tenders, i.discount_total, i.taxable*COALESCE(i.exchange_rate,1) net, i.cost_total cost
+    : `(SELECT i.id, i.date, i.kind, i.partner_id, i.partner_name, i.channel, i.issued_at, i.tenders, i.discount_total, i.taxable net, i.cost_total cost
          FROM invoices i WHERE i.company_id='${C}' AND i.direction='SALE' AND ${DOCS} AND i.date BETWEEN '${f}' AND '${tt}' ${fS()})`;
   const docOnly = !!(F.partnerId || F.channel || F.categoryId); // the ledger cannot be cut by customer, channel or category
 
@@ -62,7 +62,7 @@ export async function executive(t: Db, companyId: string, q: any = {}) {
         COALESCE(SUM(i.net) FILTER (WHERE i.kind='CREDIT_NOTE'),0) returns, COUNT(DISTINCT i.partner_id) FILTER (WHERE i.kind='INVOICE')::int customers,
         COALESCE(SUM(i.discount_total) FILTER (WHERE i.kind='INVOICE'),0) discounts
       FROM ${S(f, tt)} i`, []);
-    const p = await t.one(`SELECT COALESCE(SUM(${SIGN}*i.taxable*COALESCE(i.exchange_rate,1)),0) net, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int n FROM invoices i WHERE i.company_id=$1 AND i.direction='PURCHASE' AND ${DOCS} AND i.date BETWEEN $2 AND $3 ${fP()}`, [C, f, tt]);
+    const p = await t.one(`SELECT COALESCE(SUM(${SIGN}*i.taxable),0) net, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int n FROM invoices i WHERE i.company_id=$1 AND i.direction='PURCHASE' AND ${DOCS} AND i.date BETWEEN $2 AND $3 ${fP()}`, [C, f, tt]);
     const e = await t.one(`SELECT COUNT(*)::int n FROM expenses e WHERE e.company_id=$1 AND e.status='POSTED' AND e.date BETWEEN $2 AND $3 ${F.costCenterId ? `AND (e.cost_center_id='${F.costCenterId}' OR e.allocations @> '[{"costCenterId":"${F.costCenterId}"}]')` : ""} ${B ? `AND EXISTS (SELECT 1 FROM journal_entries j WHERE j.id=e.journal_id AND j.branch_id='${B}')` : ""}`, [C, f, tt]);
     const pay = await t.one(`SELECT COALESCE(SUM(amount) FILTER (WHERE direction='IN'),0) inn, COALESCE(SUM(amount) FILTER (WHERE direction='OUT'),0) out FROM payments p WHERE company_id=$1 AND status='POSTED' AND date BETWEEN $2 AND $3 ${F.partnerId ? `AND p.partner_id='${F.partnerId}'` : ""} ${B ? `AND EXISTS (SELECT 1 FROM journal_entries j WHERE j.id=p.journal_id AND j.branch_id='${B}')` : ""}`, [C, f, tt]);
     const L = docOnly ? null : await ledgerPnl(t, C, f, tt, F);
@@ -78,7 +78,7 @@ export async function executive(t: Db, companyId: string, q: any = {}) {
   const SS = S(from, to);
   const TZ = IS_EG ? "Africa/Cairo" : "Asia/Riyadh";
   const dSales = await t.rows(`SELECT i.date::text d, SUM(${SIGN}*i.net) sales, SUM(${SIGN}*(i.net-i.cost)) profit, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int n FROM ${SS} i GROUP BY 1`, []);
-  const dPurch = await t.rows(`SELECT i.date::text d, SUM(${SIGN}*i.taxable*COALESCE(i.exchange_rate,1)) v FROM invoices i WHERE i.company_id=$1 AND i.direction='PURCHASE' AND ${DOCS} AND i.date BETWEEN $2 AND $3 ${fP()} GROUP BY 1`, P);
+  const dPurch = await t.rows(`SELECT i.date::text d, SUM(${SIGN}*i.taxable) v FROM invoices i WHERE i.company_id=$1 AND i.direction='PURCHASE' AND ${DOCS} AND i.date BETWEEN $2 AND $3 ${fP()} GROUP BY 1`, P);
   const dm = new Map<string, any>();
   for (const r of dSales) dm.set(String(r.d).slice(0, 10), { d: String(r.d).slice(0, 10), sales: N(r.sales), profit: N(r.profit), purchases: 0, n: r.n });
   for (const r of dPurch) { const k = String(r.d).slice(0, 10); const x = dm.get(k) || { d: k, sales: 0, profit: 0, purchases: 0, n: 0 }; x.purchases = N(r.v); dm.set(k, x); }
@@ -93,7 +93,7 @@ export async function executive(t: Db, companyId: string, q: any = {}) {
 
   // products: quantity in base units, revenue, cost and margin
   const LQ = `l.qty*COALESCE(l.factor,1)`;
-  const prodRows = await t.rows(`SELECT p.id, p.name, p.sku, c.name category, SUM(${SIGN}*${LQ}) qty, SUM(${SIGN}*l.net_amount*COALESCE(i.exchange_rate,1)) net, SUM(${SIGN}*${LQ}*l.unit_cost) cost, COUNT(DISTINCT i.id)::int docs
+  const prodRows = await t.rows(`SELECT p.id, p.name, p.sku, c.name category, SUM(${SIGN}*${LQ}) qty, SUM(${SIGN}*l.net_amount) net, SUM(${SIGN}*${LQ}*l.unit_cost) cost, COUNT(DISTINCT i.id)::int docs
       FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN products p ON p.id=l.product_id LEFT JOIN product_categories c ON c.id=p.category_id
      WHERE ${SALE}${CAT} GROUP BY p.id, c.name`, P);
   const products = prodRows.map((r: any) => { const net = N(r.net), cost = N(r.cost); return { id: r.id, name: r.name, sku: r.sku, category: r.category || "بدون تصنيف", qty: N(r.qty), net, profit: r2(net - cost), margin: net ? r2(((net - cost) / net) * 100) : 0, docs: r.docs }; });
@@ -105,7 +105,7 @@ export async function executive(t: Db, companyId: string, q: any = {}) {
   const catMap = new Map<string, { k: string; v: number; profit: number; qty: number }>();
   for (const p of products) { const c = catMap.get(p.category) || { k: p.category, v: 0, profit: 0, qty: 0 }; c.v = r2(c.v + p.net); c.profit = r2(c.profit + p.profit); c.qty += p.qty; catMap.set(p.category, c); }
   const topCustomers = (await t.rows(`SELECT i.partner_id id, MAX(i.partner_name) name, SUM(${SIGN}*i.net) v, SUM(${SIGN}*(i.net-i.cost)) profit, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int n FROM ${SS} i JOIN partners p ON p.id=i.partner_id WHERE p.code<>'WALKIN' GROUP BY 1 ORDER BY 3 DESC LIMIT 10`, [])).map((r: any) => ({ id: r.id, name: r.name, v: N(r.v), profit: N(r.profit), n: r.n }));
-  const topSuppliers = (await t.rows(`SELECT i.partner_id id, MAX(i.partner_name) name, SUM(${SIGN}*i.taxable*COALESCE(i.exchange_rate,1)) v, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int n FROM invoices i WHERE i.company_id=$1 AND i.direction='PURCHASE' AND ${DOCS} AND i.date BETWEEN $2 AND $3 ${fP()} GROUP BY 1 ORDER BY 3 DESC LIMIT 10`, P)).map((r: any) => ({ id: r.id, name: r.name, v: N(r.v), n: r.n }));
+  const topSuppliers = (await t.rows(`SELECT i.partner_id id, MAX(i.partner_name) name, SUM(${SIGN}*i.taxable) v, COUNT(*) FILTER (WHERE i.kind='INVOICE')::int n FROM invoices i WHERE i.company_id=$1 AND i.direction='PURCHASE' AND ${DOCS} AND i.date BETWEEN $2 AND $3 ${fP()} GROUP BY 1 ORDER BY 3 DESC LIMIT 10`, P)).map((r: any) => ({ id: r.id, name: r.name, v: N(r.v), n: r.n }));
   const topPurchased = (await t.rows(`SELECT p.id, p.name, SUM(${SIGN}*${LQ}) qty, SUM(${SIGN}*l.net_amount) v, MIN(l.net_amount/NULLIF(${LQ},0)) min_price, MAX(l.net_amount/NULLIF(${LQ},0)) max_price FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN products p ON p.id=l.product_id WHERE i.company_id=$1 AND i.direction='PURCHASE' AND ${DOCS} AND i.date BETWEEN $2 AND $3 ${fP()}${CAT} GROUP BY p.id ORDER BY 4 DESC LIMIT 10`, P)).map((r: any) => ({ id: r.id, name: r.name, qty: N(r.qty), v: N(r.v), minPrice: N(r.minPrice), maxPrice: N(r.maxPrice) }));
   // operating expenses by account from the ledger (payroll, depreciation and journal entries included), same filters as the result
   const expByAccount = (await t.rows(`SELECT a.name_ar k, SUM(l.debit-l.credit) v FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id
@@ -130,10 +130,10 @@ export async function executive(t: Db, companyId: string, q: any = {}) {
   // open balances and their age
   const aging = async (dir: string) => {
     const r = await t.one(`SELECT COALESCE(SUM(open),0) total, COALESCE(SUM(open) FILTER (WHERE age <= 0),0) current, COALESCE(SUM(open) FILTER (WHERE age BETWEEN 1 AND 30),0) d30, COALESCE(SUM(open) FILTER (WHERE age BETWEEN 31 AND 60),0) d60, COALESCE(SUM(open) FILTER (WHERE age BETWEEN 61 AND 90),0) d90, COALESCE(SUM(open) FILTER (WHERE age > 90),0) d90p, COUNT(*) FILTER (WHERE age > 0)::int overdue_docs
-        FROM (SELECT (i.total - i.amount_paid)*COALESCE(i.exchange_rate,1) open, (CURRENT_DATE - COALESCE(i.due_date, i.date)) age FROM invoices i WHERE i.company_id=$1 AND i.direction=$2 AND i.status='POSTED' AND i.kind IN ('INVOICE','DEBIT_NOTE') AND i.total - i.amount_paid > 0.005 AND ($3::uuid IS NULL OR i.branch_id=$3)) x`, [C, dir, B]);
-    const top = await t.rows(`SELECT i.partner_id id, MAX(i.partner_name) name, SUM((i.total - i.amount_paid)*COALESCE(i.exchange_rate,1)) open, SUM((i.total - i.amount_paid)*COALESCE(i.exchange_rate,1)) FILTER (WHERE COALESCE(i.due_date,i.date) < CURRENT_DATE) overdue, MAX(CURRENT_DATE - COALESCE(i.due_date,i.date)) max_age
+        FROM (SELECT (i.total - i.amount_paid) open, (CURRENT_DATE - COALESCE(i.due_date, i.date)) age FROM invoices i WHERE i.company_id=$1 AND i.direction=$2 AND i.status='POSTED' AND i.kind IN ('INVOICE','DEBIT_NOTE') AND i.total - i.amount_paid > 0.005 AND ($3::uuid IS NULL OR i.branch_id=$3)) x`, [C, dir, B]);
+    const top = await t.rows(`SELECT i.partner_id id, MAX(i.partner_name) name, SUM((i.total - i.amount_paid)) open, SUM((i.total - i.amount_paid)) FILTER (WHERE COALESCE(i.due_date,i.date) < CURRENT_DATE) overdue, MAX(CURRENT_DATE - COALESCE(i.due_date,i.date)) max_age
         FROM invoices i WHERE i.company_id=$1 AND i.direction=$2 AND i.status='POSTED' AND i.kind IN ('INVOICE','DEBIT_NOTE') AND i.total - i.amount_paid > 0.005 AND ($3::uuid IS NULL OR i.branch_id=$3) GROUP BY 1 ORDER BY 3 DESC LIMIT 8`, [C, dir, B]);
-    const next30 = await t.one(`SELECT COALESCE(SUM((i.total - i.amount_paid)*COALESCE(i.exchange_rate,1)),0) v FROM invoices i WHERE i.company_id=$1 AND i.direction=$2 AND i.status='POSTED' AND i.kind IN ('INVOICE','DEBIT_NOTE') AND i.total - i.amount_paid > 0.005 AND COALESCE(i.due_date,i.date) <= CURRENT_DATE + 30 AND ($3::uuid IS NULL OR i.branch_id=$3)`, [C, dir, B]);
+    const next30 = await t.one(`SELECT COALESCE(SUM((i.total - i.amount_paid)),0) v FROM invoices i WHERE i.company_id=$1 AND i.direction=$2 AND i.status='POSTED' AND i.kind IN ('INVOICE','DEBIT_NOTE') AND i.total - i.amount_paid > 0.005 AND COALESCE(i.due_date,i.date) <= CURRENT_DATE + 30 AND ($3::uuid IS NULL OR i.branch_id=$3)`, [C, dir, B]);
     const total = N(r.total);
     return { total, current: N(r.current), d30: N(r.d30), d60: N(r.d60), d90: N(r.d90), d90p: N(r.d90p), overdue: r2(total - N(r.current)), overdueDocs: r.overdueDocs, dueIn30: N(next30.v), top: top.map((x: any) => ({ id: x.id, name: x.name, open: N(x.open), overdue: N(x.overdue), maxAge: Math.max(0, N(x.maxAge)) })) };
   };
@@ -148,8 +148,8 @@ export async function executive(t: Db, companyId: string, q: any = {}) {
   // over the credit limit — on the net (less what we owe the same party as a supplier) unless the company measures it gross
   const netting = (await t.one(`SELECT COALESCE(accounting->>'creditNetting','NET') m FROM companies WHERE id=$1`, [C])).m !== "GROSS";
   const overLimit = (await t.rows(`SELECT p.id, p.name, p.credit_limit lim,
-       COALESCE(SUM((i.total - i.amount_paid)*COALESCE(i.exchange_rate,1)) FILTER (WHERE i.direction='SALE'),0) gross,
-       COALESCE(SUM((i.total - i.amount_paid)*COALESCE(i.exchange_rate,1)) FILTER (WHERE i.direction='PURCHASE'),0) owed
+       COALESCE(SUM((i.total - i.amount_paid)) FILTER (WHERE i.direction='SALE'),0) gross,
+       COALESCE(SUM((i.total - i.amount_paid)) FILTER (WHERE i.direction='PURCHASE'),0) owed
      FROM partners p JOIN invoices i ON i.partner_id=p.id AND i.status='POSTED' AND i.kind IN ('INVOICE','DEBIT_NOTE') WHERE p.company_id=$1 AND p.credit_limit > 0 GROUP BY p.id`, [C]))
     .map((o: any) => ({ ...o, open: Number(o.gross) - (netting ? Math.max(0, Number(o.owed)) : 0) })).filter((o: any) => o.open > Number(o.lim) + 0.005).slice(0, 10);
   const spikes = await t.rows(`WITH m AS (SELECT e.account_id, date_trunc('month', e.date) mo, SUM(e.amount) v FROM expenses e WHERE e.company_id=$1 AND e.status='POSTED' AND e.date >= date_trunc('month', $2::date) - interval '3 months' AND e.date <= $2 GROUP BY 1,2)

@@ -245,9 +245,9 @@ export async function board(t: Db, C: string, q: any = {}, scope: Scope = null) 
 export async function getOpp(t: Db, C: string, id: string, scope: Scope = null) {
   const args: any[] = [uid(id), C];
   const o = await t.one(`${OPP_SQL} WHERE o.id=$1 AND o.company_id=$2${mine(scope, "o.sales_rep_id", args)}`, args, "الفرصة غير موجودة");
-  const docs = await t.rows(`SELECT id, number, kind, status, date, taxable*COALESCE(exchange_rate,1) net, total*COALESCE(exchange_rate,1) total FROM invoices WHERE company_id=$1 AND crm_opp_id=$2 ORDER BY created_at`, [C, o.id]);
+  const docs = await t.rows(`SELECT id, number, kind, status, date, taxable net, total total FROM invoices WHERE company_id=$1 AND crm_opp_id=$2 ORDER BY created_at`, [C, o.id]);
   const partner = o.partnerId ? await t.maybe(`SELECT p.id, p.name, p.phone, p.email, p.city, p.is_active,
-      (SELECT COALESCE(SUM(i.taxable*COALESCE(i.exchange_rate,1)*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END),0) FROM invoices i WHERE i.partner_id=p.id AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE')) sales,
+      (SELECT COALESCE(SUM(i.taxable*CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END),0) FROM invoices i WHERE i.partner_id=p.id AND i.direction='SALE' AND i.status='POSTED' AND i.kind IN ('INVOICE','CREDIT_NOTE','DEBIT_NOTE')) sales,
       (SELECT COALESCE(SUM(i.total-i.amount_paid),0) FROM invoices i WHERE i.partner_id=p.id AND i.direction='SALE' AND i.status='POSTED' AND i.kind='INVOICE') due,
       (SELECT MAX(i.date) FROM invoices i WHERE i.partner_id=p.id AND i.direction='SALE' AND i.status='POSTED' AND i.kind='INVOICE') last_invoice
      FROM partners p WHERE p.id=$1`, [o.partnerId]) : null;

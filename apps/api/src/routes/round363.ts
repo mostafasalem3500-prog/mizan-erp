@@ -44,7 +44,7 @@ r363.post("/approvals/:id/:action", perm("dashboard.read"), h(async (req) => {
   if (r.kind === "EXPENSE") { const e = await runExpense(req, r.payload || {}, r.requestedName); result = { type: "expense", id: e.id, number: e.number }; }
   else if (r.kind === "PAYMENT") { const x = await runPayment(req, r.payload || {}, r.requestedName); result = { type: "payment", id: x.id, number: x.number }; }
   else {
-    const d = await db.maybe(`SELECT status, total*COALESCE(exchange_rate,1) amount FROM invoices WHERE id=$1 AND company_id=$2`, [r.entityId, cid(req)]);
+    const d = await db.maybe(`SELECT status, total amount FROM invoices WHERE id=$1 AND company_id=$2`, [r.entityId, cid(req)]);
     if (!d) { await tx((t) => s.closeRequest(t, req.auth, r.id, "CANCELLED", "حُذف المستند")); throw new AppError(409, "حُذف المستند — أُغلق الطلب", "CONFLICT"); }
     // the draft may have changed since it was sent: the decision is on what it is now
     if (!s.mayDecide(req.auth, { ...r, amount: d.amount })) throw new AppError(403, "عُدّل المستند وصار مبلغه فوق حد اعتمادك", "FORBIDDEN");

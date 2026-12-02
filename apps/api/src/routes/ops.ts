@@ -135,7 +135,7 @@ export async function runInvoicePost(req: any, id: string, body: any, as?: strin
 const DOC_AR: Record<string, string> = { INVOICE: "فاتورة", CREDIT_NOTE: "إشعار دائن", DEBIT_NOTE: "إشعار مدين" };
 ops.post("/invoices/:id/post", dyn(true), h(async (req) => {
   // 3.63.0: above the member's limit the document waits for approval instead of posting
-  const d = await db.maybe(`SELECT id, number, kind, direction, status, partner_name, total*COALESCE(exchange_rate,1) amount FROM invoices WHERE id=$1 AND company_id=$2`, [/^[0-9a-f-]{36}$/i.test(p(req).id) ? p(req).id : null, cid(req)]);
+  const d = await db.maybe(`SELECT id, number, kind, direction, status, partner_name, total amount FROM invoices WHERE id=$1 AND company_id=$2`, [/^[0-9a-f-]{36}$/i.test(p(req).id) ? p(req).id : null, cid(req)]);
   if (d && d.status === "DRAFT" && DOC_AR[d.kind]) {
     const g = await tx((t) => gate(t, req, d.direction === "SALE" ? "SALE" : "PURCHASE", Number(d.amount), `${DOC_AR[d.kind]} ${d.direction === "SALE" ? "مبيعات" : "مشتريات"} ${d.number} — ${d.partnerName || ""}`, { entityId: d.id, payload: req.body }));
     if (g) return g;

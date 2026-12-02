@@ -38,7 +38,7 @@ export async function calendarEvents(t: Db, C: string, q: any, may: (perm: strin
   const types = Object.keys(EVENT_TYPES).filter((k) => may(EVENT_TYPES[k].perm) && (!lockedBranchId || ["task", "receivable", "payable"].includes(k)));
   const on = (k: string) => types.includes(k);
   const br = lockedBranchId ? ` AND i.branch_id='${lockedBranchId.replace(/[^0-9a-f-]/gi, "")}'` : "";
-  const inv = (dir: string) => t.rows(`SELECT i.id, i.number, i.partner_name, ${D("i.due_date")} d, (i.total - i.amount_paid) * COALESCE(i.exchange_rate,1) due FROM invoices i
+  const inv = (dir: string) => t.rows(`SELECT i.id, i.number, i.partner_name, ${D("i.due_date")} d, (i.total - i.amount_paid) due FROM invoices i
       WHERE i.company_id=$1 AND i.direction='${dir}' AND i.kind='INVOICE' AND i.status='POSTED' AND i.total - i.amount_paid > 0.005 AND i.due_date BETWEEN $2 AND $3${br} ORDER BY i.due_date, i.number LIMIT 400`, P);
   const none = Promise.resolve([] as any[]);
   const [tasks, ar, ap, chq, rec, docs, leaves, emps, files, subs, rent, mfg, proj] = await Promise.all([

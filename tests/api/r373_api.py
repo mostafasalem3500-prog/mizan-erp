@@ -179,4 +179,22 @@ refused(400, lambda: c('/hr/cost-forecast?raisePct=80'), 'a general raise above 
 refused(400, lambda: c('/hr/cost-forecast?hires=1'), 'a hire without its basic salary')
 a = c('/ai/chat', {'text': 'توقع تكلفة الموظفين'})['view'][-1]['text']
 ok('توقع تكلفة الموظفين' in a and 'ما يغيّر التكلفة' in a, 'the assistant gives the forecast and what changes it')
+
+# ═════════ 5. a dollar purchase counts once in the base currency (reports used to multiply it by the rate again) ═════════
+t, c, acc = setup('r373fx')
+r1 = 48.0 if EG else 3.75
+c('/currencies', {'code': 'USD', 'rate': r1, 'date': d(30)})
+fs = c('/partners', {'name': 'Global Parts Inc', 'isSupplier': True, 'kind': 'COMPANY', 'country': 'US', 'city': 'Houston', 'phone': '+17135550100', 'currency': 'USD'})
+ls = c('/partners', {'name': 'مورد محلي', 'isSupplier': True, 'kind': 'COMPANY', 'vatNumber': VAT(7), **ADDR})
+XP = c('/products', {'name': 'قطعة مستوردة', 'sku': 'FX1', 'type': 'STOCK', 'salePrice': 2000, 'purchasePrice': 50, 'taxCode': 'S'})
+local_unit = 900 if EG else 80
+inv(c, 'PURCHASE', ls['id'], [L(XP, 10, local_unit)], d(20), supplierRef='L-1')
+x = c('/invoices', {'direction': 'PURCHASE', 'kind': 'INVOICE', 'date': d(10), 'partnerId': fs['id'], 'currency': 'USD', 'exchangeRate': r1, 'supplierRef': 'G-1', 'lines': [{'productId': XP['id'], 'qty': 10, 'unitPrice': 20, 'taxCode': 'Z'}]}); c(f"/invoices/{x['id']}/post", {})
+base_unit = 20 * r1   # 20 dollars a unit = 75 riyals (960 pounds) — stored in the base currency already
+sc = c('/suppliers/scorecard'); rf = [s for s in sc['suppliers'] if s['name'] == 'Global Parts Inc'][0]
+ok(near(rf['spend'], 10 * base_unit), f"the dollar supplier’s purchases: 10 × 20 × {r1} = {10 * base_unit:,.0f} once — got {rf['spend']}")
+want = round((base_unit - local_unit) / local_unit * 100, 1)
+ok(rf['priceIndex'] == want, f"its price against the local one: ({base_unit:g} − {local_unit}) ÷ {local_unit} = {want}% — got {rf['priceIndex']}")
+row = [r for r in c(f'/costs?from={d(60)}&to={TD}')['rows'] if r['sku'] == 'FX1'][0]
+ok(near(row['lastCost'], base_unit, 0.001) and near(row['prevCost'], local_unit, 0.001), f"item costs: last purchase {base_unit:g} a unit, the one before {local_unit} — got {row['lastCost']} / {row['prevCost']}")
 print('FAILS', lib.fails); sys.exit(1 if lib.fails else 0)
