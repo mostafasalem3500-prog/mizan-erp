@@ -16,6 +16,7 @@ import { CharityIndicatorsPage } from "../pages/Round25";
 import { MembersPage, SharesPage, VouchersPage } from "./pages5";
 import { ClosingPage, ClosingBell, DailyArchivePage, BackupsPage } from "./pages6";
 import { GovernancePage, GrantsPage, NpoStatementsPage, DonationStorePage, IntegrationAuditPage } from "./pages7";
+import { AnnualReportPage } from "./pages8";
 import { CFG, BASE_TITLE } from "../shared/country";
 import { DEFAULT_LOGO, DEFAULT_NAME, DEFAULT_LICENSE } from "./templates";
 import "./charity.css";
@@ -56,6 +57,7 @@ export const CH_NAV: any[] = [
   { to: "/charity/zakat", ic: "🕌", label: "صندوق الزكاة ومصارفها", perm: "reports.read", nonProfit: true },
   { to: "/charity/indicators", ic: "📊", label: "مؤشرات الأداء والحوكمة", perm: "reports.read" },
   { to: "/charity/final-accounts", ic: "📚", label: "القوائم المالية الختامية", perm: "reports.read" },
+  { to: "/charity/annual-report", ic: "📘", label: "التقرير السنوي للجمعية", perm: "reports.read" },
   { to: "/charity/npo-statements", ic: "⚖", label: "قائمة الأنشطة وصافي الأصول (المقيدة وغير المقيدة)", perm: "reports.read", nonProfit: true },
   { to: "/charity/volunteers", ic: "🙋", label: "المتطوعون وساعات التطوع", perm: "payments.read" },
   { to: "/charity/payroll", ic: "👔", label: "الرواتب", perm: "accounting.read", companyOnly: true },
@@ -178,6 +180,7 @@ export function CharityApp({ onLogout }: { onLogout: () => void }) {
                   <Route path="/charity/grants" element={<GrantsPage />} />
                   <Route path="/charity/store" element={<DonationStorePage />} />
                   <Route path="/charity/npo-statements" element={<NpoStatementsPage />} />
+                  <Route path="/charity/annual-report" element={<AnnualReportPage />} />
                   <Route path="/charity/daily-archive" element={<DailyArchivePage />} />
                   <Route path="/charity/backups" element={<BackupsPage />} />
                   <Route path="*" element={<Navigate to="/charity" />} />

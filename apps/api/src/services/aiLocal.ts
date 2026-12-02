@@ -444,7 +444,11 @@ function hrFileAnswer(r: any, cur: string): string {
   if (r.error) return r.error;
   const H = r.headcount;
   if (!H.active) return "لا موظفين بعد. أضفهم من [الموظفون](/payroll/employees).";
-  const out = [`**الموارد البشرية:** ${H.active} موظف على رأس العمل${H.saudizationPct !== undefined ? ` (التوطين ${H.saudizationPct}%)` : ""}، رواتب ثابتة ${money(r.monthlyPayroll)} ${cur} شهرياً. مخصص نهاية الخدمة ${money(r.liabilities.eosb)} والإجازات ${money(r.liabilities.leave)}.`];
+  const N = r.nationalization;
+  // 3.72.0: the local-workforce share against its target (Saudi) or ceiling (Egypt)
+  const nat = !N ? (H.saudizationPct !== undefined ? ` (التوطين ${H.saudizationPct}%)` : "") : N.mode === "EG" ? ` (العمالة الأجنبية ${N.foreignPct}% — الحد ${N.cap}%${N.status === "warn" ? " ⚠ تجاوز الحد" : ""})`
+    : ` (التوطين ${N.weightedPct}%${N.target !== null ? ` — المستهدف ${N.target}%${N.needed ? ` ⚠ يلزم ${N.needed} سعودي تقريباً` : " ✓"}` : ""})`;
+  const out = [`**الموارد البشرية:** ${H.active} موظف على رأس العمل${nat}، رواتب ثابتة ${money(r.monthlyPayroll)} ${cur} شهرياً. مخصص نهاية الخدمة ${money(r.liabilities.eosb)} والإجازات ${money(r.liabilities.leave)}.`];
   if (r.pending?.length) out.push("", "**طلبات إجازة بانتظار قرارك:** " + r.pending.map((l: any) => `${l.name} — ${l.type} ${l.days} يوم من ${l.from}`).join("، "));
   if (r.onLeave?.length) out.push("", "**في إجازة اليوم:** " + r.onLeave.map((l: any) => `${l.name} (${l.type} حتى ${l.until})`).join("، "));
   if (r.expired?.length) out.push("", "**وثائق منتهية:** " + r.expired.map((x: any) => `${x.doc} ${x.name} منذ ${x.days} يوم`).join("، "));
@@ -899,7 +903,7 @@ async function agentCore(body: { messages: any[] }, ctx: LocalCtx): Promise<Out>
     }
     if (/(ملاحظات|ملاحظاتك|رؤي|رؤى|نصائح|نصايح|توصيات) (علي|على|عن|حول|ل)? ?(ال)?(وضع|الوضع|المنشاه|الشركه|المحل|المطعم|اعمالي|الشغل|اليوم|الحين)|^(وش|ايش|ما|ماذا) (الجديد|تلاحظ|لاحظت)|^(ملاحظات|ملاحظاتك|رؤي|رؤى|نصائح|توصيات)$|تنبيهات ذكيه/.test(n)) return call("smart_insights", {});
     if (/(وقت|اوقات|ساعه|ساعات|ايام|يوم) (ال)?(ذروه|زحمه|الضغط)|(متي|متى) (يكون |تكون )?(ال)?(زحمه|ذروه|الضغط)|(افضل|اكثر) (يوم|ساعه|وقت) .{0,8}(بيع|مبيعات)|(اي|ايش|وش|ما) (افضل|اكثر) (يوم|ساعه|وقت)/.test(n)) return call("peak_hours", { days: /اسبوع/.test(n) ? 7 : /3 اشهر|ثلاث(ه)? اشهر|ربع/.test(n) ? 90 : 28 });
-    if (/(حاله|وضع|ملخص|تقرير) (ال)?(موارد البشريه|موظفين|شؤون الموظفين)|(من|مين) .{0,6}(في|ف) (ال)?اجاز|(طلبات|طلب) (ال)?اجاز|(الاقامات|الاقامه|الوثائق|الجوازات) .{0,12}(تنتهي|منتهي|المنتهيه)|نسبه (ال)?توطين|نطاقات/.test(n)) return call("hr_status", {});
+    if (/(حاله|وضع|ملخص|تقرير) (ال)?(موارد البشريه|موظفين|شؤون الموظفين)|(من|مين) .{0,6}(في|ف) (ال)?اجاز|(طلبات|طلب) (ال)?اجاز|(الاقامات|الاقامه|الوثائق|الجوازات) .{0,12}(تنتهي|منتهي|المنتهيه)|نسبه (ال)?توطين|نطاقات|(ال)?عماله (ال)?اجنبيه/.test(n)) return call("hr_status", {});
     if (/(حاله|وضع|اخبار|ملخص|تقرير) (ال)?(اشتراكات|مشتركين|العضويات)|\bmrr\b|\barr\b|الايراد (الشهري )?المتكرر|معدل (الالغاء|التسرب)|(كم|عدد) (ال)?(مشتركين|مشترك|اشتراك)|(المشتركين|اشتراكات) (المتاخر|المتاخره|المتاخرين)/.test(n)) return call("subscription_status", {});
     if (/(حاله|وضع|اخبار) (ال)?(تاجير|ايجار|المعدات المؤجره)|(اي|ايش|وش|ما|ماذا) .{0,12}(مؤجر|متاح للتاجير|المؤجره)|(المتاخر|المتاخره|متاخر) .{0,10}(الارجاع|ارجاع|التسليم)|(العقود|عقود) (ال)?(ايجار|تاجير)/.test(n)) return call("rental_status", {});
     if (/(اوامر|امر) (ال)?(تصنيع|انتاج)|(حاله|وضع|اخبار) (ال)?(تصنيع|انتاج|مصنع|ورشه)|(ماذا|ايش|وش|شو) (في|علي|عند) (ال)?(ورشه|مصنع)|تحت التشغيل/.test(n)) return call("manufacturing_status", {});

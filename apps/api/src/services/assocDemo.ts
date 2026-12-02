@@ -26,6 +26,17 @@ const demoDoc = (title: string, party: string, amount: number, date: string, ref
   `<text x="565" y="250" font-size="26" font-weight="bold" text-anchor="end">المبلغ: ${amount.toLocaleString("en-US", { minimumFractionDigits: 2 })} ريال</text>` +
   `<text x="565" y="380" fill="#888" font-size="14" text-anchor="end">مستند تجريبي — بيانات العرض</text></svg>`, "utf8");
 
+/**
+ * 3.72.0 — the two oldest months locked (no voucher can be dated in them any more; later months raise the alert). Run at
+ * the very end of the demo load: the accounting examples (subscriptions…) post into those months, and a lock taken before
+ * them made the subscriptions example fail on every load of the associations edition.
+ */
+export async function lockAssocDemoMonths(t: Db, companyId: string, months: string[]) {
+  for (const m of months.slice(0, 2)) {
+    const per = await t.maybe(`SELECT id FROM periods WHERE company_id=$1 AND $2::date BETWEEN start_date AND end_date`, [companyId, `${m.slice(0, 8)}15`]);
+    if (per) await closeMonth(t, companyId, "المدير المالي", { periodId: per.id, force: true, notes: "أُقفل الشهر بعد المراجعة — بيانات العرض" }, true);
+  }
+}
 export async function seedAssocDemo(t: Db, companyId: string, user: string, months: string[], end: string) {
   await ensureCharity(t, companyId);
   let seed = 4711;
@@ -111,6 +122,9 @@ export async function seedAssocDemo(t: Db, companyId: string, user: string, mont
   // sponsorships collected month by month
   const sp = await saveSponsorship(t, companyId, user, { sponsorId: donors[2].id, beneficiaryId: benefs[0].id, kind: "ORPHAN", amount: 500, frequency: 1, startDate: months[0], projectId: projects[1].id, isDemo: true });
   for (const m of months.slice(0, -1)) await collectSponsorship(t, companyId, user, sp.id, { count: 1, date: day(m, 6), method: "TRANSFER", refNo: `SP-${m.slice(0, 7)}`, cashAccountId: BANK });
+  // 3.72.0: a donor's recurring pledge to the general fund — 1,000 a month, the last two months not yet collected (the alert shows them)
+  const pl = await saveSponsorship(t, companyId, user, { sponsorId: donors[1].id, kind: "PLEDGE", amount: 1000, frequency: 1, startDate: months[1], isDemo: true, notes: "تعهد شهري بالتحويل" });
+  for (const m of months.slice(1, -2)) await collectSponsorship(t, companyId, user, pl.id, { count: 1, date: day(m, 9), method: "TRANSFER", refNo: `PL-${m.slice(0, 7)}`, cashAccountId: BANK });
 
   // in-kind: 40 food baskets received, 25 distributed
   await createInkindDoc(t, companyId, user, { kind: "IN", date: day(prev, 4), partyName: "متجر الإحسان", partnerId: donors[1].id, lines: [{ name: "سلة غذائية متكاملة", unit: "سلة", qty: 40, unitValue: 180 }, { name: "كيس أرز 10 كجم", unit: "كيس", qty: 30, unitValue: 45 }], isDemo: true });
@@ -161,11 +175,7 @@ export async function seedAssocDemo(t: Db, companyId: string, user: string, mont
   const firstWeeks = new Set<string>();
   for (const m of months.slice(0, -1)) for (const d0 of [1, 8, 15, 22, 28]) { const w = weekOf(day(m, d0), 4); if (w.to < day(last, 1)) firstWeeks.add(w.key); }
   for (const k of firstWeeks) await closeWeek(t, companyId, "المدير المالي", { key: k, force: true, notes: "أُقفل بعد مطابقة الصندوق والبنك — بيانات العرض" });
-  // monthly closing: the two oldest months locked (no voucher can be dated in them any more); later months raise the alert
-  for (const m of months.slice(0, 2)) {
-    const per = await t.maybe(`SELECT id FROM periods WHERE company_id=$1 AND $2::date BETWEEN start_date AND end_date`, [companyId, day(m, 15)]);
-    if (per) await closeMonth(t, companyId, "المدير المالي", { periodId: per.id, force: true, notes: "أُقفل الشهر بعد المراجعة — بيانات العرض" }, true);
-  }
+  // the monthly closing of the two oldest months comes last, after the accounting examples (lockAssocDemoMonths)
 
   // every row this load wrote is demo data (some services post without the flag)
   const tabs = await t.rows(`SELECT c1.table_name FROM information_schema.columns c1 JOIN information_schema.columns c2 ON c2.table_name=c1.table_name AND c2.table_schema=c1.table_schema AND c2.column_name='created_at'

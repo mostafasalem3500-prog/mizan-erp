@@ -30,7 +30,9 @@ export function HrDashboard() {
     <div className="grid" data-hr-dash>
       <div className="fc-kpis" data-hr-kpis>
         <div className="fc-kpi"><span>الموظفون على رأس العمل</span><b className="num">{H.active}</b><small>{H.joiners} انضم هذا الشهر · {H.leavers} غادر</small></div>
-        {!EG && <div className={"fc-kpi" + (H.saudizationPct < 30 ? " high" : " good")} data-hr-saudi><span>نسبة التوطين</span><b className="num">{H.saudizationPct}%</b><small>{H.saudi} سعودي · {H.nonSaudi} غير سعودي — راجع نطاقك في منصة قوى</small></div>}
+        {(() => { const N = data.nationalization; if (!N) return null; return N.mode === "EG"
+          ? <div className={"fc-kpi" + (N.status === "warn" ? " high" : " good")} data-hr-nat><span>العمالة الأجنبية</span><b className="num">{N.foreignPct}%</b><small>{N.foreign} أجنبي من {N.total} — الحد {N.cap}%{N.status === "warn" ? " — تجاوز الحد" : ""}</small></div>
+          : <div className={"fc-kpi" + (N.status === "warn" ? " high" : " good")} data-hr-saudi data-hr-nat><span>نسبة التوطين</span><b className="num">{N.weightedPct}%</b><small>{N.local} سعودي · {N.foreign} غير سعودي{N.halves ? ` (${N.halves} يُحتسب نصفاً)` : ""}{N.target !== null ? ` — المستهدف ${N.target}%${N.needed ? ` · يلزم ${N.needed} سعودي تقريباً` : " ✓"}` : " — حدّد المستهدف في إعدادات الموارد البشرية"}</small></div>; })()}
         <div className="fc-kpi"><span>الرواتب الشهرية الثابتة</span><b className="num">{money(data.monthlyPayroll)}</b><small>أساسي وبدلات</small></div>
         <div className="fc-kpi"><span>مخصص نهاية الخدمة</span><b className="num">{money(data.liabilities.eosb)}</b><small>والإجازات {money(data.liabilities.leave)}</small></div>
         <div className={"fc-kpi" + (data.pendingLeaves.length ? " high" : "")}><span>طلبات إجازة بانتظار القرار</span><b className="num">{data.pendingLeaves.length}</b><small>{data.onLeaveToday.length} في إجازة اليوم</small></div>
@@ -288,6 +290,23 @@ export function DocumentsCenter() {
   </div>;
 }
 
+/** 3.72.0: the local-workforce target (Saudization) or the foreign ceiling (Egypt) behind the HR dashboard figure and its alert */
+function WorkforceSettings({ settings }: { settings: any }) {
+  const { can } = useCompanyContext(); const W = can("settings.write");
+  const { run, busy } = useAction();
+  const d = settings.data || {};
+  const [f, setF] = useState<any>(null);
+  const v = f || { localTarget: d.localTarget ?? "", halfBelowWage: d.halfBelowWage ?? "", foreignCap: d.foreignCap ?? "" };
+  const set = (k: string) => (e: any) => setF({ ...v, [k]: e.target.value });
+  const save = () => run(async () => { await api("/hr/settings", { method: "PUT", body: EG ? { foreignCap: v.foreignCap } : { localTarget: v.localTarget, halfBelowWage: v.halfBelowWage } }); setF(null); settings.reload(); }, "حُفظ");
+  return <div className="card" data-workforce-settings><div className="card-h"><h3>{EG ? "نسبة العمالة الأجنبية" : "نسبة التوطين"}</h3></div><div className="card-b">
+    {EG ? <div className="form-grid"><Field label="الحد الأقصى للعمالة الأجنبية %" hint="افتراضياً 10% — راجع القرار الساري لنشاطك"><NumInput data-foreign-cap disabled={!W} value={v.foreignCap} placeholder="10" onChange={set("foreignCap")} /></Field></div>
+      : <div className="form-grid"><Field label="نسبة التوطين المستهدفة %" hint="من نطاق نشاطك في منصة قوى"><NumInput data-local-target disabled={!W} value={v.localTarget} onChange={set("localTarget")} /></Field>
+        <Field label="السعودي بأجر أقل من هذا يُحتسب نصفاً" hint="اتركه فارغاً للعدّ بالرؤوس — طابقه مع قواعد نطاقات السارية"><NumInput data-half-wage disabled={!W} value={v.halfBelowWage} onChange={set("halfBelowWage")} /></Field></div>}
+    {W && <button className="btn sm primary" data-workforce-save disabled={busy || !f} onClick={save}>حفظ</button>}
+  </div></div>;
+}
+
 // ───────────────────────── GOSI ─────────────────────────
 export function GosiPage() {
   const { data, reload } = useFetch<any>("/hr/gosi-rates");
@@ -303,6 +322,7 @@ export function GosiPage() {
       <div className="table-wrap"><table className="tbl compact" data-gosi-rates><thead><tr><th>من تاريخ</th><th>النظام</th><th>الجنسية</th><th>الفرع</th><th className="n">الموظف %</th><th className="n">المنشأة %</th><th>المصدر</th><th /></tr></thead><tbody>{data.rates.map((r: any) => <tr key={r.id}><td>{r.effectiveFrom}</td><td>{r.scheme === "NEW" ? "الجديد" : "السابق"}</td><td>{r.nationality === "SAUDI" ? "سعودي" : "غير سعودي"}</td><td>{BR[r.branch]}</td><td className="n">{r.employeePct}</td><td className="n">{r.employerPct}</td><td className="small">{r.own ? "أضافته المنشأة" : "المنشور"}{r.note ? ` — ${r.note}` : ""}</td><td>{W && r.own && <button className="btn sm ghost" onClick={() => run(async () => { await api(`/hr/gosi/rate/${r.id}`, { method: "DELETE" }); reload(); })}>حذف</button>}</td></tr>)}</tbody></table></div>
       <div className="table-wrap"><table className="tbl compact mt"><thead><tr><th>من تاريخ</th><th className="n">الحد الأدنى</th><th className="n">الحد الأعلى</th><th>المصدر</th><th /></tr></thead><tbody>{data.limits.map((l: any) => <tr key={l.id}><td>{l.effectiveFrom}</td><td className="n">{money(l.minBase)}</td><td className="n">{money(l.maxBase)}</td><td className="small">{l.own ? "أضافته المنشأة" : "المنشور"}</td><td>{W && l.own && <button className="btn sm ghost" onClick={() => run(async () => { await api(`/hr/gosi/limit/${l.id}`, { method: "DELETE" }); reload(); })}>حذف</button>}</td></tr>)}</tbody></table></div>
       <div className="small muted mt">النسب المنشورة من التأمينات الاجتماعية ونظام التأمينات الجديد (زيادة فرع المعاشات نصف نقطة على كل طرف كل يوليو حتى 11% في 2028). تحقق منها في gosi.gov.sa؛ وإن صدر تعديل أضفه بتاريخ سريانه دون تغيير ما سبق.</div></div>}
+    <WorkforceSettings settings={settings} />
     <div className="card" id="hr-settings"><div className="card-h"><h3>سياسة المسير</h3></div><label className="check"><input type="checkbox" checked={!!settings.data?.requireApproval} disabled={!can("settings.write")} onChange={(e) => run(async () => { await api("/hr/settings", { method: "PUT", body: { requireApproval: e.target.checked } }); settings.reload(); }, "حُفظت السياسة")} data-hr-approval /> يُعتمد مسير الرواتب قبل ترحيله، ويعتمده مستخدم غير من أعدّه (اعتماد ثم ترحيل)</label></div>
     {add && <Modal narrow title={add.kind === "rate" ? "نسبة اشتراك" : "حد الأجر الخاضع"} onClose={() => setAdd(null)} footer={<button className="btn primary" disabled={busy} onClick={() => run(async () => { await api(add.kind === "rate" ? "/hr/gosi-rates" : "/hr/gosi-limits", { body: add }); setAdd(null); reload(); }, "أُضيف")}>إضافة</button>}>
       <Field label="يسري من"><Input type="date" value={add.effectiveFrom} onChange={(e) => setAdd({ ...add, effectiveFrom: e.target.value })} /></Field>

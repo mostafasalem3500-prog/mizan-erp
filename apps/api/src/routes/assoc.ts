@@ -98,6 +98,8 @@ assocRoutes.get("/charity/grants/:id", perm(R), h(async (req) => a3.grantDetail(
 assocRoutes.post("/charity/grants", perm(W), h(async (req) => { const r = await tx((t) => a3.saveGrant(t, cid(req), actor(req), req.body || {})); await audit(req, "CREATE", "assoc_grant", r.id, { number: r.number, amount: r.amount }); return r; }));
 assocRoutes.put("/charity/grants/:id", perm(W), h(async (req) => { const r = await tx((t) => a3.saveGrant(t, cid(req), actor(req), req.body || {}, p(req).id)); await audit(req, "UPDATE", "assoc_grant", p(req).id); return r; }));
 
+// 3.72.0: the association's annual report
+assocRoutes.get("/charity/annual-report", perm("reports.read"), h(async (req) => tx((t) => (require("../services/assocAnnual") as typeof import("../services/assocAnnual")).annualReport(t, cid(req), req.query))));
 assocRoutes.get("/charity/npo-statements", perm("reports.read"), h(async (req) => tx((t) => a3.npoStatements(t, cid(req), req.query))));
 
 // ─── Salla donation store ───────────────────────────────────────────────────

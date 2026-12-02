@@ -206,7 +206,7 @@ async function runTool(t: Db, company: any, name: string, input: any, auth?: Aut
   if (name === "hr_status") {
     if (!perms(auth, "hr.read")) return { error: "صلاحيتك لا تسمح بعرض الموارد البشرية" };
     const d = await hrDashboard(t, C);
-    return { headcount: d.headcount, monthlyPayroll: d.monthlyPayroll, liabilities: d.liabilities, pending: d.pendingLeaves.map((l: any) => ({ name: l.employeeName, type: l.typeName, days: l.days, from: l.fromDate })), onLeave: d.onLeaveToday.map((l: any) => ({ name: l.employeeName, type: l.typeName, until: l.toDate })), expired: d.documents.expired.map((x: any) => ({ name: x.employeeName, doc: x.kindAr, days: -x.daysLeft })), soon: d.documents.soon.slice(0, 10).map((x: any) => ({ name: x.employeeName, doc: x.kindAr, days: x.daysLeft })), contracts: d.contractsEnding, probation: d.probationEnding, missing: d.missing };
+    return { headcount: d.headcount, nationalization: d.nationalization, monthlyPayroll: d.monthlyPayroll, liabilities: d.liabilities, pending: d.pendingLeaves.map((l: any) => ({ name: l.employeeName, type: l.typeName, days: l.days, from: l.fromDate })), onLeave: d.onLeaveToday.map((l: any) => ({ name: l.employeeName, type: l.typeName, until: l.toDate })), expired: d.documents.expired.map((x: any) => ({ name: x.employeeName, doc: x.kindAr, days: -x.daysLeft })), soon: d.documents.soon.slice(0, 10).map((x: any) => ({ name: x.employeeName, doc: x.kindAr, days: x.daysLeft })), contracts: d.contractsEnding, probation: d.probationEnding, missing: d.missing };
   }
   if (name === "subscription_status") {
     if (!perms(auth, "sales.read")) return { error: "صلاحيتك لا تسمح بعرض الاشتراكات" };

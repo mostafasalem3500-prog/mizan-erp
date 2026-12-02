@@ -10,7 +10,7 @@ const cashFetcher = accountFetcher((a) => a.isCashBank);
 const acLabel = (a: any) => `${a.code} — ${a.nameAr}`;
 const donorFetcher = (s: string) => api(`/charity/donors${q({ q: s, limit: 20 })}`);
 const benefFetcher = (s: string) => api(`/charity/beneficiaries${q({ q: s, limit: 20 })}`);
-const SP_KIND: Record<string, string> = { ORPHAN: "كفالة يتيم", FAMILY: "كفالة أسرة", STUDENT: "كفالة طالب علم", PATIENT: "كفالة مريض", OTHER: "كفالة أخرى" };
+const SP_KIND: Record<string, string> = { ORPHAN: "كفالة يتيم", FAMILY: "كفالة أسرة", STUDENT: "كفالة طالب علم", PATIENT: "كفالة مريض", OTHER: "كفالة أخرى", PLEDGE: "تعهد تبرع دوري" };
 const FREQ: Record<number, string> = { 1: "شهري", 3: "ربع سنوي", 6: "نصف سنوي", 12: "سنوي" };
 const ST: Record<string, string> = { ACTIVE: "نشطة", PAUSED: "موقوفة", ENDED: "منتهية" };
 function ProjectSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
@@ -101,10 +101,11 @@ function SponsorshipModal({ init, onClose }: { init: any; onClose: (ok?: boolean
   const [f, setF] = useState<any>({ kind: init.kind || "ORPHAN", amount: init.amount || "", frequency: init.frequency || 1, startDate: fmtDate(init.startDate) || today().slice(0, 8) + "01", endDate: fmtDate(init.endDate), status: init.status || "ACTIVE", projectId: init.projectId || "", notes: init.notes || "" });
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e?.target ? e.target.value : e });
   return (
-    <Modal title={init.id ? `تعديل الكفالة ${init.number}` : "كفالة جديدة"} onClose={() => onClose()} footer={<><button className="btn primary" disabled={busy} onClick={() => run(async () => { const body = { ...f, sponsorId: sp?.id, beneficiaryId: bn?.id }; if (init.id) await api(`/charity/sponsorships/${init.id}`, { method: "PUT", body }); else await api("/charity/sponsorships", { body }); onClose(true); }, "تم حفظ الكفالة")}>حفظ</button><button className="btn" onClick={() => onClose()}>إلغاء</button></>}>
+    <Modal title={init.id ? `تعديل الكفالة ${init.number}` : "كفالة جديدة"} onClose={() => onClose()} footer={<><button className="btn primary" disabled={busy} onClick={() => run(async () => { const body = { ...f, sponsorId: sp?.id, beneficiaryId: f.kind === "PLEDGE" ? null : bn?.id }; if (init.id) await api(`/charity/sponsorships/${init.id}`, { method: "PUT", body }); else await api("/charity/sponsorships", { body }); onClose(true); }, "تم حفظ الكفالة")}>حفظ</button><button className="btn" onClick={() => onClose()}>إلغاء</button></>}>
       <div className="grid c2">
-        <Field label="الكافل (من المتبرعين)" span2><Picker value={sp} onChange={setSp} fetcher={donorFetcher} label={(d: any) => `${d.code ? d.code + " — " : ""}${d.name}`} /></Field>
-        <Field label="المكفول (من المستفيدين)" span2><Picker value={bn} onChange={setBn} fetcher={benefFetcher} label={(d: any) => `${d.code ? d.code + " — " : ""}${d.name}`} placeholder="اختياري — يمكن تحديده لاحقاً" /></Field>
+        <Field label={f.kind === "PLEDGE" ? "المتبرع المتعهد" : "الكافل (من المتبرعين)"} span2><Picker value={sp} onChange={setSp} fetcher={donorFetcher} label={(d: any) => `${d.code ? d.code + " — " : ""}${d.name}`} /></Field>
+        {f.kind === "PLEDGE" ? <p className="small muted span2" data-pledge-hint>تعهد تبرع دوري: يلتزم المتبرع بمبلغ كل فترة للجمعية أو لمشروع، ويُحصَّل سند قبض تبرع (مقيد إن كان المشروع مقيداً). يظهر المتأخر منه في التنبيهات ويُذكَّر بواتساب.</p> :
+        <Field label="المكفول (من المستفيدين)" span2><Picker value={bn} onChange={setBn} fetcher={benefFetcher} label={(d: any) => `${d.code ? d.code + " — " : ""}${d.name}`} placeholder="اختياري — يمكن تحديده لاحقاً" /></Field>}
         <Field label="نوع الكفالة"><Select value={f.kind} onChange={set("kind")}>{Object.entries(SP_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
         <Field label="الدورية"><Select value={f.frequency} onChange={set("frequency")}>{Object.entries(FREQ).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
         <Field label="مبلغ القسط"><NumInput value={f.amount} onChange={set("amount")} /></Field>

@@ -343,6 +343,30 @@ export function wpsProblems(lines: any[]) {
 }
 
 // ───────────────────────── dashboard ─────────────────────────
+/**
+ * 3.72.0 — the share of local workers. Saudi edition: Saudization, by head and weighted (a Saudi paid below the wage the
+ * establishment sets counts as half — the platform «قوى» publishes the rules in force; the weighting here is a guide, set
+ * to match them), against the establishment's target. Egyptian edition: the share of foreign workers against a ceiling
+ * (10% by default, editable).
+ */
+export function nationalization(active: any[], hr: any) {
+  const local = active.filter((e: any) => e.nationality === (IS_EG ? "EGYPTIAN" : "SAUDI"));
+  const total = active.length, foreign = total - local.length;
+  const pct = (a: number) => (total ? r2((a / total) * 100) : 0);
+  if (IS_EG) {
+    const cap = hr.foreignCap === undefined || hr.foreignCap === null ? 10 : n(hr.foreignCap);
+    const fp = pct(foreign);
+    return { mode: "EG", total, local: local.length, foreign, localPct: pct(local.length), foreignPct: fp, cap, status: total && fp > cap ? "warn" : "ok" };
+  }
+  const half = n(hr.halfBelowWage);
+  const wage = (e: any) => n(e.basic) + n(e.housing) + n(e.transport) + n(e.otherAllow);
+  const halves = half > 0 ? local.filter((e: any) => wage(e) < half).length : 0;
+  const weighted = r2(local.length - halves / 2);
+  const target = hr.localTarget === undefined || hr.localTarget === null || hr.localTarget === "" ? null : n(hr.localTarget);
+  const wp = pct(weighted);
+  return { mode: "SA", total, local: local.length, foreign, localPct: pct(local.length), weighted, weightedPct: wp, halves, halfBelowWage: half || null, target,
+    status: target !== null && total && wp < target ? "warn" : "ok", needed: target !== null && wp < target ? Math.ceil(((target / 100) * total - weighted) / (1 - target / 100)) : 0 };
+}
 export async function hrDashboard(t: Db, C: string) {
   const td = today(), m0 = td.slice(0, 7) + "-01";
   const emps = await t.rows(`SELECT * FROM employees WHERE company_id=$1`, [C]);
@@ -364,7 +388,9 @@ export async function hrDashboard(t: Db, C: string) {
   const byDept = new Map<string, number>(); for (const e of active) byDept.set(e.department || "—", (byDept.get(e.department || "—") || 0) + 1);
   const monthly = r2(active.reduce((a: number, e: any) => a + n(e.basic) + n(e.housing) + n(e.transport) + n(e.otherAllow), 0));
   const anniversaries = active.filter((e: any) => { const h = iso(e.hireDate); if (!h) return false; const md = h.slice(5); const tdmd = td.slice(5), end = addDays(td, 7).slice(5); return h.slice(0, 4) < td.slice(0, 4) && (tdmd <= end ? md >= tdmd && md <= end : md >= tdmd || md <= end); }).map((e: any) => ({ id: e.id, name: e.name, years: Number(td.slice(0, 4)) - Number(iso(e.hireDate)!.slice(0, 4)), date: td.slice(0, 4) + "-" + iso(e.hireDate)!.slice(5) }));
+  const nat = nationalization(active, (await t.one(`SELECT accounting FROM companies WHERE id=$1`, [C])).accounting?.hr || {});
   return {
+    nationalization: nat,
     headcount: { active: active.length, saudi, nonSaudi: active.length - saudi, saudizationPct: active.length ? r2((saudi / active.length) * 100) : 0, female: active.filter((e: any) => e.gender === "F").length, joiners: joiners.length, leavers: leavers.length, turnoverPct: active.length ? r2((left12 / Math.max(1, active.length)) * 100) : 0 },
     monthlyPayroll: monthly, departments: [...byDept.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
     pendingLeaves: pending, onLeaveToday: onLeave, documents: { expired: docs.filter((d: any) => d.state === "EXPIRED"), soon: docs.filter((d: any) => d.state !== "EXPIRED") },
