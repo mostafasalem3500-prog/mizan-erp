@@ -73,4 +73,8 @@ export async function donorRetention(t: Db, C: string, q: any = {}) {
   };
 }
 /** Validates a donor-retention query (years and date) before running. */
-export function checkQuery(q: any) { if (q.asOf && !isDate(q.asOf)) throw bad("التاريخ غير صحيح"); }
+export function checkQuery(q: any) {
+  if (q.asOf === undefined || q.asOf === "") return;
+  const ok = isDate(q.asOf) && !Number.isNaN(Date.parse(q.asOf + "T00:00:00Z")) && new Date(q.asOf + "T00:00:00Z").toISOString().slice(0, 10) === q.asOf;
+  if (!ok) throw bad("التاريخ غير صحيح");
+}
