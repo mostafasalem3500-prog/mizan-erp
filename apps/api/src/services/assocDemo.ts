@@ -91,7 +91,7 @@ export async function seedAssocDemo(t: Db, companyId: string, user: string, mont
           ? [[2, { partnerId: donors[1].id, source: "CASH_DONATION", projectId: projects[0].id, purpose: "سلة رمضان", amount: 9000 }], [9, { payerName: "فاعل خير", source: "ZAKAT", purpose: "زكاة رمضان", amount: 12000 }],
              [16, { partnerId: donors[2].id, source: "CASH_DONATION", purpose: "إفطار صائم", amount: 4000 }], [26, { partnerId: donors[0].id, source: "ZAKAT", purpose: "زكاة الفطر والمال", amount: 15000 }]]
           : [[3, { partnerId: donors[2].id, source: "CASH_DONATION", purpose: "مشروع الأضاحي", amount: 6000 }], [8, { payerName: "فاعل خير", source: "CASH_DONATION", purpose: "أضحية", amount: 2500 }]];
-        for (const [d, b] of gifts) await createReceipt(t, companyId, user, { ...b, date: at(d), amount: Math.round((b.amount * scale) / 50) * 50, method: b.source === "ZAKAT" ? "TRANSFER" : "CASH", isDemo: true });
+        for (const [d, b] of gifts) await createReceipt(t, companyId, user, { ...b, date: at(d), amount: Math.round((b.amount * scale) / 50) * 50, ...(b.source === "ZAKAT" ? { method: "TRANSFER", refNo: `HJ-${y}-${m}-${d}` } : { method: "CASH" }), isDemo: true });
       }
     }
   }
