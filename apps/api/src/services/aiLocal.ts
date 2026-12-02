@@ -12,6 +12,7 @@ import { fixTypos, numberWords, nearestExamples, capabilities } from "./aiUnders
 import { crmAnswer, incentiveAnswer, myTargetsAnswer, commissionAnswer, assetAnswer, maintAnswer, fleetAnswer, costsAnswer, explainAnswer } from "./aiAnswers369";
 import { contractsAnswer, requestsAnswer, fxAnswer } from "./aiAnswers370";
 import { whatIfAnswer, suppliersAnswer, customersDueAnswer, staffForecastAnswer } from "./aiAnswers373";
+import { creditAnswer, yearEndAnswer, basketAnswer } from "./aiAnswers374";
 export type LocalCtx = { accounts: any[]; cash: any[]; today: string; vatRate: number; currency: string; subscription?: { active: boolean; readOnly: boolean; daysLeft: number | null; reason?: string; plan?: string; maxUsers?: number; desktop?: boolean; device?: string | null } };
 type Out = { content: any[]; stop_reason: string; usage: { input_tokens: number; output_tokens: number }; escalate?: string; suggest?: string[] };
 
@@ -825,6 +826,9 @@ async function agentCore(body: { messages: any[] }, ctx: LocalCtx): Promise<Out>
     if (prev.name === "contracts_status") return say(contractsAnswer(res, ctx.currency), ["من لم يسدد؟", "ما ربحية المشاريع؟", "ما حالة طلبات الشراء؟"]);
     if (prev.name === "purchase_requests_status") return say(requestsAnswer(res, ctx.currency), ["ما حالة المقاولات والمستخلصات؟", "ماذا أطلب من المخزون؟", "مستحقات الموردين"]);
     if (prev.name === "fx_revaluation") return say(fxAnswer(res, ctx.currency), ["من لم يسدد؟", "افحص الدفاتر", "حلّل الوضع المالي"]);
+    if (prev.name === "customer_credit") return say(creditAnswer(res, ctx.currency), ["من لم يسدد؟", "من العملاء الذين حان موعد شرائهم؟", "أعمار الديون"]);
+    if (prev.name === "year_end_forecast") return say(yearEndAnswer(res, ctx.currency), ["حلّل الوضع المالي", "لو رفعت الأسعار 5%", "لماذا تغيّر الربح؟"]);
+    if (prev.name === "basket_analysis") return say(basketAnswer(res), ["ما الأكثر مبيعاً؟", "ما حالة العروض؟", "من العملاء الذين حان موعد شرائهم؟"]);
     if (prev.name === "what_if") return say(whatIfAnswer(res, ctx.currency), ["لو رفعت الأسعار 5% وقلت المبيعات 5%", "لو عينت موظفين براتب 7000", "ما نقطة التعادل؟"]);
     if (prev.name === "supplier_scorecard") return say(suppliersAnswer(res, ctx.currency), ["ماذا أطلب من المخزون؟", "مستحقات الموردين", "ما حالة طلبات الشراء؟"]);
     if (prev.name === "customers_due") return say(customersDueAnswer(res, ctx.currency), ["من لم يسدد؟", "ما حالة فرص البيع؟", "المبيعات حسب العميل"]);
@@ -914,6 +918,10 @@ async function agentCore(body: { messages: any[] }, ctx: LocalCtx): Promise<Out>
       if (/(حاله|وضع|ملخص|تقرير|متابعه|كم) (ال)?طلبات (ال)?شراء|طلب(ات)? (ال)?شراء (بانتظار|تنتظر|معلقه|متاخره|معتمده)|(ال)?(عروض|عرض) (ال)?(اسعار|سعر) (ال)?(موردين|مورد)|مقارنه (ال)?(عروض|اسعار) (ال)?(موردين|الموردين)|ترسيه/.test(n)) return call("purchase_requests_status", {});
       if (/اعاده تقييم (ال)?(عملات|عمله|ارصده|رصيد)|(فروق|فرق) (ال)?(عمله|عملات|صرف) (ال)?غير (ال)?محققه|تقييم (ال)?(ارصده|رصيد|مستندات|فواتير) (ب)?(ال)?(عملات|عمله|دولار)|(ال)?ارصده (ب)?(ال)?(عملات|عمله) (ال)?اجنبيه/.test(n)) return call("fx_revaluation", {});
       // 3.73.0: the decision simulator, the supplier scorecard, customers due to buy, the staff cost forecast
+      // 3.74.0
+      if (/(تقييم|تصنيف|ترتيب) (ال)?(عملاء )?(ال)?ائتمان|(ال)?(تقييم|ملاءه|سلوك) (ال)?(ائتماني|سداد) (لل|ال)?عملاء|(من|اي|انهي|مين) (ال)?(عملاء|عميل) (ال)?(متعثر|متعثرين|يتاخر|يتاخرون|متاخرين في السداد|يسدد متاخر)|(حدود|حد) (ال)?ائتمان (ال)?(مقترح|مقترحه|العملاء|المناسب)|(كم يوم|متي) (يسدد|يدفع) (ال)?(عملاء|العميل)/.test(n)) return call("customer_credit", {});
+      if (/(توقع|تقدير|كم سيكون|كم ستكون|اين سننتهي|اين ننتهي|كيف ستنتهي) .{0,20}(نهايه (ال)?(سنه|عام)|(ال)?سنه كامله|(ال)?عام كامل|ربح (ال)?سنه|ارباح (ال)?سنه|نتيجه (ال)?(سنه|عام))|نتيجه (نهايه )?(ال)?(سنه|عام) (ال)?متوقعه/.test(n)) return call("year_end_forecast", {});
+      if (/(اصناف|منتجات) .{0,15}(تشتري|تباع|تطلب|يشترونها) (مع بعض|معا|سويا|مع بعضها)|(ماذا|ما) (يشتري|يشترون) (ال)?(عملاء )?مع|تحليل (ال)?سله|(سله|سلال) (ال)?مشتريات|(ال)?اصناف (ال)?مترابطه|عروض (ال)?(باقات|مجمعه) (ال)?مقترحه/.test(n)) return call("basket_analysis", {});
       { const wi = whatIfInput(n); if (wi) return call("what_if", wi); }
       if (/(قيم|تقييم|رتب|ترتيب|افضل|اسوا|احسن|اردا) (ال)?(موردين|مورد)( |$|؟)|(ال)?(موردين|مورد) (ال)?(افضل|اسوا|ارخص|اغلي|احسن)|(اي|انهي|مين|من) (ال)?(موردين|مورد) (ارخص|افضل|احسن|اسوا|اغلي)|فرص (ال)?توفير|(نوفر|اوفر|التوفير|توفير) (في|من) (ال)?(مشتريات|شراء)|بطاقه (ال)?موردين/.test(n)) return call("supplier_scorecard", {});
       if (/(عملاء|زبائن) .{0,25}(حان|جاء|قرب|اقترب) (موعد|وقت)|(حان|اقترب|قرب) (موعد|وقت) (شراء|طلب)|(عملاء|زبائن) (ال)?(منقطعين|انقطعوا|توقفوا|ما رجعوا|لم يعودوا|متوقعين|متوقع يشترون|المتوقع شراوهم)|من (انقطع|توقف) من (ال)?(عملاء|زبائن)|(موعد|مواعيد) (شراء|طلبات) (ال)?(عملاء|زبائن)/.test(n)) return call("customers_due", {});

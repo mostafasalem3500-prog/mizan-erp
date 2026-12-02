@@ -16,6 +16,7 @@ import { hrDashboard } from "./hrcore";
 import { auditScan } from "./auditor";
 import { cashForecast } from "./cashforecast";
 import { whatIf, supplierScorecard, customersDue, staffForecast } from "./round373";
+import { creditScorecard, yearEndForecast, basketAnalysis } from "./round374";
 import { Db, db, tx } from "../db/pool";
 import { AppError, bad, num, today, isDate, r2 } from "../lib/core";
 import { can } from "../lib/auth";
@@ -324,6 +325,10 @@ async function runTool(t: Db, company: any, name: string, input: any, auth?: Aut
     if (!perms(auth, "accounting.read")) return { error: "صلاحيتك لا تسمح بعرض إعادة تقييم العملات" };
     return fxPreview(t, C, isDate(input.date) ? input.date : today());
   }
+  // 3.74.0: the customer credit scorecard, the year-end forecast, basket analysis
+  if (name === "customer_credit") { if (!perms(auth, "sales.read")) return { error: "صلاحيتك لا تسمح بعرض المبيعات" }; return creditScorecard(t, C, {}); }
+  if (name === "year_end_forecast") { if (!perms(auth, "reports.read")) return { error: "صلاحيتك لا تسمح بعرض التقارير" }; return yearEndForecast(t, C, { year: input?.year }); }
+  if (name === "basket_analysis") { if (!perms(auth, "reports.read")) return { error: "صلاحيتك لا تسمح بعرض التقارير" }; return basketAnalysis(t, C, {}); }
   // 3.73.0: the decision simulator, the supplier scorecard, customers due to buy, the staff cost forecast
   if (name === "what_if") { if (!perms(auth, "reports.read")) return { error: "صلاحيتك لا تسمح بعرض التقارير" }; try { return await whatIf(t, C, {}, input || {}); } catch (e: any) { return { error: e.message }; } }
   if (name === "supplier_scorecard") { if (!perms(auth, "purchases.read")) return { error: "صلاحيتك لا تسمح بعرض المشتريات" }; return supplierScorecard(t, C, {}); }
