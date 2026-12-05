@@ -43,6 +43,12 @@ with sync_playwright() as pw:
     pg.goto(B + '/mfg/kpi'); pg.wait_for_selector('[data-mfg-kpis]', timeout=90000)
     ok('%' in pg.inner_text('[data-mfg-oee]') and pg.locator('[data-mfg-centers] tbody tr').count() >= 4, 'manufacturing: OEE and the work centres')
     last30(pg); settle(pg, lambda: pg.locator('[data-downtime-log] tbody tr').count() >= 3 and pg.locator('[data-mfg-reasons] tbody tr').count() >= 3)
+    # «this month» renders first; on later days of a month it already has 3+ rows, so wait for the last-30-days rows to settle
+    pg.wait_for_load_state('networkidle'); prev = -1
+    for _ in range(40):
+        cur = pg.locator('[data-downtime-log] tbody tr').count()
+        if cur == prev: break
+        prev = cur; pg.wait_for_timeout(750)
     r0 = pg.locator('[data-downtime-log] tbody tr').count()
     ok(r0 >= 3 and pg.locator('[data-mfg-reasons] tbody tr').count() >= 3, 'the example brings stoppages and their reasons (last 30 days)')
     pg.click('[data-downtime-new]'); pg.wait_for_selector('[data-downtime-minutes]')
