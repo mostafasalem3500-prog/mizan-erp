@@ -95,5 +95,15 @@ ok([r['name'] for r in RR('purchases.supplier-scorecard')['rows']] == ['مورد
 c(f"/products/{small['id']}/recipe", {'portions': 20, 'lines': [{'componentId': flour['id'], 'qty': 2.5, 'unit': 'كجم'}, {'componentId': oil['id'], 'qty': 0.5, 'unit': 'جالون'}], 'targetCostPct': 5}, 'PUT')
 ins = {i['key']: i for i in c('/dashboard/insights')['items']}
 ok('dishcost' in ins and 'كبسة صغيرة' in ins['dishcost']['text'] and ins['dishcost']['to'] == '/reports-center/resto.recipe-cards', 'dashboard: «كبسة صغيرة» costs 10% of its price against a 5% target → a note linking to the recipe cards')
+# ── the shawarma example (sample data) now carries the new recipe entry ──
+tx = register('r374rex'); cx = lambda *a, **k: call(*a, tok=tx, **k)
+cx('/preps/example', {})
+pr = {p['sku']: p for p in cx('/products?q=EX-')['rows']} if isinstance(cx('/products?q=EX-'), dict) else {p['sku']: p for p in cx('/products?q=EX-')}
+kb = cx(f"/products/{pr['EX-KB']['id']}/recipe"); KL = {x['name']: x for x in kb['lines']}
+ok(near(kb['cost'], 5.73) and kb['card']['portions'] == 20 and KL['أرز بسمتي (مثال)']['entryUnit'] == 'كيس 5 كجم' and near(KL['أرز بسمتي (مثال)']['enteredQty'], 1),
+   f"sample kabsa: 1 bag (5 kg × 6) + 4 kg chicken × 20 + 250 g oil + 50 g spice = 114.50 ÷ 20 = 5.73 a plate — got {kb['cost']}")
+sw = cx(f"/products/{pr['EX-SW']['id']}/recipe")
+ok(sw['card']['targetCostPct'] == 25 and sw['card']['instructions'] and any(x['entryUnit'] == 'جم' for x in sw['lines']), 'sample sandwich written in grams with its card and a 25% target')
+ok(any(r['name'].startswith('كبسة دجاج') for r in cx(f'/reports/run/resto.recipe-cards')['rows']), 'and both show in the recipe-cards report')
 ok(c('/reports/integrity')['ok'], 'books still tied after the recipe sale')
 print('FAILS', lib.fails); sys.exit(1 if lib.fails else 0)
