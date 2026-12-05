@@ -457,11 +457,8 @@ export async function seedShawarmaExample(t: Db, company: any, user: string, use
   const garlic = await mk("EX-GR", "ثوم (مثال)", "كجم", 12), bread = await mk("EX-BD", "خبز صاج (مثال)", "حبة", 0.5), pickle = await mk("EX-PK", "مخلل (مثال)", "كجم", 6);
   const marin = await mk("EX-MR", "شاورما دجاج متبّلة — وصفة أولية (مثال)", "كجم", 0), cooked = await mk("EX-CKD", "شاورما دجاج مطبوخة — وصفة نهائية (مثال)", "كجم", 0), toum = await mk("EX-TM", "ثومية (مثال)", "كجم", 0);
   const sand = await mk("EX-SW", "ساندوتش شاورما دجاج (مثال)", "حبة", 0, "SERVICE", 15);
-  // 3.74.0: a pot dish written for 20 portions, its rice bought by the 5 kg bag
-  const rice = await mk("EX-RC", "أرز بسمتي (مثال)", "كجم", 6), kabsa = await mk("EX-KB", "كبسة دجاج — قدر 20 حصة (مثال)", "صحن", 0, "SERVICE", 25);
-  await t.insert("product_uoms", { companyId: C, productId: rice.id, name: "كيس 5 كجم", factor: 5 });
   const d = await saveDraft(t, company, user, { direction: "PURCHASE", kind: "INVOICE", date: today(), partnerId: sup.id, supplierRef: "EX-1001", isDemo: true,
-    lines: [[chicken, 100, 20], [spice, 10, 40], [yog, 20, 8], [oil, 30, 10], [garlic, 10, 12], [bread, 500, 0.5], [pickle, 10, 6], [rice, 50, 6]].map(([p, q, pr]: any) => ({ productId: p.id, qty: q, unitPrice: pr, taxCode: "S" })) } as any);
+    lines: [[chicken, 100, 20], [spice, 10, 40], [yog, 20, 8], [oil, 30, 10], [garlic, 10, 12], [bread, 500, 0.5], [pickle, 10, 6]].map(([p, q, pr]: any) => ({ productId: p.id, qty: q, unitPrice: pr, taxCode: "S" })) } as any);
   await postInvoice(t, company, d.id, user);
   await saveRecipe(t, C, marin.id, { outputQty: 12, method: "DIRECT", lines: [{ componentId: chicken.id, qty: 10 }, { componentId: spice.id, qty: 0.5 }, { componentId: yog.id, qty: 1 }, { componentId: oil.id, qty: 0.5 }] });
   await saveRecipe(t, C, cooked.id, { outputQty: 7.8, method: "BATCH", lines: [{ componentId: marin.id, qty: 12 }] });
@@ -469,8 +466,6 @@ export async function seedShawarmaExample(t: Db, company: any, user: string, use
   // written the way the kitchen writes it: grams, with its card (method, time, a 25% food-cost target)
   await saveRecipe(t, C, sand.id, { portions: 1, lines: [{ componentId: cooked.id, qty: 120, unit: "جم" }, { componentId: toum.id, qty: 30, unit: "جم" }, { componentId: bread.id, qty: 1 }, { componentId: pickle.id, qty: 20, unit: "جم" }],
     instructions: "يُسخَّن الخبز على الصاج، تُدهن الثومية، تُضاف 120 جم شاورما و20 جم مخلل، ويُلف ويُحمَّر دقيقة.", prepMinutes: 3, targetCostPct: 25 });
-  await saveRecipe(t, C, kabsa.id, { portions: 20, lines: [{ componentId: rice.id, qty: 1, unit: "كيس 5 كجم" }, { componentId: chicken.id, qty: 4, unit: "كجم" }, { componentId: oil.id, qty: 250, unit: "جم" }, { componentId: spice.id, qty: 50, unit: "جم" }],
-    instructions: "يُشوَّح الدجاج بالزيت والبهارات، يُضاف الماء ويُسلق 40 دقيقة، ثم الأرز المنقوع حتى ينضج. القدر 20 صحناً.", prepMinutes: 75, targetCostPct: 30 });
   const batch = await createBatch(t, C, user, { productId: cooked.id, inputQty: 24, outputQty: 15, notes: "مثال: سيخ 24 كجم خرج منه 15 كجم بدل 15.6" }, { isDemo: true });
   // sizes and an add-on, so each size has its own cost: a double takes 1.6 × the recipe; extra garlic sauce takes 20 g of it
   const size = await saveGroup(t, C, { name: "حجم الساندوتش (مثال)", minSelect: 1, maxSelect: 1, productIds: [sand.id], options: [{ name: "عادي", price: 0 }, { name: "دبل", price: 6, factor: 1.6 }] });
@@ -484,11 +479,38 @@ export async function seedShawarmaExample(t: Db, company: any, user: string, use
       await t.exec(`UPDATE pos_sessions SET is_demo=true WHERE id=$1`, [session.id]);
       const O = (g: any, n: string) => g.options.find((o: any) => o.name === n).id;
       await posSale(t, company, u, { sessionId: session.id, isDemo: true, tenders: [{ method: "CASH", amount: null }], lines: [
-        { productId: sand.id, qty: 30, unitPrice: 15, modifiers: [O(size, "عادي")] }, { productId: sand.id, qty: 12, unitPrice: 15, modifiers: [O(size, "دبل")] }, { productId: sand.id, qty: 8, unitPrice: 15, modifiers: [O(size, "عادي"), O(extra, "ثومية إضافية")] }, { productId: kabsa.id, qty: 18, unitPrice: 25 }] } as any);
+        { productId: sand.id, qty: 30, unitPrice: 15, modifiers: [O(size, "عادي")] }, { productId: sand.id, qty: 12, unitPrice: 15, modifiers: [O(size, "دبل")] }, { productId: sand.id, qty: 8, unitPrice: 15, modifiers: [O(size, "عادي"), O(extra, "ثومية إضافية")] } ] } as any);
       await closeSession(t, C, user, session.id, Number((await t.one(`SELECT cash_sales FROM pos_sessions WHERE id=$1`, [session.id])).cashSales), true);
     });
   } catch { /* the sample sales are optional (the user may have a till session open) */ }
   return { ok: true, sandwich: sand.id, cooked: cooked.id, batch: batch.number };
+}
+
+/**
+ * 3.74.0 sample data: a pot recipe written for 20 portions, its rice bought by the 5 kg bag, with its card and a day's
+ * sales — kept apart from the shawarma example so that example's figures stay as they were.
+ */
+export async function seedPotExample(t: Db, company: any, user: string) {
+  const C = company.id;
+  if (await t.maybe(`SELECT 1 FROM products WHERE company_id=$1 AND sku='EX-KB'`, [C])) return { ok: true };
+  const by = async (sku: string) => t.one(`SELECT * FROM products WHERE company_id=$1 AND sku=$2`, [C, sku]);
+  const chicken = await by("EX-CK"), oil = await by("EX-OL"), spice = await by("EX-SP"), sup = await t.one(`SELECT * FROM partners WHERE company_id=$1 AND code='EX-SUP'`, [C]);
+  const mk = (sku: string, name: string, unit: string, price: number, type = "STOCK", sale = 0) => t.insert("products", { companyId: C, sku, name, type, unit, salePrice: sale, purchasePrice: price, taxCode: "S", isActive: true, isDemo: true });
+  const rice = await mk("EX-RC", "أرز بسمتي (مثال)", "كجم", 6), kabsa = await mk("EX-KB", "كبسة دجاج — قدر 20 حصة (مثال)", "صحن", 0, "SERVICE", 25);
+  await t.insert("product_uoms", { companyId: C, productId: rice.id, name: "كيس 5 كجم", factor: 5 });
+  const d = await saveDraft(t, company, user, { direction: "PURCHASE", kind: "INVOICE", date: today(), partnerId: sup.id, supplierRef: "EX-1002", isDemo: true,
+    lines: [{ productId: rice.id, qty: 50, unitPrice: 6, taxCode: "S" }, { productId: chicken.id, qty: 20, unitPrice: 20, taxCode: "S" }] } as any);
+  await postInvoice(t, company, d.id, user);
+  await saveRecipe(t, C, kabsa.id, { portions: 20, lines: [{ componentId: rice.id, qty: 1, unit: "كيس 5 كجم" }, { componentId: chicken.id, qty: 4, unit: "كجم" }, { componentId: oil.id, qty: 250, unit: "جم" }, { componentId: spice.id, qty: 50, unit: "جم" }],
+    instructions: "يُشوَّح الدجاج بالزيت والبهارات، يُضاف الماء ويُسلق 40 دقيقة، ثم الأرز المنقوع حتى ينضج. القدر 20 صحناً.", prepMinutes: 75, targetCostPct: 30 });
+  const cu = await t.maybe(`SELECT id FROM partners WHERE company_id=$1 AND is_customer AND is_demo AND kind='INDIVIDUAL' ORDER BY code LIMIT 1`, [C]);
+  if (cu) try {
+    await t.savepoint(async () => {
+      const s = await saveDraft(t, company, user, { direction: "SALE", kind: "INVOICE", date: today(), partnerId: cu.id, isDemo: true, lines: [{ productId: kabsa.id, qty: 18, unitPrice: 25, taxCode: "S" }] } as any);
+      await postInvoice(t, company, s.id, user);
+    });
+  } catch { /* the sample sale is optional */ }
+  return { ok: true, kabsa: kabsa.id };
 }
 
 /**
