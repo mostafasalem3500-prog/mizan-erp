@@ -1287,3 +1287,83 @@ IMPL["fin.fx-revaluations"] = async (t, C, q) => {
   return { columns: [{ key: "date", label: "التاريخ", type: "date" }, { key: "entry", label: "القيد" }, { key: "documents", label: "المستندات", type: "int" }, { key: "gain", label: "أرباح غير محققة", type: "money", sum: true }, { key: "loss", label: "خسائر غير محققة", type: "money", sum: true }, { key: "net", label: "الصافي", type: "money", sum: true }, { key: "statusName", label: "الحالة" }],
     rows: rows.map((r: any) => ({ date: String(r.date instanceof Date ? r.date.toISOString() : r.date).slice(0, 10), entry: r.entry, documents: (r.lines || []).length, gain: Number(r.gain), loss: Number(r.loss), net: r2(Number(r.gain) - Number(r.loss)), statusName: ST[r.status], _link: "/fx-revaluation" })) };
 };
+
+// ───────── 3.74.0: recipe cards and theoretical ingredient use; the 3.73–3.74 analyses as reports (export, print, schedule) ─────────
+CATALOG.push(
+  { key: "resto.recipe-cards", module: "resto", title: "بطاقات الوصفات وتكلفة الطعام", desc: "كل طبق: حصص الوصفة ومكوناتها، تكلفة الحصة، السعر، ونسبة تكلفة الطعام مقابل المستهدف", filters: ["q"] },
+  { key: "resto.ingredient-use", module: "resto", title: "الاستهلاك النظري للمكوّنات", desc: "ما يجب أن يُستهلك من كل مكوّن حسب الوصفات ومبيعات الفترة، بالكمية والقيمة، والرصيد يكفي كم يوماً", filters: ["period", "q"] },
+  { key: "sales.credit-score", module: "sales", title: "التقييم الائتماني للعملاء", desc: "درجة كل عميل من سداده وتأخره ورصيده، وحد الائتمان الحالي والمقترح", filters: ["q"] },
+  { key: "sales.customers-due", module: "sales", title: "عملاء حان موعد شرائهم", desc: "من يشتري بانتظام وحان موعده أو تأخر عن عادته، مع متوسط فاتورته", filters: ["q"] },
+  { key: "sales.basket", module: "sales", title: "الأصناف التي تُشترى معاً", desc: "أزواج الأصناف في الفاتورة نفسها: عدد المرات، الثقة، وكم ضعف المتوقع", filters: ["period"] },
+  { key: "purchases.supplier-scorecard", module: "purchases", title: "تقييم الموردين", desc: "درجة كل مورد من السعر والالتزام بالموعد والمرتجعات وشروط الدفع", filters: ["period", "q"] },
+);
+const hitQ = (q: any, ...xs: any[]) => !q.q || xs.some((x) => String(x || "").includes(String(q.q)));
+IMPL["resto.recipe-cards"] = async (t, C, q) => {
+  const { loadRecipes, recipeUnitCost } = require("./round343") as typeof import("./round343");
+  const all = await loadRecipes(t, C);
+  const meta = new Map((await t.rows(`SELECT product_id, portions, prep_minutes, target_cost_pct FROM recipe_meta WHERE company_id=$1`, [C])).map((r: any) => [r.productId, r]));
+  const rows = [...all.nodes.values()].filter((n) => n.type !== "STOCK" && hitQ(q, n.name, all.infos.get(n.id)?.sku)).map((n) => {
+    const i = all.infos.get(n.id), m: any = meta.get(n.id), cost = r2(recipeUnitCost(all, n.id)), price = i?.salePrice || 0;
+    const fc = price > 0 ? r2((cost / price) * 100) : null, tgt = m?.targetCostPct === null || m?.targetCostPct === undefined ? null : Number(m.targetCostPct);
+    return { name: n.name, sku: i?.sku, portions: Number(m?.portions || 1), lines: n.lines.length, prepMinutes: m?.prepMinutes ?? null, cost, price, margin: price > 0 ? r2(price - cost) : null, foodCost: fc, target: tgt,
+      gap: fc !== null && tgt !== null ? r2(fc - tgt) : null, priceForTarget: tgt ? r2(cost / (tgt / 100)) : null, _link: "/recipes" };
+  }).sort((a, b) => (b.gap ?? -1e9) - (a.gap ?? -1e9) || (b.foodCost ?? 0) - (a.foodCost ?? 0));
+  return { columns: [{ key: "name", label: "الطبق" }, { key: "sku", label: "الرمز" }, { key: "portions", label: "حصص الوصفة", type: "qty" }, { key: "lines", label: "المكونات", type: "int" }, { key: "prepMinutes", label: "التحضير (دقيقة)", type: "int" },
+    { key: "cost", label: "تكلفة الحصة", type: "money" }, { key: "price", label: "سعر البيع", type: "money" }, { key: "margin", label: "الهامش", type: "money" }, { key: "foodCost", label: "تكلفة الطعام %", type: "pct" },
+    { key: "target", label: "المستهدف %", type: "pct" }, { key: "gap", label: "الفرق عن المستهدف", type: "pct" }, { key: "priceForTarget", label: "السعر الذي يحقق المستهدف", type: "money" }], rows };
+};
+IMPL["resto.ingredient-use"] = async (t, C, q) => {
+  const { loadRecipes, explodeRecipe, recipeUnitCost } = require("./round343") as typeof import("./round343");
+  const { from, to } = period(q);
+  const all = await loadRecipes(t, C);
+  const dishes = [...all.nodes.values()].filter((n) => n.type !== "STOCK" || n.method === "DIRECT").map((n) => n.id);
+  const sold = dishes.length ? await t.rows(`SELECT l.product_id, SUM(l.qty * COALESCE(l.factor,1) * CASE WHEN i.kind='CREDIT_NOTE' THEN -1 ELSE 1 END) q, MIN(i.date) first FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id
+     WHERE i.company_id=$1 AND i.direction='SALE' AND i.kind IN ('INVOICE','CREDIT_NOTE') AND i.status='POSTED' AND i.date BETWEEN $2 AND $3 AND l.product_id = ANY($4::uuid[]) GROUP BY 1`, [C, from, to, `{${dishes.join(",")}}`]) : [];
+  const use = new Map<string, number>(), by = new Map<string, Set<string>>();
+  let first = to;
+  for (const s of sold) {
+    const qty = Number(s.q || 0); if (!qty) continue;
+    const f = String(s.first instanceof Date ? s.first.toISOString() : s.first).slice(0, 10); if (f < first) first = f;
+    for (const [id, need] of explodeRecipe(all, s.productId, qty)) { use.set(id, (use.get(id) || 0) + need); const set = by.get(id) || new Set(); set.add(all.nodes.get(s.productId)?.name || ""); by.set(id, set); }
+  }
+  const start = from > first ? from : first, days = Math.max(1, Math.round((Date.parse(to) - Date.parse(start)) / 864e5) + 1);
+  const rows = [...use.entries()].map(([id, qty]) => {
+    const i = all.infos.get(id), uc = recipeUnitCost(all, id), daily = qty / days, onHand = i?.onHand || 0;
+    return { name: i?.name || "—", sku: i?.sku, unit: i?.unit, qty: Math.round(qty * 1000) / 1000, unitCost: Math.round(uc * 10000) / 10000, value: r2(qty * uc), dishes: [...(by.get(id) || [])].join("، "),
+      onHand: Math.round(onHand * 1000) / 1000, coverDays: daily > 0 ? Math.floor(onHand / daily) : null };
+  }).filter((r) => hitQ(q, r.name, r.sku)).sort((a, b) => b.value - a.value);
+  return { columns: [{ key: "name", label: "المكوّن" }, { key: "sku", label: "الرمز" }, { key: "unit", label: "الوحدة" }, { key: "qty", label: "الاستهلاك النظري", type: "qty" }, { key: "unitCost", label: "تكلفة الوحدة", type: "money" },
+    { key: "value", label: "القيمة", type: "money", sum: true }, { key: "onHand", label: "الرصيد الآن", type: "qty" }, { key: "coverDays", label: "يكفي (يوم)", type: "int" }, { key: "dishes", label: "يدخل في" }], rows,
+    meta: { days, note: `على أساس مبيعات ${days} يوماً من ${start} إلى ${to}` } };
+};
+IMPL["sales.credit-score"] = async (t, C, q) => {
+  const { creditScorecard } = require("./round374") as typeof import("./round374");
+  const r = await creditScorecard(t, C, {});
+  return { columns: [{ key: "name", label: "العميل" }, { key: "grade", label: "الدرجة" }, { key: "score", label: "النقاط", type: "int" }, { key: "onTimePct", label: "سداد في الموعد %", type: "pct" },
+    { key: "avgDaysLate", label: "متوسط التأخير (يوم)", type: "int" }, { key: "open", label: "الرصيد المفتوح", type: "money", sum: true }, { key: "overdue", label: "المتأخر", type: "money", sum: true },
+    { key: "creditLimit", label: "حد الائتمان", type: "money" }, { key: "suggestedLimit", label: "الحد المقترح", type: "money" }],
+    rows: r.rows.filter((x: any) => hitQ(q, x.name, x.code, x.phone)).map((x: any) => ({ ...x, _link: "/customers/credit-score" })) };
+};
+IMPL["sales.customers-due"] = async (t, C, q) => {
+  const { customersDue } = require("./round373") as typeof import("./round373");
+  const r = await customersDue(t, C, {});
+  return { columns: [{ key: "name", label: "العميل" }, { key: "phone", label: "الجوال" }, { key: "statusAr", label: "الحالة" }, { key: "visits", label: "مرات الشراء", type: "int" }, { key: "everyDays", label: "يشتري كل (يوم)", type: "int" },
+    { key: "lastDate", label: "آخر شراء", type: "date" }, { key: "nextDate", label: "الموعد المتوقع", type: "date" }, { key: "overdueDays", label: "متأخر (يوم)", type: "int" }, { key: "avgValue", label: "متوسط الفاتورة", type: "money" }],
+    rows: r.rows.filter((x: any) => hitQ(q, x.name, x.code, x.phone)).map((x: any) => ({ ...x, _link: "/customers/due" })) };
+};
+IMPL["sales.basket"] = async (t, C, q) => {
+  const { basketAnalysis } = require("./round374") as typeof import("./round374");
+  const { from, to } = period(q);
+  const r = await basketAnalysis(t, C, { from: from === "1900-01-01" ? undefined : from, to });
+  return { columns: [{ key: "a", label: "الصنف" }, { key: "b", label: "يُشترى معه" }, { key: "together", label: "معاً (فاتورة)", type: "int" }, { key: "supportPct", label: "من كل الفواتير %", type: "pct" },
+    { key: "confAB", label: "من مشتري الأول يشتري الثاني %", type: "pct" }, { key: "lift", label: "ضعف المتوقع", type: "qty" }],
+    rows: r.pairs.map((p: any) => ({ a: p.a.name, b: p.b.name, together: p.together, supportPct: p.supportPct, confAB: p.confAB, lift: p.lift, _link: "/sales/basket" })), meta: { invoices: r.invoices } };
+};
+IMPL["purchases.supplier-scorecard"] = async (t, C, q) => {
+  const { supplierScorecard } = require("./round373") as typeof import("./round373");
+  const { from, to } = period(q);
+  const r = await supplierScorecard(t, C, { from: from === "1900-01-01" ? undefined : from, to });
+  return { columns: [{ key: "name", label: "المورد" }, { key: "grade", label: "الدرجة" }, { key: "score", label: "النقاط", type: "int" }, { key: "spend", label: "المشتريات", type: "money", sum: true },
+    { key: "returnsPct", label: "المرتجعات %", type: "pct" }, { key: "priceIndex", label: "مؤشر السعر", type: "qty" }, { key: "onTimePct", label: "التسليم في الموعد %", type: "pct" }, { key: "leadDays", label: "مدة التوريد (يوم)", type: "qty" }],
+    rows: r.suppliers.filter((x: any) => hitQ(q, x.name, x.code)).map((x: any) => ({ ...x, _link: "/suppliers/scorecard" })) };
+};

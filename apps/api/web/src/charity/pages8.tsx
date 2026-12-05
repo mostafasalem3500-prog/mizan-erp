@@ -105,3 +105,29 @@ export function DonorRetentionPage() {
     </div>
   </div>;
 }
+
+// ═══════════════════════════════ 3.74.0: giving by the Hijri calendar ═══════════════════════════════
+export function HijriSeasonsPage() {
+  const { data, loading } = useFetch<any>(`/charity/hijri-seasons`, []);
+  if (loading && !data) return <Loading />;
+  if (!data) return <Empty text="لا بيانات" />;
+  const M = data.monthToDate, [y0, y1, y2] = data.years;
+  const max = Math.max(1, ...data.matrix.flatMap((m: any) => m.years.map((y: any) => y.total)));
+  return <div data-hijri>
+    <div className="card mb"><div className="card-b small muted">اليوم {M.day} {data.hijri.monthName} {data.hijri.y}هـ. رمضان وذو الحجة يتقدمان نحو 11 يوماً كل سنة ميلادية، فالمقارنة هنا بالسنة الهجرية (تقويم أم القرى) لا بالشهر الميلادي.</div></div>
+    <div className="fc-kpis mb" data-hijri-kpis>
+      <div className="fc-kpi"><span>{M.name} حتى اليوم {M.day}</span><b className="num" data-hijri-mtd><Money v={M.current.total} /></b><small>{M.current.gifts} تبرع من {M.current.donors} متبرع{M.changePct !== null ? ` · ${M.changePct > 0 ? "+" : ""}${M.changePct}% عن الأيام نفسها العام الماضي` : ""}</small></div>
+      {data.seasons.filter((s: any) => s.key !== "REST").map((s: any) => { const last = s.years.find((y: any) => y.year === s.lastComplete); return <div key={s.key} className="fc-kpi" data-hijri-season={s.key}><span>{s.name} {s.lastComplete}هـ</span><b className="num"><Money v={last?.total || 0} /></b><small>{last?.gifts || 0} تبرع{s.lastCompletePct !== null ? ` · ${s.lastCompletePct > 0 ? "+" : ""}${s.lastCompletePct}% عن السنة قبلها` : ""}</small></div>; })}
+      <div className="fc-kpi"><span>حصة رمضان من تبرعات السنة</span><b className="num">{data.ramadanShare.filter((x: any) => x.pct !== null).slice(-1).map((x: any) => `${x.pct}%`)[0] || "—"}</b><small>{data.ramadanShare.map((x: any) => `${x.year}: ${x.pct ?? "—"}%`).join(" · ")}</small></div>
+    </div>
+    <div className="card mb"><div className="card-h"><h3>المواسم سنة بسنة</h3></div><div className="table-wrap"><table className="tbl compact" data-hijri-seasons><thead><tr><th>الموسم</th>{data.years.map((y: number) => <th key={y} className="n">{y}هـ</th>)}<th>أهم المصادر ({y1}هـ)</th></tr></thead><tbody>
+      {data.seasons.map((s: any) => <tr key={s.key}><td><b>{s.name}</b></td>{s.years.map((y: any) => <td key={y.year} className="n num"><Money v={y.total} /><div className="small muted">{y.gifts} تبرع · {y.donors} متبرع{y.status === "RUNNING" ? " · جارٍ" : y.status === "AHEAD" ? " · لم يأتِ" : ""}</div></td>)}
+        <td className="small">{(s.years[1].sources || []).slice(0, 3).map((x: any) => `${x.name} ${Number(x.amount).toLocaleString("en")}`).join("، ") || "—"}</td></tr>)}
+    </tbody></table></div></div>
+    <div className="card"><div className="card-h"><h3>الأشهر الهجرية</h3></div><div className="table-wrap"><table className="tbl compact" data-hijri-matrix><thead><tr><th>الشهر</th><th className="n">{y0}هـ</th><th className="n">{y1}هـ</th><th className="n">{y2}هـ</th><th style={{ width: 120 }} /></tr></thead><tbody>
+      {data.matrix.map((m: any) => <tr key={m.month} style={m.month === 9 || m.month === 12 ? { fontWeight: 600 } : undefined}><td>{m.name}</td>
+        {m.years.map((y: any) => <td key={y.year} className={"n num" + (y.future ? " muted" : "")}>{y.future ? "—" : <Money v={y.total} />}{y.partial && <div className="small muted">حتى اليوم</div>}</td>)}
+        <td><div style={{ height: 8, borderRadius: 4, background: "var(--primary)", width: `${(m.years[1].total / max) * 100}%` }} /></td></tr>)}
+    </tbody></table></div></div>
+  </div>;
+}

@@ -7,6 +7,7 @@
  *  • Supplier bank details and the bank transfer file of an approved payment run (SAP payment medium, Dynamics export).
  */
 import { Db } from "../db/pool";
+import { factorFor, packsOf, unitOptions } from "./recipeUnits";
 import { bad, conflict, num, r2, r3, isDate, today } from "../lib/core";
 import { nextNumber, post, reverse, assertOpenDate } from "../accounting/engine";
 import { stockIn, stockOut } from "../accounting/stock";
@@ -167,6 +168,19 @@ function explode(all: { nodes: Map<string, Node>; infos: Map<string, Info> }, id
   return acc;
 }
 
+/** 3.74.0: the recipe card — portions, method, preparation time, target food cost (kept when the client sends none of them) */
+async function saveMeta(t: Db, C: string, productId: string, b: any, portions: number) {
+  const has = (k: string) => b && Object.prototype.hasOwnProperty.call(b, k);
+  if (!has("portions") && !has("instructions") && !has("prepMinutes") && !has("targetCostPct")) { await t.exec(`UPDATE recipe_meta SET portions=1 WHERE product_id=$1 AND portions<>1`, [productId]); return; } // the lines came for one portion
+  const old = await t.maybe(`SELECT * FROM recipe_meta WHERE product_id=$1`, [productId]);
+  const instr = has("instructions") ? (String(b.instructions ?? "").trim().slice(0, 8000) || null) : old?.instructions ?? null;
+  const mins = has("prepMinutes") ? (b.prepMinutes === null || b.prepMinutes === "" ? null : Math.round(num(b.prepMinutes))) : old?.prepMinutes ?? null;
+  if (mins !== null && (!(mins >= 0) || mins > 100000)) throw bad("وقت التحضير غير صحيح");
+  const tgt = has("targetCostPct") ? (b.targetCostPct === null || b.targetCostPct === "" ? null : num(b.targetCostPct)) : old?.targetCostPct ?? null;
+  if (tgt !== null && !(tgt > 0 && tgt < 100)) throw bad("نسبة التكلفة المستهدفة بين 1 و99%");
+  await t.exec(`INSERT INTO recipe_meta (product_id, company_id, portions, instructions, prep_minutes, target_cost_pct, updated_at) VALUES ($1,$2,$3,$4,$5,$6,now())
+     ON CONFLICT (product_id) DO UPDATE SET portions=EXCLUDED.portions, instructions=EXCLUDED.instructions, prep_minutes=EXCLUDED.prep_minutes, target_cost_pct=EXCLUDED.target_cost_pct, updated_at=now()`, [productId, C, portions, instr, mins, tgt]);
+}
 export async function getRecipe(t: Db, C: string, productId: string) {
   const prod = await t.one(`SELECT id, name, type, unit, sale_price, sale_class FROM products WHERE id=$1 AND company_id=$2`, [UUID.test(productId) ? productId : null, C], "الصنف غير موجود");
   const all = await loadAll(t, C);
@@ -181,7 +195,19 @@ export async function getRecipe(t: Db, C: string, productId: string) {
   const inputTotal = r3(lines.reduce((s: number, l: any) => s + l.qty, 0));
   let canMake: number | null = null;
   if (n) { const need = explode(all, prod.id, 1); canMake = Math.max(0, Math.floor(Math.min(...[...need.entries()].map(([id, q]) => (all.infos.get(id)?.onHand || 0) / q)))); }
-  return { productId: prod.id, name: prod.name, type: prod.type, unit: prod.unit, isPrep, canHaveRecipe: true, lines, cost: isPrep ? cost : batchCost, batchCost, outputQty: output, inputTotal, yieldPct: isPrep && inputTotal > 0 ? r2((output / inputTotal) * 100) : null,
+  // 3.74.0: how each ingredient was written (its unit and quantity for the batch), the units it can be written in, and the card
+  const meta = await t.maybe(`SELECT portions, instructions, prep_minutes, target_cost_pct FROM recipe_meta WHERE product_id=$1`, [prod.id]);
+  const written = new Map((await t.rows(`SELECT component_id, unit, entered_qty FROM product_recipes WHERE product_id=$1 AND company_id=$2`, [prod.id, C])).map((r: any) => [r.componentId, r]));
+  const packs = await packsOf(t, C, lines.map((l: any) => l.componentId));
+  const portions = isPrep ? 1 : Number(meta?.portions || 1);
+  for (const l of lines as any[]) {
+    const w: any = written.get(l.componentId), opts = unitOptions(l.unit, packs.get(l.componentId) || []);
+    l.units = opts;
+    l.entryUnit = w?.unit || l.unit;
+    l.enteredQty = w?.enteredQty !== null && w?.enteredQty !== undefined ? Number(w.enteredQty) : Math.round(l.qty * portions * 10000) / 10000;
+  }
+  const card = { portions, instructions: meta?.instructions || "", prepMinutes: meta?.prepMinutes ?? null, targetCostPct: meta?.targetCostPct !== null && meta?.targetCostPct !== undefined ? Number(meta.targetCostPct) : null };
+  return { productId: prod.id, name: prod.name, type: prod.type, unit: prod.unit, isPrep, canHaveRecipe: true, lines, card, cost: isPrep ? cost : batchCost, batchCost, outputQty: output, inputTotal, yieldPct: isPrep && inputTotal > 0 ? r2((output / inputTotal) * 100) : null,
     minBatch: isPrep && n?.minBatch ? n.minBatch : null, saleClass: prod.saleClass ?? null, method: isPrep ? (n?.method || "DIRECT") : null, onHand: isPrep ? r3(all.infos.get(prod.id)?.onHand || 0) : null, stockCost: isPrep ? all.infos.get(prod.id)?.avg ?? null : null,
     salePrice: price, margin: !isPrep && price > 0 ? r2(price - batchCost) : null, marginPct: !isPrep && price > 0 ? r2(((price - batchCost) / price) * 100) : null, canMake };
 }
@@ -190,7 +216,10 @@ export async function saveRecipe(t: Db, C: string, productId: string, b: any) {
   const prod = await t.one(`SELECT id, name, type FROM products WHERE id=$1 AND company_id=$2 FOR UPDATE`, [UUID.test(productId) ? productId : null, C], "الصنف غير موجود");
   const lines: any[] = Array.isArray(b?.lines) ? b.lines : [];
   const isPrep = prod.type === "STOCK";
-  if (lines.length > 60) throw bad("الوصفة لا تزيد عن 60 مكوناً");
+  if (lines.length > 100) throw bad("الوصفة لا تزيد عن 100 مكوّن");
+  // 3.74.0: a dish may be written for a batch of portions (a pot of 20); the engine keeps the quantity of one
+  const portions = isPrep ? 1 : b?.portions === undefined || b?.portions === null || b?.portions === "" ? 1 : num(b.portions);
+  if (!(portions > 0) || portions > 100000) throw bad("عدد الحصص يجب أن يكون أكبر من صفر");
   const seen = new Set<string>();
   for (const l of lines) {
     if (!UUID.test(String(l.componentId))) throw bad("اختر المكوّن");
@@ -199,9 +228,14 @@ export async function saveRecipe(t: Db, C: string, productId: string, b: any) {
     seen.add(l.componentId);
     if (!(num(l.qty) > 0)) throw bad("كمية المكوّن يجب أن تكون أكبر من صفر");
     if (num(l.wastePct) < 0 || num(l.wastePct) > 90) throw bad("نسبة الهالك بين 0 و90%");
-    const c = await t.maybe(`SELECT type, name FROM products WHERE id=$1 AND company_id=$2`, [l.componentId, C]);
+    const c = await t.maybe(`SELECT type, name, unit FROM products WHERE id=$1 AND company_id=$2`, [l.componentId, C]);
     if (!c) throw bad("المكوّن غير موجود");
     if (c.type !== "STOCK") throw bad(`المكوّن «${c.name}» ليس صنفاً مخزنياً`);
+    // the written quantity in its unit → the base quantity for one unit sold
+    const f = factorFor(c.name, c.unit, (await packsOf(t, C, [l.componentId])).get(l.componentId) || [], l.unit);
+    l._base = Math.round(((num(l.qty) * f) / portions) * 1e6) / 1e6;
+    if (!(l._base > 0)) throw bad(`كمية «${c.name}» صغيرة جداً بعد التحويل`);
+    l._unit = l.unit === undefined || l.unit === null || String(l.unit).trim() === "" ? null : String(l.unit).trim().slice(0, 30);
   }
   // a recipe must not contain itself through its preparations
   const all = await loadAll(t, C);
@@ -217,7 +251,8 @@ export async function saveRecipe(t: Db, C: string, productId: string, b: any) {
   await t.exec(`DELETE FROM product_recipes WHERE product_id=$1 AND company_id=$2`, [prod.id, C]);
   await t.exec(`DELETE FROM recipe_headers WHERE product_id=$1`, [prod.id]);
   let i = 0;
-  for (const l of lines) await t.exec(`INSERT INTO product_recipes (company_id, product_id, component_id, qty, sort, waste_pct) VALUES ($1,$2,$3,$4,$5,$6)`, [C, prod.id, l.componentId, Math.round(num(l.qty) * 10000) / 10000, i++, Math.round(num(l.wastePct) * 100) / 100]);
+  for (const l of lines) await t.exec(`INSERT INTO product_recipes (company_id, product_id, component_id, qty, sort, waste_pct, unit, entered_qty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [C, prod.id, l.componentId, l._base, i++, Math.round(num(l.wastePct) * 100) / 100, l._unit, Math.round(num(l.qty) * 10000) / 10000]);
+  await saveMeta(t, C, prod.id, b, portions);
   const minBatch = isPrep && method === "BATCH" && num(b.minBatch) > 0 ? Math.round(num(b.minBatch) * 10000) / 10000 : null;
   if (isPrep && lines.length) await t.exec(`INSERT INTO recipe_headers (product_id, company_id, output_qty, method, min_batch) VALUES ($1,$2,$3,$4,$5)`, [prod.id, C, output, method, minBatch]);
   // classification follows the recipe: what goes into a recipe is an ingredient, and a stock item sold through its recipe is «له خلطة»
@@ -422,13 +457,20 @@ export async function seedShawarmaExample(t: Db, company: any, user: string, use
   const garlic = await mk("EX-GR", "ثوم (مثال)", "كجم", 12), bread = await mk("EX-BD", "خبز صاج (مثال)", "حبة", 0.5), pickle = await mk("EX-PK", "مخلل (مثال)", "كجم", 6);
   const marin = await mk("EX-MR", "شاورما دجاج متبّلة — وصفة أولية (مثال)", "كجم", 0), cooked = await mk("EX-CKD", "شاورما دجاج مطبوخة — وصفة نهائية (مثال)", "كجم", 0), toum = await mk("EX-TM", "ثومية (مثال)", "كجم", 0);
   const sand = await mk("EX-SW", "ساندوتش شاورما دجاج (مثال)", "حبة", 0, "SERVICE", 15);
+  // 3.74.0: a pot dish written for 20 portions, its rice bought by the 5 kg bag
+  const rice = await mk("EX-RC", "أرز بسمتي (مثال)", "كجم", 6), kabsa = await mk("EX-KB", "كبسة دجاج — قدر 20 حصة (مثال)", "صحن", 0, "SERVICE", 25);
+  await t.insert("product_uoms", { companyId: C, productId: rice.id, name: "كيس 5 كجم", factor: 5 });
   const d = await saveDraft(t, company, user, { direction: "PURCHASE", kind: "INVOICE", date: today(), partnerId: sup.id, supplierRef: "EX-1001", isDemo: true,
-    lines: [[chicken, 100, 20], [spice, 10, 40], [yog, 20, 8], [oil, 30, 10], [garlic, 10, 12], [bread, 500, 0.5], [pickle, 10, 6]].map(([p, q, pr]: any) => ({ productId: p.id, qty: q, unitPrice: pr, taxCode: "S" })) } as any);
+    lines: [[chicken, 100, 20], [spice, 10, 40], [yog, 20, 8], [oil, 30, 10], [garlic, 10, 12], [bread, 500, 0.5], [pickle, 10, 6], [rice, 50, 6]].map(([p, q, pr]: any) => ({ productId: p.id, qty: q, unitPrice: pr, taxCode: "S" })) } as any);
   await postInvoice(t, company, d.id, user);
   await saveRecipe(t, C, marin.id, { outputQty: 12, method: "DIRECT", lines: [{ componentId: chicken.id, qty: 10 }, { componentId: spice.id, qty: 0.5 }, { componentId: yog.id, qty: 1 }, { componentId: oil.id, qty: 0.5 }] });
   await saveRecipe(t, C, cooked.id, { outputQty: 7.8, method: "BATCH", lines: [{ componentId: marin.id, qty: 12 }] });
   await saveRecipe(t, C, toum.id, { outputQty: 3, method: "DIRECT", lines: [{ componentId: garlic.id, qty: 1 }, { componentId: oil.id, qty: 2 }] });
-  await saveRecipe(t, C, sand.id, { lines: [{ componentId: cooked.id, qty: 0.12 }, { componentId: toum.id, qty: 0.03 }, { componentId: bread.id, qty: 1 }, { componentId: pickle.id, qty: 0.02 }] });
+  // written the way the kitchen writes it: grams, with its card (method, time, a 25% food-cost target)
+  await saveRecipe(t, C, sand.id, { portions: 1, lines: [{ componentId: cooked.id, qty: 120, unit: "جم" }, { componentId: toum.id, qty: 30, unit: "جم" }, { componentId: bread.id, qty: 1 }, { componentId: pickle.id, qty: 20, unit: "جم" }],
+    instructions: "يُسخَّن الخبز على الصاج، تُدهن الثومية، تُضاف 120 جم شاورما و20 جم مخلل، ويُلف ويُحمَّر دقيقة.", prepMinutes: 3, targetCostPct: 25 });
+  await saveRecipe(t, C, kabsa.id, { portions: 20, lines: [{ componentId: rice.id, qty: 1, unit: "كيس 5 كجم" }, { componentId: chicken.id, qty: 4, unit: "كجم" }, { componentId: oil.id, qty: 250, unit: "جم" }, { componentId: spice.id, qty: 50, unit: "جم" }],
+    instructions: "يُشوَّح الدجاج بالزيت والبهارات، يُضاف الماء ويُسلق 40 دقيقة، ثم الأرز المنقوع حتى ينضج. القدر 20 صحناً.", prepMinutes: 75, targetCostPct: 30 });
   const batch = await createBatch(t, C, user, { productId: cooked.id, inputQty: 24, outputQty: 15, notes: "مثال: سيخ 24 كجم خرج منه 15 كجم بدل 15.6" }, { isDemo: true });
   // sizes and an add-on, so each size has its own cost: a double takes 1.6 × the recipe; extra garlic sauce takes 20 g of it
   const size = await saveGroup(t, C, { name: "حجم الساندوتش (مثال)", minSelect: 1, maxSelect: 1, productIds: [sand.id], options: [{ name: "عادي", price: 0 }, { name: "دبل", price: 6, factor: 1.6 }] });
@@ -442,7 +484,7 @@ export async function seedShawarmaExample(t: Db, company: any, user: string, use
       await t.exec(`UPDATE pos_sessions SET is_demo=true WHERE id=$1`, [session.id]);
       const O = (g: any, n: string) => g.options.find((o: any) => o.name === n).id;
       await posSale(t, company, u, { sessionId: session.id, isDemo: true, tenders: [{ method: "CASH", amount: null }], lines: [
-        { productId: sand.id, qty: 30, unitPrice: 15, modifiers: [O(size, "عادي")] }, { productId: sand.id, qty: 12, unitPrice: 15, modifiers: [O(size, "دبل")] }, { productId: sand.id, qty: 8, unitPrice: 15, modifiers: [O(size, "عادي"), O(extra, "ثومية إضافية")] }] } as any);
+        { productId: sand.id, qty: 30, unitPrice: 15, modifiers: [O(size, "عادي")] }, { productId: sand.id, qty: 12, unitPrice: 15, modifiers: [O(size, "دبل")] }, { productId: sand.id, qty: 8, unitPrice: 15, modifiers: [O(size, "عادي"), O(extra, "ثومية إضافية")] }, { productId: kabsa.id, qty: 18, unitPrice: 25 }] } as any);
       await closeSession(t, C, user, session.id, Number((await t.one(`SELECT cash_sales FROM pos_sessions WHERE id=$1`, [session.id])).cashSales), true);
     });
   } catch { /* the sample sales are optional (the user may have a till session open) */ }
@@ -623,3 +665,6 @@ export async function posAvailability(t: Db, C: string) {
   }
   return out;
 }
+
+/** 3.74.0: the recipe engine for the import, copy and ingredient-impact tools */
+export { loadAll as loadRecipes, explode as explodeRecipe, unitCost as recipeUnitCost };

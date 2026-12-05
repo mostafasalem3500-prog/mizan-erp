@@ -179,6 +179,9 @@ const WhatIfPage = lz(() => import("./pages/Round373"), "WhatIfPage");
 const SupplierScorecardPage = lz(() => import("./pages/Round373"), "SupplierScorecardPage");
 const CustomersDuePage = lz(() => import("./pages/Round373"), "CustomersDuePage");
 const StaffForecastPage = lz(() => import("./pages/Round373"), "StaffForecastPage");
+const CreditScorePage = lz(() => import("./pages/Round374"), "CreditScorePage");
+const YearEndPage = lz(() => import("./pages/Round374"), "YearEndPage");
+const BasketPage = lz(() => import("./pages/Round374"), "BasketPage");
 const FleetDashboard = lz(() => import("./pages/Fleet"), "FleetDashboard");
 const VehiclesPage = lz(() => import("./pages/Fleet"), "VehiclesPage");
 const VehiclePage = lz(() => import("./pages/Fleet"), "VehiclePage");
@@ -446,6 +449,9 @@ export function App() {
                 <Route path="/suppliers/scorecard" element={<SupplierScorecardPage />} />
                 <Route path="/customers/due" element={<CustomersDuePage />} />
                 <Route path="/hr/cost-forecast" element={<StaffForecastPage />} />
+                <Route path="/customers/credit-score" element={<CreditScorePage />} />
+                <Route path="/year-end-forecast" element={<YearEndPage />} />
+                <Route path="/sales/basket" element={<BasketPage />} />
                 <Route path="/contracts" element={<ContractsPage />} />
                 <Route path="/contracts/:id" element={<ContractPage />} />
                 <Route path="/contract-certificates/:id" element={<CertificatePage />} />
