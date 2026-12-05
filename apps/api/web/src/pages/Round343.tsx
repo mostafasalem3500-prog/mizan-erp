@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { PurchasePlan, KitchenPerformance } from "./Round348";
+import { RecipeImport, IngredientImpact } from "./Recipes374";
 import { api, useFetch, Money, money, Loading, Empty, Modal, Field, Input, NumInput, Picker, productFetcher, productFetcherFor, Tabs, useAction, useToast, useCompanyContext, fmtDate, confirmDlg, today } from "../lib";
 
 // ─── set-off between what a party owes us and what we owe it ─────────────
@@ -71,7 +72,7 @@ export function RecipesPage() {
   const [edit, setEdit] = useState<any>(null);
   const [pick, setPick] = useState<any>(null);
   const [sp, setSp] = useSearchParams();
-  const tab = ["preps", "batches", "close", "eng", "guide", "cost", "buy", "kitchen"].includes(sp.get("tab") || "") ? String(sp.get("tab")) : "list";
+  const tab = ["preps", "batches", "close", "eng", "guide", "cost", "buy", "kitchen", "import", "impact"].includes(sp.get("tab") || "") ? String(sp.get("tab")) : "list";
   const setTab = (k: string) => setSp(k === "list" ? {} : { tab: k });
   const [days, setDays] = useState(30);
   const eng = useFetch<any>(tab === "eng" ? `/recipes/engineering?days=${days}` : null, [tab, days]);
@@ -92,7 +93,7 @@ export function RecipesPage() {
         <div style={{ minWidth: 280, flex: 1 }}><Field label="فتح وصفة صنف (طبق أو تحضيرة)"><Picker value={pick} onChange={setPick} fetcher={productFetcher} label={(p: any) => `${p.sku || ""} ${p.name}`} placeholder="ابحث عن الطبق أو الباقة" /></Field></div>
         <button className="btn primary" disabled={!pick} data-recipe-new onClick={() => { setEdit(pick); setPick(null); }}>＋ فتح الوصفة</button></div></div>}
       </>}
-      <Tabs tabs={[{ key: "list", label: "الوصفات" }, { key: "preps", label: "التحضيرات" }, { key: "batches", label: "الطبخات (التصنيع)" }, { key: "close", label: "إقفال اليوم" }, { key: "cost", label: "تقرير تكاليف الطعام" }, { key: "buy", label: "خطة شراء المكونات" }, { key: "kitchen", label: "أداء المطبخ" }, { key: "eng", label: "هندسة القائمة" }, { key: "guide", label: "كيف تُحسب التكلفة؟" }]} value={tab} onChange={setTab} />
+      <Tabs tabs={[{ key: "list", label: "الوصفات" }, { key: "preps", label: "التحضيرات" }, { key: "batches", label: "الطبخات (التصنيع)" }, { key: "close", label: "إقفال اليوم" }, { key: "cost", label: "تقرير تكاليف الطعام" }, { key: "buy", label: "خطة شراء المكونات" }, { key: "kitchen", label: "أداء المطبخ" }, { key: "eng", label: "هندسة القائمة" }, { key: "import", label: "إدخال الخلطات من Excel" }, { key: "impact", label: "أثر سعر المكوّن" }, { key: "guide", label: "كيف تُحسب التكلفة؟" }]} value={tab} onChange={setTab} />
       {tab === "close" && <DayClose canWrite={IW} />}
       {tab === "buy" && <PurchasePlan />}
       {tab === "kitchen" && <KitchenPerformance />}
@@ -106,6 +107,8 @@ export function RecipesPage() {
         <tbody>{batches.data.rows.map((r: any) => <tr key={r.id}><td className="num"><b>{r.number}</b></td><td className="dt">{fmtDate(r.date)}</td><td>{r.name}</td><td className="n">{r.inputQty}</td><td className="n">{r.expectedQty}</td><td className="n">{r.outputQty} {r.unit}</td><td className="n"><span className={r.variance < -0.0005 ? "neg-val" : ""}>{r.variance}</span></td><td className="n">{r.yieldPct}%</td><td className="n"><Money v={r.cost} /></td><td className="n"><Money v={r.unitCost} /></td>
           <td>{r.status === "POSTED" ? <span className="badge green">مرحّلة</span> : <span className="badge">ملغاة</span>}</td>
           <td>{IW && r.status === "POSTED" && <button className="btn sm ghost danger" disabled={busy} data-batch-cancel onClick={() => { if (confirmDlg(`إلغاء الطبخة ${r.number}؟ تعود المكونات للمخزون ويخرج منها الناتج (يلزم أن يكون ما زال في المخزون).`)) run(async () => { await api(`/prep-batches/${r.id}/cancel`, { body: {} }); reloadAll(); }, "أُلغيت الطبخة"); }}>إلغاء</button>}</td></tr>)}</tbody></table></div>}</div>}
+      {tab === "import" && <RecipeImport onDone={() => window.location.reload()} />}
+      {tab === "impact" && <IngredientImpact />}
       {tab === "guide" && <div className="card" data-cost-guide>
         <div className="card-h"><h3>تكاليف المطاعم والمقاهي: من المادة الخام إلى الطبق</h3></div>
         <p>مثال الشاورما يمر بثلاث مراحل، وكل مرحلة لها وصفتها:</p>
@@ -141,6 +144,14 @@ export function RecipesPage() {
   );
 }
 
+/** 3.74.0: the units an ingredient can be written in before the server lists its packs — its base unit and the metric unit that goes with it */
+const KGS = ["كجم", "كغ", "كيلو", "كيلوجرام", "kg"], GS = ["جم", "غ", "جرام", "غرام", "g", "gm"], LS = ["لتر", "ل", "l", "lt"], MLS = ["مل", "ملل", "ml"];
+export function unitsFor(base: string) {
+  const b = String(base || "").trim().toLowerCase(), out: any[] = [{ name: base || "وحدة", factor: 1, kind: "BASE" }];
+  if (KGS.includes(b)) out.push({ name: "جم", factor: 0.001, kind: "METRIC" }); else if (GS.includes(b)) out.push({ name: "كجم", factor: 1000, kind: "METRIC" });
+  else if (LS.includes(b)) out.push({ name: "مل", factor: 0.001, kind: "METRIC" }); else if (MLS.includes(b)) out.push({ name: "لتر", factor: 1000, kind: "METRIC" });
+  return out;
+}
 export function RecipeModal({ product, canWrite, onClose }: { product: any; canWrite: boolean; onClose: (changed?: boolean) => void }) {
   const { data } = useFetch<any>(`/products/${product.id}/recipe`);
   const [lines, setLines] = useState<any[] | null>(null);
@@ -151,18 +162,25 @@ export function RecipeModal({ product, canWrite, onClose }: { product: any; canW
   const [method, setMethod] = useState("DIRECT");
   const [minBatch, setMinBatch] = useState<any>("");
   const [allItems, setAllItems] = useState(false);
+  const [card, setCard] = useState<any>(null);
+  const [copy, setCopy] = useState<any>(null);
   const { run, busy } = useAction();
   const toast = useToast();
-  useEffect(() => { if (data && lines === null) { setLines(data.lines.map((l: any) => ({ ...l }))); if (data.isPrep && data.lines.length) { setOutput(data.outputQty); setMethod(data.method || "BATCH"); setMinBatch(data.minBatch || ""); } } }, [data]);
-  if (!data || lines === null) return <Modal title={`وصفة — ${product.name}`} onClose={() => onClose()}><Loading /></Modal>;
-  const inSum = (lines || []).reduce((a, l) => a + (Number(l.qty) || 0), 0);
-  const used = (l: any) => (Number(l.qty) || 0) * (1 + (Number(l.wastePct) || 0) / 100);
+  const recipes = useFetch<any>(copy ? (data?.isPrep ? "/preps" : "/recipes") : null, [!!copy]);
+  useEffect(() => { if (data && lines === null) { setLines(data.lines.map((l: any) => ({ ...l, qty: l.enteredQty ?? l.qty, unitName: l.entryUnit || l.unit }))); setCard({ portions: data.card?.portions || 1, instructions: data.card?.instructions || "", prepMinutes: data.card?.prepMinutes ?? "" }); if (data.card?.targetCostPct) setTarget(Math.round((100 - data.card.targetCostPct) * 10) / 10); if (data.isPrep && data.lines.length) { setOutput(data.outputQty); setMethod(data.method || "BATCH"); setMinBatch(data.minBatch || ""); } } }, [data]);
+  if (!data || lines === null || card === null) return <Modal title={`وصفة — ${product.name}`} onClose={() => onClose()}><Loading /></Modal>;
+  // 3.74.0: each ingredient is written in a unit of its own (grams of a kilogram item, a carton…) and a dish for a batch of portions
+  const portions = data.isPrep ? 1 : Math.max(0.001, Number(card.portions) || 1);
+  const fac = (l: any) => Number((l.units || unitsFor(l.unit)).find((u: any) => u.name === l.unitName)?.factor || 1);
+  const baseQty = (l: any) => (Number(l.qty) || 0) * fac(l);
+  const inSum = (lines || []).reduce((a, l) => a + baseQty(l), 0);
+  const used = (l: any) => (baseQty(l) / portions) * (1 + (Number(l.wastePct) || 0) / 100);
   const cost = lines.reduce((a, l) => a + used(l) * Number(l.unitCost || 0), 0);
   const tg = Math.min(95, Math.max(0, Number(target) || 0)), suggested = cost > 0 ? cost / (1 - tg / 100) : 0;
   const price = Number(data.salePrice || 0);
   return (
     <Modal title={`وصفة — ${data.name}`} onClose={() => onClose()} wide footer={<><div className="grow" /><button className="btn" onClick={() => onClose()}>إغلاق</button>
-      {canWrite && data.canHaveRecipe && <button className="btn primary" disabled={busy || lines.some((l) => !(Number(l.qty) > 0)) || (data.isPrep && lines.length > 0 && !(Number(output) > 0))} data-recipe-save onClick={() => run(async () => { await api(`/products/${product.id}/recipe`, { method: "PUT", body: { lines: lines.map((l) => ({ componentId: l.componentId, qty: Number(l.qty), wastePct: Number(l.wastePct) || 0 })), outputQty: Number(output) || 0, method, minBatch: Number(minBatch) || 0 } }); onClose(true); }, "حُفظت الوصفة")}>حفظ الوصفة</button>}</>}>
+      {canWrite && data.canHaveRecipe && <button className="btn primary" disabled={busy || lines.some((l) => !(Number(l.qty) > 0)) || (data.isPrep && lines.length > 0 && !(Number(output) > 0))} data-recipe-save onClick={() => run(async () => { await api(`/products/${product.id}/recipe`, { method: "PUT", body: { lines: lines.map((l) => ({ componentId: l.componentId, qty: Number(l.qty), unit: l.unitName || l.unit, wastePct: Number(l.wastePct) || 0 })), outputQty: Number(output) || 0, method, minBatch: Number(minBatch) || 0, ...(data.isPrep ? {} : { portions }), instructions: card.instructions, prepMinutes: card.prepMinutes === "" ? null : Number(card.prepMinutes), targetCostPct: data.isPrep || !(Number(target) > 0 && Number(target) < 100) ? null : Math.round((100 - Number(target)) * 100) / 100 } }); onClose(true); }, "حُفظت الوصفة")}>حفظ الوصفة</button>}</>}>
       {<>
         {data.isPrep && <div data-prep-head><div className="alert small" style={{ marginBottom: 10 }}>هذا صنف مخزني، فوصفته <b>تحضيرة</b>: اكتب مكونات <b>الطبخة الواحدة كاملة</b> (بالوزن)، ثم كم تعطي من هذا الصنف. نسبة الناتج تُحسب من وزن المدخلات.</div>
           <div className="form-grid">
@@ -172,14 +190,30 @@ export function RecipeModal({ product, canWrite, onClose }: { product: any; canW
             {method === "BATCH" && <Field label={`الحد الأدنى للتشغيل (${data.unit || ""})`} hint="اختياري: أقل ناتج تُشغَّل به الطبخة (خروف كامل، سيخ 10 كجم)"><NumInput value={minBatch} disabled={!canWrite} onChange={(e: any) => setMinBatch(e.target.value)} data-prep-min /></Field>}
           </div></div>}
         {canWrite && <div className="row" style={{ alignItems: "flex-end", gap: 8, marginBottom: 10 }}>
-          <div style={{ minWidth: 260, flex: 1 }}><Field label={allItems ? "إضافة مكوّن (كل الأصناف المخزنية)" : "إضافة مكوّن (الأصناف المكوِّنة والتحضيرات)"}><div key={allItems ? "all" : "comp"}><Picker value={add} onChange={(p: any) => { if (!p) return; if (p.type !== "STOCK") { toast("المكوّن يجب أن يكون صنفاً مخزنياً", "err"); return; } if (p.id === product.id || lines.some((l) => l.componentId === p.id)) { toast("المكوّن موجود في الوصفة", "err"); return; } setLines([...lines, { componentId: p.id, name: p.name, sku: p.sku, unit: p.unit, qty: 1, wastePct: 0, unitCost: Number(p.avgCost || p.purchasePrice || 0), onHand: Number(p.qty || 0) }]); setAdd(null); }} fetcher={allItems ? productFetcher : productFetcherFor("component")} label={(p: any) => `${p.sku || ""} ${p.name}`} placeholder="ابحث عن المكوّن" /></div></Field></div>
+          <div style={{ minWidth: 260, flex: 1 }}><Field label={allItems ? "إضافة مكوّن (كل الأصناف المخزنية)" : "إضافة مكوّن (الأصناف المكوِّنة والتحضيرات)"}><div key={allItems ? "all" : "comp"}><Picker value={add} onChange={(p: any) => { if (!p) return; if (p.type !== "STOCK") { toast("المكوّن يجب أن يكون صنفاً مخزنياً", "err"); return; } if (p.id === product.id || lines.some((l) => l.componentId === p.id)) { toast("المكوّن موجود في الوصفة", "err"); return; } setLines([...lines, { componentId: p.id, name: p.name, sku: p.sku, unit: p.unit, unitName: p.unit, units: unitsFor(p.unit), qty: 1, wastePct: 0, unitCost: Number(p.avgCost || p.purchasePrice || 0), onHand: Number(p.qty || 0) }]); setAdd(null); }} fetcher={allItems ? productFetcher : productFetcherFor("component")} label={(p: any) => `${p.sku || ""} ${p.name}`} placeholder="ابحث عن المكوّن" /></div></Field></div>
           <label className="check small" style={{ marginBottom: 8 }} title="الصنف المخزني الذي تضيفه هنا يُصنَّف مكوِّناً تلقائياً"><input type="checkbox" checked={allItems} onChange={(e) => setAllItems(e.target.checked)} data-recipe-all /> كل الأصناف المخزنية</label></div>}
         {!lines.length ? <Empty text="لا مكونات بعد" /> : <div className="table-wrap"><table className="tbl" data-recipe-lines>
-          <thead><tr><th>المكوّن</th><th className="n">{data.isPrep ? "الكمية في الطبخة" : "الكمية لكل وحدة مباعة"}</th><th>الوحدة</th><th className="n">هالك %</th><th className="n">تكلفة الوحدة</th><th className="n">التكلفة</th><th className="n">الرصيد</th><th /></tr></thead>
-          <tbody>{lines.map((l, i) => <tr key={l.componentId}><td>{l.name}{l.kind && l.kind !== "RAW" && <span className={"badge " + (l.kind === "PREP_BATCH" ? "teal" : "blue")} style={{ marginInlineStart: 6 }}>{l.kind === "PREP_BATCH" ? "تحضيرة: طبخة" : "تحضيرة: خصم مباشر"}</span>}</td><td className="n"><NumInput style={{ width: 110 }} value={l.qty} disabled={!canWrite} onChange={(e: any) => setLines(lines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))} data-recipe-qty /></td><td>{l.unit}</td><td className="n"><NumInput style={{ width: 80 }} value={l.wastePct ?? 0} disabled={!canWrite} onChange={(e: any) => setLines(lines.map((x, j) => j === i ? { ...x, wastePct: e.target.value } : x))} data-recipe-waste /></td><td className="n"><Money v={l.unitCost} /></td><td className="n"><Money v={used(l) * Number(l.unitCost || 0)} /></td><td className="n">{l.onHand}</td>
+          <thead><tr><th>المكوّن</th><th className="n">{data.isPrep ? "الكمية في الطبخة" : portions > 1 ? `الكمية لـ${portions} حصة` : "الكمية لكل وحدة مباعة"}</th><th>الوحدة</th><th className="n">هالك %</th><th className="n">تكلفة الوحدة</th><th className="n">التكلفة</th><th className="n">الرصيد</th><th /></tr></thead>
+          <tbody>{lines.map((l, i) => <tr key={l.componentId}><td>{l.name}{l.kind && l.kind !== "RAW" && <span className={"badge " + (l.kind === "PREP_BATCH" ? "teal" : "blue")} style={{ marginInlineStart: 6 }}>{l.kind === "PREP_BATCH" ? "تحضيرة: طبخة" : "تحضيرة: خصم مباشر"}</span>}</td><td className="n"><NumInput style={{ width: 110 }} value={l.qty} disabled={!canWrite} onChange={(e: any) => setLines(lines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))} data-recipe-qty /></td><td>{(l.units || unitsFor(l.unit)).length > 1 ? <select className="input" style={{ width: 96 }} aria-label={`وحدة ${l.name}`} value={l.unitName || l.unit} disabled={!canWrite} data-recipe-unit onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, unitName: e.target.value } : x))}>{(l.units || unitsFor(l.unit)).map((u: any) => <option key={u.name} value={u.name}>{u.name}</option>)}</select> : (l.unitName || l.unit)}{fac(l) !== 1 && <div className="small muted">= {Math.round(baseQty(l) * 100000) / 100000} {l.unit}</div>}</td><td className="n"><NumInput style={{ width: 80 }} value={l.wastePct ?? 0} disabled={!canWrite} onChange={(e: any) => setLines(lines.map((x, j) => j === i ? { ...x, wastePct: e.target.value } : x))} data-recipe-waste /></td><td className="n"><Money v={l.unitCost} /></td><td className="n"><Money v={used(l) * Number(l.unitCost || 0)} /></td><td className="n">{l.onHand}</td>
             <td>{canWrite && <button className="btn sm ghost danger" onClick={() => setLines(lines.filter((_, j) => j !== i))}>حذف</button>}</td></tr>)}</tbody>
           <tfoot><tr><td colSpan={5}>{data.isPrep ? "تكلفة الطبخة" : "تكلفة الوصفة"}</td><td className="n" data-recipe-cost><Money v={cost} /></td><td colSpan={2} /></tr>
-            {data.isPrep && Number(output) > 0 && <tr><td colSpan={5}>تكلفة الوحدة ({data.unit}) = تكلفة الطبخة ÷ الناتج</td><td className="n" data-prep-unitcost><Money v={cost / Number(output)} /></td><td colSpan={2} /></tr>}</tfoot></table></div>}
+            {data.isPrep && Number(output) > 0 && <tr><td colSpan={5}>تكلفة الوحدة ({data.unit}) = تكلفة الطبخة ÷ الناتج</td><td className="n" data-prep-unitcost><Money v={cost / Number(output)} /></td><td colSpan={2} /></tr>}
+            {!data.isPrep && portions > 1 && <tr><td colSpan={5}>تكلفة الطبخة كاملة ({portions} حصة)</td><td className="n" data-recipe-batchcost><Money v={cost * portions} /></td><td colSpan={2} /></tr>}</tfoot></table></div>}
+        <div className="card mt" data-recipe-card><div className="card-h"><h3>بطاقة الوصفة</h3><div className="row">
+          {canWrite && <button className="btn sm" data-recipe-copy onClick={() => setCopy(copy ? null : { fromId: "", factor: 1 })}>⧉ نسخ من صنف آخر</button>}
+          <button className="btn sm ghost" data-recipe-print onClick={() => window.print()}>🖨 طباعة بطاقة الوصفة</button></div></div>
+          <div className="card-b">
+            {copy && <div className="row mb" style={{ gap: 8, alignItems: "flex-end", flexWrap: "wrap" }} data-recipe-copy-box>
+              <Field label="انسخ وصفة"><select className="input" value={copy.fromId} data-recipe-copy-from onChange={(e) => setCopy({ ...copy, fromId: e.target.value })}><option value="">— اختر —</option>{((recipes.data?.rows || recipes.data || []) as any[]).filter((r: any) => (r.productId || r.id) !== product.id).map((r: any) => <option key={r.productId || r.id} value={r.productId || r.id}>{r.name}</option>)}</select></Field>
+              <Field label="بمعامل" hint="1.5 لحجم أكبر بنصف"><NumInput style={{ width: 90 }} value={copy.factor} onChange={(e: any) => setCopy({ ...copy, factor: e.target.value })} data-recipe-copy-factor /></Field>
+              <button className="btn primary" disabled={busy || !copy.fromId || !(Number(copy.factor) > 0)} data-recipe-copy-go onClick={() => confirmDlg("تحل الوصفة المنسوخة محل مكونات هذا الصنف الحالية. متابعة؟") && run(async () => { await api(`/products/${product.id}/recipe/copy`, { body: { fromId: copy.fromId, factor: Number(copy.factor) } }); onClose(true); }, "نُسخت الوصفة")}>نسخ</button></div>}
+            <div className="form-grid">
+              {!data.isPrep && <Field label="الكميات مكتوبة لعدد حصص" hint="اكتب وصفة القدر كاملاً (مثلاً 20 حصة) ويُحسب نصيب الحصة الواحدة"><NumInput value={card.portions} disabled={!canWrite} onChange={(e: any) => setCard({ ...card, portions: e.target.value })} data-recipe-portions /></Field>}
+              <Field label="وقت التحضير (دقيقة)"><NumInput value={card.prepMinutes} disabled={!canWrite} onChange={(e: any) => setCard({ ...card, prepMinutes: e.target.value })} data-recipe-minutes /></Field>
+            </div>
+            <Field label="طريقة التحضير"><textarea className="input" rows={4} value={card.instructions} disabled={!canWrite} placeholder={"1. ...\n2. ..."} onChange={(e) => setCard({ ...card, instructions: e.target.value })} data-recipe-instructions /></Field>
+            {!data.isPrep && <div className="small muted">تكلفة الحصة <b className="num" data-recipe-portion-cost>{money(cost)}</b>{portions > 1 && <> · الطبخة كاملة {money(cost * portions)}</>}</div>}
+          </div></div>
         {!data.isPrep && <div className="small muted mt">سعر البيع {money(price)}{price > 0 && <> — الهامش <b>{money(price - cost)}</b> ({Math.round(((price - cost) / price) * 1000) / 10}%)</>}. التكلفة بمتوسط تكلفة المخزون الحالي، وعند البيع تُحتسب بتكلفة ما يُخصم فعلاً.</div>}
         {!data.isPrep && variants.data?.rows?.length > 0 && <div data-variant-costs><div className="card-h mt"><h3>تكلفة كل حجم وكل إضافة</h3></div>
           <div className="table-wrap"><table className="tbl compact"><thead><tr><th>المجموعة</th><th>الخيار</th><th>يخصم</th><th className="n">التكلفة</th><th className="n">السعر</th><th className="n">الهامش</th><th style={{ width: 150 }}>نسبة التكلفة</th></tr></thead>
