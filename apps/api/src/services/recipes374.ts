@@ -39,12 +39,18 @@ export async function importRecipes(t: Db, C: string, b: any) {
     g.rows.push(n); dishes.set(d.p.id, g);
   });
   if (errors.length) return { ok: false, errors: errors.slice(0, 200), dishes: dishes.size };
-  const saved: any[] = [];
+  // preps need their batch output before anything is saved, so a bad prep never leaves earlier dishes half-imported
+  const bodies: { g: any; body: any; isPrep: boolean }[] = [];
   for (const g of dishes.values()) {
     const isPrep = g.p.type === "STOCK", head = isPrep ? await t.maybe(`SELECT output_qty, method, min_batch FROM recipe_headers WHERE product_id=$1`, [g.p.id]) : null;
     const body: any = { lines: g.lines };
-    if (isPrep) { body.outputQty = g.output ?? head?.outputQty; body.method = head?.method || "BATCH"; body.minBatch = head?.minBatch ?? null; if (!(num(body.outputQty) > 0)) return { ok: false, errors: [{ row: g.rows[0], message: `«${g.p.name}» صنف مخزني (تحضيرة): اكتب ناتج الطبخة في عمود «الناتج»` }], dishes: dishes.size }; }
+    if (isPrep) { body.outputQty = g.output ?? head?.outputQty; body.method = head?.method || "BATCH"; body.minBatch = head?.minBatch ?? null; if (!(num(body.outputQty) > 0)) errors.push({ row: g.rows[0], message: `«${g.p.name}» صنف مخزني (تحضيرة): اكتب ناتج الطبخة في عمود «ناتج الطبخة»` }); }
     else body.portions = g.portions ?? 1;
+    bodies.push({ g, body, isPrep });
+  }
+  if (errors.length) return { ok: false, errors: errors.slice(0, 200), dishes: dishes.size };
+  const saved: any[] = [];
+  for (const { g, body, isPrep } of bodies) {
     try { const r = await saveRecipe(t, C, g.p.id, body); saved.push({ productId: g.p.id, name: g.p.name, lines: g.lines.length, cost: r.cost, isPrep }); }
     catch (e: any) { throw bad(`«${g.p.name}» (السطر ${g.rows[0]}): ${e.message}`); }
   }

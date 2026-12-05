@@ -87,6 +87,7 @@ run SA 3100 r371_ui
 run SA 3100 r372_ui
 run SA 3100 r373_ui
 run SA 3100 r374_ui
+run SA 3100 r374r_ui
 run SA 3100 demo_ui
 run SA 3100 screens_ui
 run EG 3200 r364_ui
@@ -101,6 +102,7 @@ run EG 3200 r371_ui
 run EG 3200 r372_ui
 run EG 3200 r373_ui
 run EG 3200 r374_ui
+run EG 3200 r374r_ui
 run EG 3200 demo_ui
 run EG 3200 screens_ui
 echo "screen checks passed: $total"; exit $bad

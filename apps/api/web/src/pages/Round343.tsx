@@ -146,10 +146,11 @@ export function RecipesPage() {
 
 /** 3.74.0: the units an ingredient can be written in before the server lists its packs — its base unit and the metric unit that goes with it */
 const KGS = ["كجم", "كغ", "كيلو", "كيلوجرام", "kg"], GS = ["جم", "غ", "جرام", "غرام", "g", "gm"], LS = ["لتر", "ل", "l", "lt"], MLS = ["مل", "ملل", "ml"];
-export function unitsFor(base: string) {
+export function unitsFor(base: string, packs: any[] = []) {
   const b = String(base || "").trim().toLowerCase(), out: any[] = [{ name: base || "وحدة", factor: 1, kind: "BASE" }];
   if (KGS.includes(b)) out.push({ name: "جم", factor: 0.001, kind: "METRIC" }); else if (GS.includes(b)) out.push({ name: "كجم", factor: 1000, kind: "METRIC" });
   else if (LS.includes(b)) out.push({ name: "مل", factor: 0.001, kind: "METRIC" }); else if (MLS.includes(b)) out.push({ name: "لتر", factor: 1000, kind: "METRIC" });
+  for (const u of packs || []) if (Number(u?.factor) > 0 && !out.some((o) => o.name === u.name)) out.push({ name: u.name, factor: Number(u.factor), kind: "PACK" }); // the item's packs (كرتون، جالون…)
   return out;
 }
 export function RecipeModal({ product, canWrite, onClose }: { product: any; canWrite: boolean; onClose: (changed?: boolean) => void }) {
@@ -190,7 +191,7 @@ export function RecipeModal({ product, canWrite, onClose }: { product: any; canW
             {method === "BATCH" && <Field label={`الحد الأدنى للتشغيل (${data.unit || ""})`} hint="اختياري: أقل ناتج تُشغَّل به الطبخة (خروف كامل، سيخ 10 كجم)"><NumInput value={minBatch} disabled={!canWrite} onChange={(e: any) => setMinBatch(e.target.value)} data-prep-min /></Field>}
           </div></div>}
         {canWrite && <div className="row" style={{ alignItems: "flex-end", gap: 8, marginBottom: 10 }}>
-          <div style={{ minWidth: 260, flex: 1 }}><Field label={allItems ? "إضافة مكوّن (كل الأصناف المخزنية)" : "إضافة مكوّن (الأصناف المكوِّنة والتحضيرات)"}><div key={allItems ? "all" : "comp"}><Picker value={add} onChange={(p: any) => { if (!p) return; if (p.type !== "STOCK") { toast("المكوّن يجب أن يكون صنفاً مخزنياً", "err"); return; } if (p.id === product.id || lines.some((l) => l.componentId === p.id)) { toast("المكوّن موجود في الوصفة", "err"); return; } setLines([...lines, { componentId: p.id, name: p.name, sku: p.sku, unit: p.unit, unitName: p.unit, units: unitsFor(p.unit), qty: 1, wastePct: 0, unitCost: Number(p.avgCost || p.purchasePrice || 0), onHand: Number(p.qty || 0) }]); setAdd(null); }} fetcher={allItems ? productFetcher : productFetcherFor("component")} label={(p: any) => `${p.sku || ""} ${p.name}`} placeholder="ابحث عن المكوّن" /></div></Field></div>
+          <div style={{ minWidth: 260, flex: 1 }}><Field label={allItems ? "إضافة مكوّن (كل الأصناف المخزنية)" : "إضافة مكوّن (الأصناف المكوِّنة والتحضيرات)"}><div key={allItems ? "all" : "comp"}><Picker value={add} onChange={(p: any) => { if (!p) return; if (p.type !== "STOCK") { toast("المكوّن يجب أن يكون صنفاً مخزنياً", "err"); return; } if (p.id === product.id || lines.some((l) => l.componentId === p.id)) { toast("المكوّن موجود في الوصفة", "err"); return; } setLines([...lines, { componentId: p.id, name: p.name, sku: p.sku, unit: p.unit, unitName: p.unit, units: unitsFor(p.unit, p.uoms), qty: 1, wastePct: 0, unitCost: Number(p.avgCost || p.purchasePrice || 0), onHand: Number(p.qty || 0) }]); setAdd(null); }} fetcher={allItems ? productFetcher : productFetcherFor("component")} label={(p: any) => `${p.sku || ""} ${p.name}`} placeholder="ابحث عن المكوّن" /></div></Field></div>
           <label className="check small" style={{ marginBottom: 8 }} title="الصنف المخزني الذي تضيفه هنا يُصنَّف مكوِّناً تلقائياً"><input type="checkbox" checked={allItems} onChange={(e) => setAllItems(e.target.checked)} data-recipe-all /> كل الأصناف المخزنية</label></div>}
         {!lines.length ? <Empty text="لا مكونات بعد" /> : <div className="table-wrap"><table className="tbl" data-recipe-lines>
           <thead><tr><th>المكوّن</th><th className="n">{data.isPrep ? "الكمية في الطبخة" : portions > 1 ? `الكمية لـ${portions} حصة` : "الكمية لكل وحدة مباعة"}</th><th>الوحدة</th><th className="n">هالك %</th><th className="n">تكلفة الوحدة</th><th className="n">التكلفة</th><th className="n">الرصيد</th><th /></tr></thead>
