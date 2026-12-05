@@ -99,11 +99,20 @@ ok('dishcost' in ins and 'كبسة صغيرة' in ins['dishcost']['text'] and in
 tx = register('r374rex'); cx = lambda *a, **k: call(*a, tok=tx, **k)
 cx('/preps/example', {})
 pr = {p['sku']: p for p in cx('/products?q=EX-')['rows']} if isinstance(cx('/products?q=EX-'), dict) else {p['sku']: p for p in cx('/products?q=EX-')}
-kb = cx(f"/products/{pr['EX-KB']['id']}/recipe"); KL = {x['name']: x for x in kb['lines']}
-ok(near(kb['cost'], 5.73) and kb['card']['portions'] == 20 and KL['أرز بسمتي (مثال)']['entryUnit'] == 'كيس 5 كجم' and near(KL['أرز بسمتي (مثال)']['enteredQty'], 1),
-   f"sample kabsa: 1 bag (5 kg × 6) + 4 kg chicken × 20 + 250 g oil + 50 g spice = 114.50 ÷ 20 = 5.73 a plate — got {kb['cost']}")
+ok('EX-KB' not in pr, 'the shawarma example alone stays as it was (the pot example is sample data only)')
 sw = cx(f"/products/{pr['EX-SW']['id']}/recipe")
 ok(sw['card']['targetCostPct'] == 25 and sw['card']['instructions'] and any(x['entryUnit'] == 'جم' for x in sw['lines']), 'sample sandwich written in grams with its card and a 25% target')
-ok(any(r['name'].startswith('كبسة دجاج') for r in cx(f'/reports/run/resto.recipe-cards')['rows']), 'and both show in the recipe-cards report')
+ok(any(r['name'].startswith('ساندوتش شاورما') for r in cx('/reports/run/resto.recipe-cards')['rows']), 'and it shows in the recipe-cards report')
+try: dtok = call('/auth/login', {'email': 'demo@mizan-erp.sa', 'password': 'Demo@2026'})['token']
+except E: dtok = None
+if dtok:  # the sample-data account (servers started with DEMO_EMAIL)
+    cd = lambda *a, **k: call(*a, tok=dtok, **k)
+    dp = cd('/products?q=EX-KB'); dp = (dp['rows'] if isinstance(dp, dict) else dp)
+    kb = cd(f"/products/{dp[0]['id']}/recipe"); KL = {x['name']: x for x in kb['lines']}
+    # its cost moves with the sample data's average costs, so the structure is checked here; the arithmetic is checked above
+    ok(kb['card']['portions'] == 20 and KL['أرز بسمتي (مثال)']['entryUnit'] == 'كيس 5 كجم' and near(KL['أرز بسمتي (مثال)']['enteredQty'], 1) and near(KL['أرز بسمتي (مثال)']['qty'], 0.25, 1e-6)
+       and 4 < kb['cost'] < 8 and kb['card']['targetCostPct'] == 30, f"sample kabsa: a pot of 20 with its rice as one 5 kg bag (0.25 kg a plate) — {kb['cost']} a plate")
+    rcd = {r['name']: r for r in cd('/reports/run/resto.recipe-cards')['rows']}
+    ok(near(rcd['كبسة دجاج — قدر 20 حصة (مثال)']['cost'], kb['cost']), 'and the recipe-cards report shows the same cost')
 ok(c('/reports/integrity')['ok'], 'books still tied after the recipe sale')
 print('FAILS', lib.fails); sys.exit(1 if lib.fails else 0)
