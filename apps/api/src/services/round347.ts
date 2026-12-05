@@ -256,5 +256,32 @@ export async function insights(t: Db, C: string) {
   // the peak hour
   const hm = await heatmap(t, C, { days: 28 });
   if (hm.peak && hm.peak.docs >= 3) out.push({ key: "peak", level: "info", icon: "🕖", title: `الذروة: ${hm.peak.dayName} الساعة ${String(hm.peak.hour).padStart(2, "0")}:00`, text: `أعلى ساعة مبيعات في آخر 4 أسابيع${hm.bestDay ? `، وأفضل يوم ${hm.bestDay.name}` : ""}. جهّز الطاقم والمخزون قبلها.`, ask: "متى وقت الذروة؟", to: "/" });
-  return { at: new Date().toISOString(), items: out.slice(0, 8) };
+  // 3.74.0: signals from the newer analyses — each on its own, so one failing never hides the rest
+  const fmtN = (v: number) => r2(v).toLocaleString("en-US");
+  const safe = async (f: () => Promise<void>) => { try { await f(); } catch { /* a signal that cannot be computed is left out */ } };
+  await safe(async () => {
+    const { customersDue } = require("./round373") as typeof import("./round373");
+    const d = await customersDue(t, C, {}); const n = d.totals.due + d.totals.late;
+    if (n) out.push({ key: "due", level: "info", icon: "🛒", title: `${n} عميل حان موعد شرائه أو تأخر عن عادته`, text: `${d.rows.filter((r: any) => r.status === "DUE" || r.status === "LATE").slice(0, 3).map((r: any) => r.name).join("، ")} — متوسط ما يشترونه معاً ${fmtN(d.rows.filter((r: any) => r.status === "DUE" || r.status === "LATE").reduce((a: number, r: any) => a + Number(r.avgValue || 0), 0))}. ذكّرهم برسالة.`, to: "/customers/due", ask: "من العملاء الذين حان موعد شرائهم؟" });
+  });
+  await safe(async () => {
+    const { creditScorecard } = require("./round374") as typeof import("./round374");
+    const weak = (await creditScorecard(t, C, {})).rows.filter((r: any) => r.grade === "D" && r.overdue > 0);
+    if (weak.length) out.push({ key: "credit", level: "warn", icon: "🛑", title: `${weak.length} عميل ضعيف السداد وعليه متأخرات`, text: `${weak.slice(0, 3).map((r: any) => `${r.name} (${fmtN(r.overdue)})`).join("، ")} — راجع حدود ائتمانهم قبل البيع الآجل.`, to: "/customers/credit-score", ask: "ما التقييم الائتماني للعملاء؟" });
+  });
+  await safe(async () => {
+    const { loadRecipes, recipeUnitCost } = require("./round343") as typeof import("./round343");
+    const tg = await t.rows(`SELECT product_id, target_cost_pct FROM recipe_meta WHERE company_id=$1 AND target_cost_pct IS NOT NULL`, [C]);
+    if (!tg.length) return;
+    const all = await loadRecipes(t, C);
+    const over = tg.map((m: any) => { const i = all.infos.get(m.productId), price = i?.salePrice || 0, cost = all.nodes.has(m.productId) ? recipeUnitCost(all, m.productId) : 0;
+      return { name: i?.name, pct: price > 0 ? (cost / price) * 100 : null, target: Number(m.targetCostPct) }; }).filter((x: any) => x.name && x.pct !== null && x.pct > x.target + 0.05);
+    if (over.length) out.push({ key: "dishcost", level: "warn", icon: "🥘", title: `${over.length} طبق تكلفته فوق المستهدف في بطاقته`, text: over.slice(0, 3).map((x: any) => `${x.name} ${Math.round(x.pct * 10) / 10}% (المستهدف ${x.target}%)`).join("، "), to: "/reports-center/resto.recipe-cards" });
+  });
+  await safe(async () => {
+    const { supplierScorecard } = require("./round373") as typeof import("./round373");
+    const sc = await supplierScorecard(t, C, {});
+    if (sc.totals.savings >= 100) out.push({ key: "savings", level: "info", icon: "💰", title: `وفّر ${fmtN(sc.totals.savings)} لو اشتريت من الأرخص`, text: `${sc.savings.slice(0, 2).map((x: any) => `${x.product}: ${x.cheaperSupplier} أرخص بـ ${x.pct}%`).join("، ")}`, to: "/suppliers/scorecard", ask: "أي الموردين أفضل؟" });
+  });
+  return { at: new Date().toISOString(), items: out.slice(0, 10) };
 }

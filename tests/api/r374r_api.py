@@ -80,5 +80,20 @@ ok(near(s['costNow'], 0.9) and near(s['delta'], 0.0375, 1e-4) and s['sharePct'] 
 ok(near(R['صوص ثوم']['costAfter'], 10.75) and near(im['totals']['monthImpact'], 3), 'the sauce 10 → 10.75 a kg; the month’s total impact 3.00 (only pizza sold)')
 ok(near(im['component']['cost'], 30) and near(im['component']['costAfter'], 33), 'cheese 30 → 33 a kg')
 refused(400, lambda: c(f"/recipes/impact?componentId={cheese['id']}&pct=-100"), 'a −100% change', 'نسبة')
+# ── the reports centre and the dashboard ──
+y = time.strftime('%Y'); RR = lambda k, extra='': c(f'/reports/run/{k}?from={y}-01-01&to={y}-12-31{extra}')
+rc = {r['name']: r for r in RR('resto.recipe-cards')['rows']}
+ok(near(rc['كبسة']['cost'], 3) and rc['كبسة']['portions'] == 20 and near(rc['كبسة']['foodCost'], 12) and near(rc['كبسة']['target'], 30) and near(rc['كبسة']['gap'], -18) and near(rc['كبسة']['priceForTarget'], 10),
+   'recipe cards: kabsa 3.00 a plate of 25 = 12% food cost, 18 points under its 30% target; 10.00 would hit the target')
+ok(set(rc) >= {'بيتزا', 'كبسة', 'كبسة صغيرة', 'شاورما'} and 'صوص ثوم' not in rc, 'every dish has a card; the prep does not')
+iu = {r['name']: r for r in RR('resto.ingredient-use')['rows']}
+ok(near(iu['دقيق']['qty'], 2.5) and near(iu['جبن']['qty'], 1) and near(iu['جبن']['value'], 30) and set(iu) == {'دقيق', 'جبن'}, 'theoretical use of 10 pizzas: 2.5 kg flour, 1 kg cheese (30.00)')
+ok(iu['جبن']['coverDays'] is not None and iu['جبن']['onHand'] < 20, 'with what is left and how many days it lasts at this rate')
+for k in ('sales.credit-score', 'sales.customers-due', 'sales.basket', 'purchases.supplier-scorecard'):
+    x = RR(k); ok(isinstance(x['rows'], list) and x['columns'], f'{k} runs in the reports centre')
+ok([r['name'] for r in RR('purchases.supplier-scorecard')['rows']] == ['مورد المطبخ'], 'the supplier scorecard report lists the kitchen supplier')
+c(f"/products/{small['id']}/recipe", {'portions': 20, 'lines': [{'componentId': flour['id'], 'qty': 2.5, 'unit': 'كجم'}, {'componentId': oil['id'], 'qty': 0.5, 'unit': 'جالون'}], 'targetCostPct': 5}, 'PUT')
+ins = {i['key']: i for i in c('/dashboard/insights')['items']}
+ok('dishcost' in ins and 'كبسة صغيرة' in ins['dishcost']['text'] and ins['dishcost']['to'] == '/reports-center/resto.recipe-cards', 'dashboard: «كبسة صغيرة» costs 10% of its price against a 5% target → a note linking to the recipe cards')
 ok(c('/reports/integrity')['ok'], 'books still tied after the recipe sale')
 print('FAILS', lib.fails); sys.exit(1 if lib.fails else 0)

@@ -660,4 +660,4 @@ export async function posAvailability(t: Db, C: string) {
 }
 
 /** 3.74.0: the recipe engine for the import, copy and ingredient-impact tools */
-export { loadAll as loadRecipes };
+export { loadAll as loadRecipes, explode as explodeRecipe, unitCost as recipeUnitCost };

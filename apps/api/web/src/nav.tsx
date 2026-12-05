@@ -32,6 +32,8 @@ export const NAV_TREE: NavGroup[] = [
     { to: "/recipes?tab=buy", label: "خطة شراء المكونات", perm: "inventory.read", company: true },
     { to: "/recipes?tab=kitchen", label: "أداء المطبخ (أوقات التجهيز)", perm: "reports.read", company: true },
     { to: "/recipes?tab=eng", label: "هندسة القائمة", perm: "products.read", company: true },
+    { to: "/recipes?tab=import", label: "إدخال الخلطات من Excel", perm: "products.write", company: true },
+    { to: "/recipes?tab=impact", label: "أثر سعر المكوّن على الأطباق", perm: "products.read", company: true },
     { to: "/recipes?tab=guide", label: "كيف تُحسب التكلفة؟ (مثال الشاورما)", perm: "products.read", company: true },
     { to: "/reports-center?m=resto", label: "تقارير المطاعم التفصيلية", perm: "reports.read", company: true },
     { to: "/pos/modifiers", label: "الإضافات ورسوم الخدمة", perm: "products.read", company: true },
